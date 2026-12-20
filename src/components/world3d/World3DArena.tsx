@@ -1,0 +1,956 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  Cpu,
+  Gem,
+  Lightbulb,
+  Play,
+  Puzzle,
+  RotateCcw,
+  Skull,
+  Sparkles,
+  Star,
+  Trash2,
+  Trophy,
+  Workflow,
+  Zap,
+} from 'lucide-react';
+import {
+  getWorld3DLevel,
+  WORLD3D_TOTAL_LEVELS,
+  type Direction,
+  type WorldAction,
+} from '@/data/world3dLevels';
+import {
+  compileBlocks,
+  compileJavaScript,
+  compilePython,
+  simulateRun,
+  type BlockInstruction,
+} from '@/engines/world3d/commandCompiler';
+import { useGameStore, useHydrated, type World3DMode } from '@/store/useGameStore';
+import { playError, playKeyClick, playLessonComplete, playStepSuccess } from '@/lib/audio';
+import { blurOnClick } from '@/hooks/useShortcutGuard';
+import { HeartsPill } from '@/components/hearts/HeartStatusModal';
+import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
+import type { AtmosphereMood, CameraMode } from '@/engines/world3d/World3DViewport';
+
+const World3DViewport = dynamic(
+  () => import('@/engines/world3d/World3DViewport').then((m) => m.World3DViewport),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center bg-[#090e1c] text-xs font-mono text-sky-300">
+        Loading 3D World Engine...
+      </div>
+    ),
+  }
+);
+
+const World3DBlueprintEditor = dynamic(
+  () => import('@/engines/world3d/World3DBlueprintEditor').then((m) => m.World3DBlueprintEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center bg-[#090e1c] text-xs font-mono text-sky-300">
+        Loading Blueprint Graph...
+      </div>
+    ),
+  }
+);
+
+const BLOCK_PALETTE: Array<{
+  type: BlockInstruction['type'];
+  label: string;
+  color: string;
+}> = [
+  { type: 'move', label: 'Move Forward', color: 'bg-sky-500/25 border-sky-400/60 text-sky-100' },
+  { type: 'turnLeft', label: 'Turn Left ↺', color: 'bg-violet-500/25 border-violet-400/60 text-violet-100' },
+  { type: 'turnRight', label: 'Turn Right ↻', color: 'bg-fuchsia-500/25 border-fuchsia-400/60 text-fuchsia-100' },
+  { type: 'jump', label: 'Jump Gap 🦘', color: 'bg-amber-500/25 border-amber-400/60 text-amber-100' },
+  { type: 'turnAround', label: 'Turn around', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
+  { type: 'safeMove', label: 'Safe move', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
+  { type: 'jumpGap', label: 'Jump if gap', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
+  { type: 'scan', label: 'Scan ahead', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
+  { type: 'collect', label: 'Collect Gem 💎', color: 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100' },
+];
+
+export function World3DArena({ levelNumber }: { levelNumber: number }) {
+  const level = useMemo(() => getWorld3DLevel(levelNumber), [levelNumber]);
+  const hydrated = useHydrated();
+
+  const world3dMode = useGameStore((s) => s.world3dMode);
+  const setWorld3dMode = useGameStore((s) => s.setWorld3dMode);
+  const recordWorld3dWin = useGameStore((s) => s.recordWorld3dWin);
+  const recordMistake = useGameStore((s) => s.recordMistake);
+  const spendGems = useGameStore((s) => s.spendGems);
+  const gems = useGameStore((s) => s.gems);
+  const hearts = useGameStore((s) => s.hearts);
+  const zenMode = useGameStore((s) => s.zenMode);
+  const soundEnabled = useGameStore((s) => s.soundEnabled);
+  const mascotSkin = useGameStore((s) => s.mascotSkin);
+
+  const mode: World3DMode = hydrated ? world3dMode ?? 'blocks' : 'blocks';
+  const safeGems = hydrated ? gems ?? 150 : 150;
+  const safeHearts = hydrated ? hearts : 5;
+  const safeZen = hydrated ? zenMode : false;
+  const safeSound = hydrated ? soundEnabled : true;
+
+  const [heroSkinOverride, setHeroSkinOverride] = useState<string | null>(null);
+  const [atmosphereMood, setAtmosphereMood] = useState<AtmosphereMood>('sunny');
+  const [cameraMode, setCameraMode] = useState<CameraMode>('iso');
+  const [sceneMenuOpen, setSceneMenuOpen] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const activeHeroSkin = heroSkinOverride ?? (hydrated ? mascotSkin || '🦉' : '🦉');
+
+  // Editor states
+  const [blocks, setBlocks] = useState<BlockInstruction[]>([]);
+  const [pythonCode, setPythonCode] = useState(level.starterPython);
+  const [jsCode, setJsCode] = useState(level.starterJs);
+  const [bpActions, setBpActions] = useState<WorldAction[]>([]);
+  const [bpSolutionSeed, setBpSolutionSeed] = useState<WorldAction[] | null>(null);
+
+  // Simulation playback states
+  const [heroX, setHeroX] = useState(level.start.x);
+  const [heroZ, setHeroZ] = useState(level.start.z);
+  const [heroDir, setHeroDir] = useState<Direction>(level.start.dir);
+  const [jumping, setJumping] = useState(false);
+  const [bridgeActive, setBridgeActive] = useState(false);
+  const [collectedKeys, setCollectedKeys] = useState<string[]>([]);
+  const [logs, setLogs] = useState<string[]>(['Hero ready! Build your program and click RUN.']);
+  const [running, setRunning] = useState(false);
+  const [fastMode, setFastMode] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [victory, setVictory] = useState<{
+    stars: 1 | 2 | 3;
+    earnedXp: number;
+    earnedGems: number;
+  } | null>(null);
+
+  const [paused,setPaused]=useState(false);
+  const [mapOpen,setMapOpen]=useState(false);
+  const [trail,setTrail]=useState<Set<string>>(()=>new Set());
+  const [progress,setProgress]=useState({step:0,total:0});
+  const advance=useRef<null | (()=>void)>(null);
+
+  useEffect(()=>{
+    if(!running || paused) return;
+    const timer=setInterval(()=>advance.current?.(), fastMode?160:320);
+    return ()=>clearInterval(timer);
+  },[running,paused,fastMode]);
+
+  const previewCompile = useMemo(() => {
+    if (mode === 'blocks') return compileBlocks(blocks);
+    if (mode === 'python') return compilePython(pythonCode);
+    if (mode === 'js') return compileJavaScript(jsCode);
+    return { actions: bpActions };
+  }, [mode, blocks, pythonCode, jsCode, bpActions]);
+
+  const resetHero = useCallback(() => {
+    advance.current=null;
+    setPaused(false);
+    setScanning(false);
+    setTrail(new Set([level.start.x+','+level.start.z]));
+    setProgress({step:0,total:0});
+    setRunning(false);
+    setHeroX(level.start.x);
+    setHeroZ(level.start.z);
+    setHeroDir(level.start.dir);
+    setJumping(false);
+    setBridgeActive(false);
+    setCollectedKeys([]);
+    setErrorBanner(null);
+    setVictory(null);
+    setLogs(['Hero reset to start tile.']);
+  }, [level.start.dir, level.start.x, level.start.z]);
+
+  useEffect(() => {
+    setBlocks([]);
+    setPythonCode(level.starterPython);
+    setJsCode(level.starterJs);
+    setBpActions([]);
+    setBpSolutionSeed(null);
+    resetHero();
+    return () => { advance.current=null; };
+  }, [level, resetHero]);
+
+  const handleRun = (single=false) => {
+    if (!safeZen && safeHearts === 0) return;
+    resetHero();
+
+    let compiled: { actions: WorldAction[]; error?: string };
+    if (mode === 'blocks') compiled = compileBlocks(blocks);
+    else if (mode === 'python') compiled = compilePython(pythonCode);
+    else if (mode === 'js') compiled = compileJavaScript(jsCode);
+    else compiled = { actions: bpActions };
+
+    if (compiled.error) {
+      playError(safeSound);
+      setErrorBanner(compiled.error);
+      return;
+    }
+    if (compiled.actions.length === 0) {
+      setErrorBanner('Add at least one command before running!');
+      return;
+    }
+
+    const sim = simulateRun(level, compiled.actions);
+    setRunning(true);
+    setLogs(['▶ Running program...']);
+    setPaused(single);
+    let idx=0;
+    const total=compiled.actions.length;
+    setProgress({step:0,total});
+    advance.current=()=>{
+        const nextIdx = idx + 1;
+        const frame = sim.frames[nextIdx];
+        if (!frame) {
+          advance.current = null;
+          setPaused(false);
+          setRunning(false);
+          setScanning(false);
+          return;
+        }
+        idx = nextIdx;
+        const act = compiled.actions[idx - 1];
+        setScanning(act === 'scan' || act === 'safeMove' || act === 'jumpGap');
+        setProgress({step:Math.min(idx,total),total});
+        if(frame.status==='moving') setTrail(prev=>new Set(prev).add(frame.x+','+frame.z));
+        setHeroX(frame.x);
+        setHeroZ(frame.z);
+        setHeroDir(frame.dir);
+        setJumping(frame.jumping);
+        setBridgeActive(frame.bridgeActive);
+        setCollectedKeys(frame.collectedKeys);
+        setLogs((prev) => [...prev.slice(-4), frame.log]);
+        if (idx > 0 && idx < sim.frames.length - 1) {
+          playKeyClick(safeSound, false, 'thock');
+        }
+
+        if (idx === sim.frames.length - 1) {
+          advance.current=null;
+          setPaused(false);
+          setRunning(false);
+          if (sim.won) {
+            playLessonComplete(safeSound);
+            const reward = recordWorld3dWin(level.levelNumber, sim.stars, level.isBoss);
+            setVictory({ stars: sim.stars, ...reward });
+          } else {
+            playError(safeSound);
+            if (sim.crashed) {
+              recordMistake();
+              setErrorBanner(`💥 ${sim.failReason} (-1 ❤️)`);
+            } else {
+              setErrorBanner(sim.failReason ?? 'Try again!');
+            }
+          }
+        }
+    };
+    if(single) advance.current();
+  };
+
+  // Pro keyboard shortcuts: Ctrl/Cmd+Enter to Run/Pause, Alt+R to Reset
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (running) setPaused((v) => !v);
+        else handleRun();
+      } else if (e.altKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        resetHero();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handleLoadSolution = () => {
+    if (!spendGems(15)) {
+      setErrorBanner('Need 15 💎 to load the verified solution!');
+      return;
+    }
+    playStepSuccess(safeSound, 3);
+    setErrorBanner(null);
+    if (mode === 'blocks') {
+      setBlocks(
+        level.solution.map((act, idx) => ({
+          id: `sol-${idx}-${Date.now()}`,
+          type: act,
+          count: 1,
+        }))
+      );
+    } else if (mode === 'python') {
+      setPythonCode(level.solutionPython);
+    } else if (mode === 'js') {
+      setJsCode(level.solutionJs);
+    } else {
+      setBpSolutionSeed([...level.solution]);
+    }
+  };
+
+  const addBlock = (type: BlockInstruction['type']) => {
+    playKeyClick(safeSound, false, 'thock');
+    setBlocks((prev) => [
+      ...prev,
+      { id: `blk-${Date.now()}-${Math.random()}`, type, count: 1 },
+    ]);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#070a14] text-slate-100">
+      {/* Top Bar */}
+      <header className="shrink-0 h-14 px-3 sm:px-4 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Link
+            href="/world3d"
+            className="liquid-glass p-2 rounded-xl text-slate-300 hover:text-white transition"
+            title="Back to 3D World Quest"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+          <div className="flex items-center gap-2.5 truncate">
+            <span className="text-sm sm:text-base font-extrabold text-white truncate">
+              {level.title}
+            </span>
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/[0.06] text-[11px] font-mono text-slate-300 shrink-0">
+              {level.levelNumber} / {WORLD3D_TOTAL_LEVELS}
+            </span>
+            {level.isBoss && (
+              <span className="px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/60 text-[11px] font-extrabold text-rose-100 flex items-center gap-1 shrink-0">
+                <Skull className="w-3 h-3" /> BOSS
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="hidden sm:flex items-center gap-1">
+            {level.levelNumber > 1 && (
+              <Link
+                href={`/world3d/${level.levelNumber - 1}`}
+                className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-slate-300"
+                title="Previous Level"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </Link>
+            )}
+            {level.levelNumber < WORLD3D_TOTAL_LEVELS && (
+              <Link
+                href={`/world3d/${level.levelNumber + 1}`}
+                className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-slate-300"
+                title="Next Level"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Link>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              blurOnClick(e);
+              setFastMode((v) => !v);
+            }}
+            className={`px-2.5 py-1 rounded-xl text-[11px] font-mono font-extrabold border transition ${
+              fastMode
+                ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
+                : 'bg-white/6 border-white/10 text-slate-300'
+            }`}
+          >
+            {fastMode ? '2x Speed' : '1x Speed'}
+          </button>
+
+          <HeartsPill compact />
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+        {/* Left: 3D Viewport + Console */}
+        <div className="lg:col-span-7 relative flex flex-col min-h-[300px] border-b lg:border-b-0 lg:border-r border-white/10">
+          <div className="flex-1 relative min-h-0">
+            <World3DViewport
+              level={level}
+              heroX={heroX}
+              heroZ={heroZ}
+              heroDir={heroDir}
+              jumping={jumping}
+              bridgeActive={bridgeActive}
+              won={Boolean(victory)}
+              collectedSig={collectedKeys.join('|')}
+              trailSig={Array.from(trail).join('|')}
+              scanning={scanning}
+              cameraMode={cameraMode}
+              heroSkin={activeHeroSkin}
+              atmosphereMood={atmosphereMood}
+            />
+
+            <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
+              <button className="studio-tool" aria-pressed={mapOpen} onClick={()=>setMapOpen(v=>!v)}>
+                Map · {heroX}, {heroZ} · {['N','E','S','W'][heroDir]}
+              </button>
+              {mapOpen && <div className="rounded-xl bg-slate-950/95 border border-white/15 p-2 shadow-2xl">
+                <div className="grid gap-px w-36" style={{gridTemplateColumns:'repeat('+level.gridSize+',1fr)'}}>
+                  {level.tiles.map((row,z)=>row.map((tile,x)=>{
+                    const key=x+','+z;
+                    const gem=!collectedKeys.includes(key)&&level.gems.some(g=>g.x===x&&g.z===z);
+                    const hero=heroX===x&&heroZ===z;
+                    const goal=level.goal.x===x&&level.goal.z===z;
+                    const blocked=['gap','void','water'].includes(tile)||(tile==='bridge'&&!bridgeActive);
+                    return <span key={key} title={key+' · '+tile} className="aspect-square grid place-items-center rounded-sm text-[10px] leading-none font-bold"
+                      style={{background:hero?'#0369a1':goal?'#047857':tile==='wall'?'#881337':blocked?'#020617':trail.has(key)?'#155e75':'#334155'}}>
+                      {hero?['↑','→','↓','←'][heroDir]:gem?'💎':goal?'⚑':tile==='switch'?'S':tile.startsWith('portal')?'◎':trail.has(key)?'·':''}
+                    </span>;
+                  }))}
+                </div>
+                <div className="text-[10px] text-slate-300 mt-2">Cyan trail · Red walls · ⚑ Goal</div>
+              </div>}
+            </div>
+            {/* Single Clean Collapsible Hero & Atmosphere Pill (keeps 3D island unobstructed) */}
+            <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  blurOnClick(e);
+                  setSceneMenuOpen((v) => !v);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-slate-950/75 hover:bg-slate-950/90 backdrop-blur-md border border-white/15 text-xs font-bold text-white shadow-lg flex items-center gap-2 transition"
+              >
+                <span>
+                  {activeHeroSkin === '🤖'
+                    ? 'Bot'
+                    : activeHeroSkin === '🐉'
+                    ? 'Dragon'
+                    : activeHeroSkin === '🐱‍🚀'
+                    ? 'Astro'
+                    : activeHeroSkin === '🧙‍♂️'
+                    ? 'Mage'
+                    : 'Owl'}
+                </span>
+                <span className="text-white/30">·</span>
+                <span className="capitalize">{atmosphereMood}</span>
+                <span className="text-slate-400">{sceneMenuOpen ? '▴' : '▾'}</span>
+              </button>
+
+              {sceneMenuOpen && (
+                <div className="w-60 p-3 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/15 shadow-2xl space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      3D Hero
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {(
+                        [
+                          { id: '🦉', label: 'Owl' },
+                          { id: '🤖', label: 'Bot' },
+                          { id: '🐉', label: 'Dragon' },
+                          { id: '🐱‍🚀', label: 'Astro' },
+                          { id: '🧙‍♂️', label: 'Mage' },
+                        ] as const
+                      ).map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={(e) => {
+                            blurOnClick(e);
+                            setHeroSkinOverride(h.id);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                            activeHeroSkin === h.id
+                              ? 'bg-white text-slate-950'
+                              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
+                          }`}
+                        >
+                          {h.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Atmosphere
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'sunny', label: '☀️ Sunny' },
+                          { id: 'sunset', label: '🌅 Sunset' },
+                          { id: 'mystic', label: '🌙 Mystic' },
+                          { id: 'neon', label: '⚡ Cyber' },
+                        ] as Array<{ id: AtmosphereMood; label: string }>
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={(e) => {
+                            blurOnClick(e);
+                            setAtmosphereMood(m.id);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                            atmosphereMood === m.id
+                              ? 'bg-sky-400 text-slate-950'
+                              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Camera View
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'iso', label: 'Iso' },
+                          { id: 'follow', label: 'Follow' },
+                          { id: 'top', label: 'Top' },
+                        ] as Array<{ id: CameraMode; label: string }>
+                      ).map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={(e) => {
+                            blurOnClick(e);
+                            setCameraMode(c.id);
+                          }}
+                          className={`px-2 py-1 rounded-lg text-xs font-bold transition ${
+                            cameraMode === c.id
+                              ? 'bg-emerald-400 text-slate-950'
+                              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
+                          }`}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      blurOnClick(e);
+                      setCameraMode('iso');
+                      setAtmosphereMood('sunny');
+                    }}
+                    className="w-full py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-xs font-bold text-slate-200 transition"
+                  >
+                    Reset View
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Minimal Execution Log Strip */}
+          <div className="shrink-0 px-4 py-2.5 bg-[#090e1b] border-t border-white/10 text-xs sm:text-sm font-medium text-slate-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 truncate">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${running ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'}`} />
+              <span className="truncate">{logs[logs.length - 1]}</span>
+            </div>
+            <span className="text-xs text-slate-400 shrink-0">
+              {progress.total ? progress.step+' / '+progress.total+' steps' : 'Drag to orbit'}
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Clean 4-Mode Coding Panel */}
+        <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#0b1120] p-4 gap-3 overflow-y-auto">
+          {/* Calm Objective Strip */}
+          <div className="rounded-xl bg-white/[0.04] border border-white/10 px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="text-sm font-medium text-slate-100 leading-snug">
+              {level.conceptTip}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                title={previewCompile.error ? previewCompile.error : 'Compiled actions vs 3-star optimal'}
+                className={`px-2 py-1 rounded-lg text-[11px] font-mono ${
+                  previewCompile.error
+                    ? 'bg-rose-500/20 text-rose-200'
+                    : previewCompile.actions.length > 0 && previewCompile.actions.length <= level.optimalSteps + 1
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'bg-white/[0.06] text-slate-300'
+                }`}
+              >
+                {previewCompile.error
+                  ? 'Syntax err'
+                  : `${previewCompile.actions.length}/${level.optimalSteps} acts`}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 text-xs font-mono font-bold text-amber-200">
+                💎 {collectedKeys.length}/{level.gems.length}
+              </span>
+            </div>
+          </div>
+
+          {/* Clean Segmented 4-Mode Switcher */}
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070b16] border border-white/10 text-xs font-bold">
+            {(
+              [
+                { id: 'blocks', label: 'Blocks', icon: <Puzzle className="w-3.5 h-3.5" /> },
+                { id: 'python', label: 'Python', icon: <Code2 className="w-3.5 h-3.5" /> },
+                { id: 'js', label: 'JS', icon: <Cpu className="w-3.5 h-3.5" /> },
+                { id: 'blueprints', label: 'Blueprints', icon: <Workflow className="w-3.5 h-3.5" /> },
+              ] as Array<{ id: World3DMode; label: string; icon: React.ReactNode }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={(e) => {
+                  blurOnClick(e);
+                  setWorld3dMode(tab.id);
+                  setErrorBanner(null);
+                }}
+                className={`py-2 rounded-xl flex items-center justify-center gap-1 transition ${
+                  mode === tab.id
+                    ? 'bg-[#58CC02] text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {errorBanner && (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200">
+              {errorBanner}
+            </div>
+          )}
+
+          {/* Mode Body */}
+          <div className="flex-1 min-h-[240px] flex flex-col gap-3">
+            {mode === 'blocks' && (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {BLOCK_PALETTE.map((b) => (
+                    <button
+                      key={b.type}
+                      type="button"
+                      onClick={(e) => {
+                        blurOnClick(e);
+                        addBlock(b.type);
+                      }}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition hover:brightness-110 ${b.color}`}
+                    >
+                      + {b.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex-1 rounded-2xl bg-black/35 border border-white/10 p-3 space-y-1.5 overflow-y-auto min-h-[180px]">
+                  {blocks.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-xs text-slate-500 text-center px-4">
+                      Click command blocks above to build your 3D hero&apos;s program!
+                    </div>
+                  ) : (
+                    blocks.map((blk, idx) => {
+                      const meta = BLOCK_PALETTE.find((p) => p.type === blk.type)!;
+                      return (
+                        <div
+                          key={blk.id}
+                          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-extrabold ${meta.color}`}
+                        >
+                          <span>
+                            {idx + 1}. {meta.label}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 bg-black/35 rounded-lg px-1.5 py-0.5 font-mono">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBlocks((prev) =>
+                                    prev.map((x) =>
+                                      x.id === blk.id
+                                        ? { ...x, count: Math.max(1, (x.count ?? 1) - 1) }
+                                        : x
+                                    )
+                                  )
+                                }
+                                className="px-1 hover:text-white"
+                              >
+                                -
+                              </button>
+                              <span>×{blk.count ?? 1}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBlocks((prev) =>
+                                    prev.map((x) =>
+                                      x.id === blk.id
+                                        ? { ...x, count: Math.min(8, (x.count ?? 1) + 1) }
+                                        : x
+                                    )
+                                  )
+                                }
+                                className="px-1 hover:text-white"
+                              >
+                                +
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setBlocks((prev) => {
+                                  if (idx === 0) return prev;
+                                  const copy = [...prev];
+                                  [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                  return copy;
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded bg-black/30 hover:bg-white/20 disabled:opacity-30"
+                              title="Move up"
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === blocks.length - 1}
+                              onClick={() =>
+                                setBlocks((prev) => {
+                                  if (idx >= prev.length - 1) return prev;
+                                  const copy = [...prev];
+                                  [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+                                  return copy;
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded bg-black/30 hover:bg-white/20 disabled:opacity-30"
+                              title="Move down"
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBlocks((prev) => prev.filter((x) => x.id !== blk.id))
+                              }
+                              className="p-1 rounded-lg bg-black/30 hover:bg-rose-500/40"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
+
+            {(mode === 'python' || mode === 'js') && (
+              <>
+                <div className="flex items-center gap-1.5">
+                <div className="no-scrollbar flex-1 flex items-center gap-1.5 overflow-x-auto text-xs font-mono">
+                  {(mode === 'python'
+                    ? [
+                        { label: 'move()', code: 'hero.move(1)' },
+                        { label: 'turn_left()', code: 'hero.turn_left()' },
+                        { label: 'turn_right()', code: 'hero.turn_right()' },
+                        { label: 'jump()', code: 'hero.jump()' },
+                        { label: 'collect()', code: 'hero.collect()' },
+                        { label: 'turn_around()', code: 'hero.turn_around()' },
+                        { label: 'safe_move()', code: 'hero.safe_move()' },
+                        { label: 'jump_gap()', code: 'hero.jump_gap()' },
+                        { label: 'scan()', code: 'hero.scan()' },
+                        { label: 'for loop', code: 'for i in range(2):\n    hero.move(1)' },
+                      ]
+                    : [
+                        { label: 'move()', code: 'hero.move(1);' },
+                        { label: 'turnLeft()', code: 'hero.turnLeft();' },
+                        { label: 'turnRight()', code: 'hero.turnRight();' },
+                        { label: 'jump()', code: 'hero.jump();' },
+                        { label: 'collect()', code: 'hero.collect();' },
+                        { label: 'turnAround()', code: 'hero.turnAround();' },
+                        { label: 'safeMove()', code: 'hero.safeMove();' },
+                        { label: 'jumpGap()', code: 'hero.jumpGap();' },
+                        { label: 'scan()', code: 'hero.scan();' },
+                        { label: 'for loop', code: 'for (let i = 0; i < 2; i++) {\n  hero.move(1);\n}' },
+                      ]
+                  ).map((snip) => (
+                    <button
+                      key={snip.label}
+                      type="button"
+                      onClick={(e) => {
+                        blurOnClick(e);
+                        if (mode === 'python') {
+                          setPythonCode((c) => `${c.trimEnd()}\n${snip.code}\n`);
+                        } else {
+                          setJsCode((c) => `${c.trimEnd()}\n${snip.code}\n`);
+                        }
+                      }}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] font-medium text-slate-200 transition"
+                    >
+                      {snip.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    blurOnClick(e);
+                    const text = mode === 'python' ? pythonCode : jsCode;
+                    navigator.clipboard?.writeText(text).catch(() => {});
+                    setCopiedCode(true);
+                    setTimeout(() => setCopiedCode(false), 1500);
+                  }}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-xs font-mono font-bold text-cyan-200 hover:bg-cyan-500/30 transition"
+                >
+                  {copiedCode ? 'Copied!' : 'Copy'}
+                </button>
+                </div>
+                <div className="flex-1 min-h-[220px] flex rounded-xl bg-[#080d1a] border border-white/10 focus-within:border-cyan-400/60 overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    className="select-none py-3.5 px-3 bg-[#080d1a] border-r border-white/10 text-right font-mono text-[15px] leading-7 text-slate-500"
+                  >
+                    {(mode === 'python' ? pythonCode : jsCode)
+                      .split('\n')
+                      .map((_, idx) => (
+                        <div key={idx}>{idx + 1}</div>
+                      ))}
+                  </div>
+                  <textarea
+                    value={mode === 'python' ? pythonCode : jsCode}
+                    onChange={(e) =>
+                      mode === 'python' ? setPythonCode(e.target.value) : setJsCode(e.target.value)
+                    }
+                    spellCheck={false}
+                    className="flex-1 w-full bg-transparent p-3.5 font-mono text-[15px] leading-7 text-slate-100 focus:outline-none resize-none"
+                  />
+                </div>
+              </>
+            )}
+
+            {mode === 'blueprints' && (
+              <World3DBlueprintEditor
+                externalActions={bpSolutionSeed}
+                onActionsChange={setBpActions}
+              />
+            )}
+          </div>
+
+          {/* Action Bar */}
+          <div className="shrink-0 flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                if(running) setPaused(v=>!v); else handleRun();
+              }}
+              className="duo-btn duo-btn-green flex-1 py-2.5 text-sm flex items-center justify-center gap-2"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {running ? paused ? 'Resume' : 'Pause' : 'Run code'}
+            </button>
+            <button className="studio-tool" disabled={running&&!paused}
+              onClick={()=>running ? advance.current?.() : handleRun(true)}>
+              {paused && progress.step===progress.total ? 'Finish' : 'Step'}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                resetHero();
+              }}
+              className="px-3.5 py-2.5 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-4 h-4" /> Reset
+            </button>
+            <button
+              type="button"
+              disabled={running || safeGems < 15}
+              onClick={(e) => {
+                blurOnClick(e);
+                handleLoadSolution();
+              }}
+              title="Spend 15 Gems to load the verified solution"
+              className={`px-3 py-2.5 rounded-2xl text-xs font-extrabold flex items-center gap-1 border transition ${
+                safeGems >= 15
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
+                  : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <Lightbulb className="w-3.5 h-3.5" /> Solution (15 <Gem className="w-3 h-3 inline text-sky-300" />)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Victory Modal */}
+      {victory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
+          <div className="duo-card max-w-md w-full p-7 text-center space-y-5 border-amber-400/50 bg-[#0c1224]/95 shadow-[0_0_60px_rgba(251,191,36,0.3)]">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 mx-auto flex items-center justify-center text-slate-950 shadow-lg">
+              <Trophy className="w-9 h-9" />
+            </div>
+            <div>
+              <div className="text-xs font-mono uppercase tracking-wider text-amber-300 font-bold flex items-center justify-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" />
+                {level.isBoss ? '3D BOSS DEFEATED!' : `Level #${level.levelNumber} Cleared!`}
+              </div>
+              <div className="flex items-center justify-center gap-1.5 mt-2">
+                {[1, 2, 3].map((s) => (
+                  <Star
+                    key={s}
+                    className={`w-7 h-7 ${
+                      s <= victory.stars ? 'text-amber-400 fill-amber-400' : 'text-slate-600'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div className="text-slate-400">XP Earned</div>
+                <div className="text-xl font-extrabold text-amber-300 flex items-center justify-center gap-1">
+                  <Zap className="w-4 h-4" /> +{victory.earnedXp}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div className="text-slate-400">Gems Earned</div>
+                <div className="text-xl font-extrabold text-sky-300 flex items-center justify-center gap-1">
+                  <Gem className="w-4 h-4" /> +{victory.earnedGems}
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              {level.levelNumber < WORLD3D_TOTAL_LEVELS && (
+                <Link
+                  href={`/world3d/${level.levelNumber + 1}`}
+                  className="duo-btn-green flex-1 py-3 text-sm flex items-center justify-center gap-1.5"
+                >
+                  Next Level <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
+              <Link
+                href="/world3d"
+                className="px-4 py-3 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/10 text-sm font-bold text-slate-200"
+              >
+                All Worlds
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <OutOfHeartsModal
+        open={hydrated && !safeZen && safeHearts === 0 && !victory}
+        contextLabel="3D World Quest"
+        onExitHref="/world3d"
+      />
+    </div>
+  );
+}

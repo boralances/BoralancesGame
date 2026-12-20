@@ -1,0 +1,1019 @@
+'use client';
+
+import {arrangeGraph} from './arrange';
+import {playCourse} from './runner';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  addEdge,
+  Background,
+  BackgroundVariant,
+  Controls,
+  MiniMap,
+  Panel,
+  ReactFlow,
+  ReactFlowProvider,
+  useEdgesState,
+  useNodesState,
+  useReactFlow,
+  type Connection,
+  type Edge,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  CheckCircle2,
+  FlaskConical,
+  Hammer,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  Square,
+  Terminal,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import { BlueprintNode } from './BlueprintNode';
+import { CommentNode } from './CommentNode';
+import { createBlueprintNode, NODE_CATALOG } from './nodeCatalog';
+import {
+  compileBlueprintGraph,
+  evaluateBlueprintTests,
+  executeBlueprintGraph,
+} from './blueprintEvaluator';
+import {
+  PIN_COLORS,
+  parseHandlePinType,
+  type BlueprintActorSim,
+  type BlueprintFlowNode,
+  type BlueprintGraphState,
+  type BlueprintLogEntry,
+  type BlueprintNodeData,
+  type BlueprintNodeKind,
+  type BlueprintTestResult,
+  type BlueprintTestSpec,
+  type CommentNodeData,
+} from './types';
+import { useGameStore } from '@/store/useGameStore';
+import { playError, playMenuOpen, playWireSnap } from '@/lib/audio';
+import { isPrimaryMod } from '@/lib/keymap';
+import { blurOnClick } from '@/hooks/useShortcutGuard';
+
+interface BlueprintSandboxProps {
+  initialNodes?: BlueprintFlowNode[];
+  initialEdges?: Edge[];
+  testSpecs?: BlueprintTestSpec[];
+  resetSignal?: number;
+  onStateChange?: (state: BlueprintGraphState) => void;
+}
+
+const NODE_TYPES = {
+  blueprintNode: BlueprintNode,
+  commentNode: CommentNode,
+};
+
+function defaultInitialNodes(): BlueprintFlowNode[] {
+  return [
+    createBlueprintNode('event_begin_play', { x: 80, y: 140 }, 'begin-play', {
+      locked: true,
+    }),
+  ];
+}
+
+function BlueprintCanvasInner({
+  initialNodes,
+  initialEdges,
+  testSpecs,
+  resetSignal = 0,
+  onStateChange,
+}: BlueprintSandboxProps) {
+  const soundEnabled = useGameStore((s) => s.soundEnabled);
+  const osMode = useGameStore((s) => s.osMode);
+  const [trace,setTrace]=useState<string[]>([]);
+  const [traceOpen,setTraceOpen]=useState(false);
+  const [priorLayout,setPriorLayout]=useState<Map<string,{x:number;y:number}>|null>(null);
+  const [navigatorOpen,setNavigatorOpen]=useState(false);
+  const [execMs, setExecMs] = useState<number | null>(null);
+  const [copiedJson, setCopiedJson] = useState(false);
+  const [filter,setFilter]=useState('');
+  const { screenToFlowPosition, fitView } = useReactFlow();
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<BlueprintFlowNode>(
+    initialNodes ?? defaultInitialNodes()
+  );
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialEdges ?? []);
+  const [snap, setSnap] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [compiled, setCompiled] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [logs, setLogs] = useState<BlueprintLogEntry[]>([]);
+  const course = testSpecs?.find(t=>t.kind==='course')?.value;
+  const map = typeof course==='string' ? course : '';
+  const runner = playCourse(map,logs);
+  const [logOpen, setLogOpen] = useState(!map);
+  const [testResults, setTestResults] = useState<BlueprintTestResult[] | null>(null);
+  const [actorSim, setActorSim] = useState<BlueprintActorSim>({
+    jumped: false,
+    moved: false,
+    lastPrint: null,
+  });
+  const [heldKeyDisplay, setHeldKeyDisplay] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
+
+  // Context-Sensitive Right-Click Menu state
+  const [contextMenu, setContextMenu] = useState<{
+    screenX: number;
+    screenY: number;
+    flowPos: { x: number; y: number };
+  } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const heldKeyRef = useRef<string | null>(null);
+  const stopPlayRef = useRef(false);
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  const compiledRef = useRef(compiled);
+  const logsRef = useRef(logs);
+
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
+  compiledRef.current = compiled;
+  logsRef.current = logs;
+
+  const showToast = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
+    setToast({ text, tone });
+    setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 2400);
+  }, []);
+
+  const emitState = useCallback(
+    (
+      nextNodes: BlueprintFlowNode[],
+      nextEdges: Edge[],
+      nextCompiled: boolean,
+      nextLogs: BlueprintLogEntry[],
+      lastAction: string | null,
+      nextTestResults?: BlueprintTestResult[],
+      allTestsPassed?: boolean
+    ) => {
+      if (!onStateChange) return;
+      queueMicrotask(() => {
+        onStateChange({
+          nodes: nextNodes,
+          edges: nextEdges,
+          compiled: nextCompiled,
+          logs: nextLogs,
+          lastAction,
+          testResults: nextTestResults,
+          allTestsPassed,
+        });
+      });
+    },
+    [onStateChange]
+  );
+
+  // Attach inline value/title change handlers to nodes
+  const hydrateNodeCallbacks = useCallback(
+    (rawNodes: BlueprintFlowNode[]): BlueprintFlowNode[] =>
+      rawNodes.map((n) => {
+        if (n.type === 'commentNode') {
+          return {
+            ...n,
+            data: {
+              ...(n.data as CommentNodeData),
+              onTitleChange: (nodeId: string, title: string) => {
+                setNodes((prev) =>
+                  prev.map((item) =>
+                    item.id === nodeId
+                      ? { ...item, data: { ...item.data, title } }
+                      : item
+                  )
+                );
+              },
+            },
+          };
+        }
+        return {
+          ...n,
+          data: {
+            ...(n.data as BlueprintNodeData),
+            onValueChange: (nodeId: string, key: string, value: string | number | boolean) => {
+              setCompiled(false);
+              setNodes((prev) =>
+                prev.map((item) =>
+                  item.id === nodeId
+                    ? {
+                        ...item,
+                        data: {
+                          ...(item.data as BlueprintNodeData),
+                          values: {
+                            ...(item.data as BlueprintNodeData).values,
+                            [key]: value,
+                          },
+                        },
+                      }
+                    : item
+                )
+              );
+            },
+          },
+        };
+      }),
+    [setNodes]
+  );
+
+  // Reset graph when lesson step changes
+  useEffect(() => {
+    const startNodes = hydrateNodeCallbacks(initialNodes ?? defaultInitialNodes());
+    const startEdges = initialEdges ?? [];
+    setTrace([]);
+    setPriorLayout(null);
+    setNodes(startNodes);
+    setEdges(startEdges);
+    setCompiled(false);
+    setLogs([]);
+    setTestResults(null);
+    setActorSim({ jumped: false, moved: false, lastPrint: null });
+    setContextMenu(null);
+    stopPlayRef.current = true;
+    setIsPlaying(false);
+  }, [initialNodes, initialEdges, resetSignal, hydrateNodeCallbacks, setNodes, setEdges]);
+
+  const spawnNodeAt = useCallback(
+    (kind: BlueprintNodeKind, flowPos: { x: number; y: number }, actionTag: string) => {
+      playWireSnap(soundEnabled);
+      const created = hydrateNodeCallbacks([createBlueprintNode(kind, flowPos)])[0];
+      const nextNodes = [...nodesRef.current, created];
+      setNodes(nextNodes);
+      setCompiled(false);
+      emitState(nextNodes, edgesRef.current, false, logsRef.current, actionTag);
+    },
+    [emitState, hydrateNodeCallbacks, setNodes, soundEnabled]
+  );
+
+  const isValidConnection = useCallback((connection: Connection | Edge): boolean => {
+    if (connection.source === connection.target) return false;
+    const srcType = parseHandlePinType(connection.sourceHandle);
+    const dstType = parseHandlePinType(connection.targetHandle);
+    return Boolean(srcType && dstType && srcType === dstType);
+  }, []);
+
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      if (!isValidConnection(connection)) {
+        playError(soundEnabled);
+        showToast('Incompatible pin types! Match pin colors/shapes.', 'error');
+        return;
+      }
+      playWireSnap(soundEnabled);
+      const pinType = parseHandlePinType(connection.sourceHandle) ?? 'exec';
+      const stroke = PIN_COLORS[pinType];
+      const styledEdge: Edge = {
+        ...connection,
+        id: `e-${connection.source}-${connection.sourceHandle}-${connection.target}-${connection.targetHandle}-${Date.now()}`,
+        animated: pinType === 'exec',
+        style: {
+          stroke,
+          strokeWidth: pinType === 'exec' ? 2.6 : 2,
+        },
+      };
+      const nextEdges = addEdge(styledEdge, edgesRef.current);
+      setEdges(nextEdges);
+      setCompiled(false);
+      emitState(nodesRef.current, nextEdges, false, logsRef.current, 'connect-pin');
+    },
+    [emitState, isValidConnection, setEdges, showToast, soundEnabled]
+  );
+
+  // Safeguard 2: Always use screenToFlowPosition for B/S/D + Left Click
+  const onPaneClick = useCallback(
+    (e: React.MouseEvent) => {
+      setContextMenu(null);
+      const held = heldKeyRef.current;
+      if (!held) return;
+      const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      if (held === 'b') {
+        spawnNodeAt('branch', flowPos, 'spawn-branch');
+      } else if (held === 's') {
+        spawnNodeAt('sequence', flowPos, 'spawn-sequence');
+      } else if (held === 'd') {
+        spawnNodeAt('delay', flowPos, 'spawn-delay');
+      }
+    },
+    [screenToFlowPosition, spawnNodeAt]
+  );
+
+  // Safeguard 2: Right-Click Context Menu using screenToFlowPosition
+  const onPaneContextMenu = useCallback(
+    (e: React.MouseEvent | MouseEvent) => {
+      e.preventDefault();
+      playMenuOpen(soundEnabled);
+      const rect = containerRef.current?.getBoundingClientRect();
+      const screenX = rect ? e.clientX - rect.left : e.clientX;
+      const screenY = rect ? e.clientY - rect.top : e.clientY;
+      const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      setSearchQuery('');
+      setContextMenu({ screenX, screenY, flowPos });
+    },
+    [screenToFlowPosition, soundEnabled]
+  );
+
+  // UE5 Keyboard Shortcuts: B/S/D hold, C comment, Q align, Mod+D duplicate, Delete
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      const key = e.key.toLowerCase();
+
+      if ((key === 'b' || key === 's' || key === 'd') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        heldKeyRef.current = key;
+        setHeldKeyDisplay(key === 'b' ? 'Branch' : key === 's' ? 'Sequence' : 'Delay');
+      }
+
+      // Mod + D -> Duplicate selected nodes
+      if (isPrimaryMod(e, osMode) && key === 'd') {
+        e.preventDefault();
+        const selected = nodesRef.current.filter(
+          (n) => n.selected && n.type === 'blueprintNode' && !(n.data as BlueprintNodeData).locked
+        );
+        if (selected.length === 0) return;
+        playWireSnap(soundEnabled);
+        const clones = hydrateNodeCallbacks(
+          selected.map((n) => {
+            const d = n.data as BlueprintNodeData;
+            return createBlueprintNode(
+              d.kind,
+              { x: n.position.x + 48, y: n.position.y + 48 },
+              undefined,
+              { values: { ...d.values } }
+            );
+          })
+        );
+        const nextNodes = [
+          ...nodesRef.current.map((n) => ({ ...n, selected: false })),
+          ...clones.map((c) => ({ ...c, selected: true })),
+        ];
+        setNodes(nextNodes);
+        setCompiled(false);
+        emitState(nextNodes, edgesRef.current, false, logsRef.current, 'duplicate-node');
+        return;
+      }
+
+      // C -> Wrap selected nodes in a resizable Comment Box
+      if (key === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const selected = nodesRef.current.filter((n) => n.selected && n.type === 'blueprintNode');
+        const targets = selected.length > 0 ? selected : nodesRef.current.filter((n) => n.type === 'blueprintNode');
+        if (targets.length === 0) return;
+
+        playWireSnap(soundEnabled);
+        const minX = Math.min(...targets.map((n) => n.position.x)) - 36;
+        const minY = Math.min(...targets.map((n) => n.position.y)) - 48;
+        const maxX = Math.max(...targets.map((n) => n.position.x + 230)) + 36;
+        const maxY = Math.max(...targets.map((n) => n.position.y + 130)) + 36;
+
+        const commentNode: BlueprintFlowNode = hydrateNodeCallbacks([
+          {
+            id: `comment-${Date.now()}`,
+            type: 'commentNode',
+            position: { x: minX, y: minY },
+            style: { width: Math.max(280, maxX - minX), height: Math.max(170, maxY - minY) },
+            zIndex: -1,
+            data: { title: 'Blueprint Logic' },
+          },
+        ])[0];
+
+        const nextNodes = [commentNode, ...nodesRef.current];
+        setNodes(nextNodes);
+        emitState(nextNodes, edgesRef.current, compiledRef.current, logsRef.current, 'comment-box');
+        return;
+      }
+
+      // Q -> Straighten / Align selected nodes horizontally
+      if (key === 'q' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const selected = nodesRef.current.filter((n) => n.selected && n.type === 'blueprintNode');
+        const targets = selected.length >= 2 ? selected : nodesRef.current.filter((n) => n.type === 'blueprintNode');
+        if (targets.length < 2) return;
+
+        playWireSnap(soundEnabled);
+        const avgY = Math.round(
+          targets.reduce((sum, n) => sum + n.position.y, 0) / targets.length
+        );
+        const targetIds = new Set(targets.map((t) => t.id));
+        const nextNodes = nodesRef.current.map((n) =>
+          targetIds.has(n.id) ? { ...n, position: { ...n.position, y: avgY } } : n
+        );
+        setNodes(nextNodes);
+        showToast('Aligned selected Blueprint wires (Q)');
+        emitState(nextNodes, edgesRef.current, compiledRef.current, logsRef.current, 'align-wires');
+        return;
+      }
+
+      // Delete / Backspace
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const deletableIds = new Set(
+          nodesRef.current
+            .filter((n) => n.selected && !(n.data as BlueprintNodeData).locked)
+            .map((n) => n.id)
+        );
+        const selectedEdgeIds = new Set(edgesRef.current.filter((ed) => ed.selected).map((ed) => ed.id));
+        if (deletableIds.size === 0 && selectedEdgeIds.size === 0) return;
+        e.preventDefault();
+        const nextNodes = nodesRef.current.filter((n) => !deletableIds.has(n.id));
+        const nextEdges = edgesRef.current.filter(
+          (ed) =>
+            !selectedEdgeIds.has(ed.id) &&
+            !deletableIds.has(ed.source) &&
+            !deletableIds.has(ed.target)
+        );
+        setNodes(nextNodes);
+        setEdges(nextEdges);
+        setCompiled(false);
+        emitState(nextNodes, nextEdges, false, logsRef.current, 'delete-node');
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (heldKeyRef.current === key) {
+        heldKeyRef.current = null;
+        setHeldKeyDisplay(null);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [emitState, hydrateNodeCallbacks, osMode, setEdges, setNodes, showToast, soundEnabled]);
+
+  const handleCompile = useCallback(() => {
+    const res = compileBlueprintGraph(nodesRef.current, edgesRef.current);
+    if (res.ok) {
+      playWireSnap(soundEnabled);
+      setCompiled(true);
+      showToast(res.message, 'info');
+      emitState(nodesRef.current, edgesRef.current, true, logsRef.current, 'compile');
+    } else {
+      playError(soundEnabled);
+      setCompiled(false);
+      showToast(res.message, 'error');
+    }
+  }, [emitState, showToast, soundEnabled]);
+
+  const handlePlay = useCallback(async () => {
+    if (isPlaying) return;
+    const comp = compileBlueprintGraph(nodesRef.current, edgesRef.current);
+    if (!comp.ok) {
+      playError(soundEnabled);
+      showToast(comp.message, 'error');
+      return;
+    }
+
+    setCompiled(true);
+    setTrace([]);
+    setIsPlaying(true);
+    setLogOpen(!map);
+    setLogs([]);
+    stopPlayRef.current = false;
+    const t0 = performance.now();
+
+    const finalLogs = await executeBlueprintGraph(nodesRef.current, edgesRef.current, {
+      onActiveNode: (activeId) => {
+        if(activeId) setTrace(prev=>[...prev,activeId]);
+        setNodes((prev) =>
+          prev.map((n) =>
+            n.type === 'blueprintNode'
+              ? { ...n, data: { ...n.data, isExecuting: n.id === activeId } }
+              : n
+          )
+        );
+      },
+      onLog: (entry) => {
+        setLogs((prev) => [...prev, entry]);
+      },
+      shouldStop: () => stopPlayRef.current,
+    });
+
+    const evaluated = evaluateBlueprintTests(
+      nodesRef.current,
+      edgesRef.current,
+      true,
+      finalLogs,
+      testSpecs
+    );
+    setActorSim(evaluated.actorSim);
+    setTestResults(evaluated.results);
+    setExecMs(Math.max(1, Math.round(performance.now() - t0)));
+
+    setIsPlaying(false);
+    emitState(
+      nodesRef.current,
+      edgesRef.current,
+      true,
+      finalLogs,
+      'compile-and-play',
+      evaluated.results,
+      evaluated.passed
+    );
+  }, [emitState, isPlaying, setNodes, showToast, soundEnabled, testSpecs, map]);
+
+  const handleStop = useCallback(() => {
+    stopPlayRef.current = true;
+    setIsPlaying(false);
+    setNodes((prev) =>
+      prev.map((n) =>
+        n.type === 'blueprintNode'
+          ? { ...n, data: { ...n.data, isExecuting: false } }
+          : n
+      )
+    );
+  }, [setNodes]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return NODE_CATALOG;
+    return NODE_CATALOG.filter(
+      (n) => n.title.toLowerCase().includes(q) || n.category.toLowerCase().includes(q)
+    );
+  }, [searchQuery]);
+
+  return (
+    <div ref={containerRef} className="relative w-full h-full bg-[#111521] select-none">
+      {/* UE5 Blueprint Top Toolbar */}
+      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onClick={(e) => {
+              blurOnClick(e);
+              handleCompile();
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
+              compiled
+                ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                : 'liquid-glass-strong text-amber-200 border-amber-400/45 hover:bg-amber-500/20'
+            }`}
+          >
+            {compiled ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Hammer className="w-3.5 h-3.5 text-amber-400" />
+            )}
+            Compile
+          </button>
+
+          {!isPlaying ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                handlePlay();
+              }}
+              className="duo-btn duo-btn-emerald px-3.5 py-1.5 text-xs rounded-xl"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              Play
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                handleStop();
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              Stop
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              blurOnClick(e);
+              handlePlay();
+            }}
+            className="duo-btn duo-btn-cyan px-3 py-1.5 text-xs rounded-xl"
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            Test &amp; Check
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              blurOnClick(e);
+              playMenuOpen(soundEnabled);
+              const existingCount = nodesRef.current.length;
+              setSearchQuery('');
+              setContextMenu({
+                screenX: 16,
+                screenY: 56,
+                flowPos: { x: 340 + (existingCount - 1) * 40, y: 135 + ((existingCount - 1) % 3) * 45 },
+              });
+            }}
+            className="liquid-glass-strong px-3 py-1.5 rounded-xl text-xs font-bold text-cyan-200 border-cyan-400/40 hover:bg-cyan-500/20 flex items-center gap-1 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Node
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 pointer-events-auto">
+          <select
+            aria-label="Blueprint Templates"
+            defaultValue=""
+            onChange={(e) => {
+              const tpl = e.target.value;
+              e.target.value = '';
+              if (!tpl) return;
+              playWireSnap(soundEnabled);
+              let nextNodes: BlueprintFlowNode[] = [];
+              let nextEdges: Edge[] = [];
+              if (tpl === 'hello') {
+                const n1 = createBlueprintNode('event_begin_play', { x: 80, y: 120 }, 'tpl-begin');
+                const n2 = createBlueprintNode('print_string', { x: 380, y: 120 }, 'tpl-print', {
+                  values: { text: 'Hello from UE5!' },
+                });
+                nextNodes = hydrateNodeCallbacks([n1, n2]);
+                nextEdges = [{ id: 'e-tpl-1', source: 'tpl-begin', sourceHandle: 'out-exec-exec', target: 'tpl-print', targetHandle: 'in-exec-exec', type: 'smoothstep' }];
+              } else if (tpl === 'branch') {
+                const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 140 }, 'tpl-b-begin');
+                const n2 = createBlueprintNode('branch', { x: 340, y: 140 }, 'tpl-b-branch', { values: { condition: true } });
+                const n3 = createBlueprintNode('print_string', { x: 640, y: 80 }, 'tpl-b-true', { values: { text: 'Health OK!' } });
+                nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
+                nextEdges = [
+                  { id: 'e-tpl-b1', source: 'tpl-b-begin', sourceHandle: 'out-exec-exec', target: 'tpl-b-branch', targetHandle: 'in-exec-exec', type: 'smoothstep' },
+                  { id: 'e-tpl-b2', source: 'tpl-b-branch', sourceHandle: 'out-true-exec', target: 'tpl-b-true', targetHandle: 'in-exec-exec', type: 'smoothstep' },
+                ];
+              } else if (tpl === 'jump') {
+                const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 130 }, 'tpl-j-begin');
+                const n2 = createBlueprintNode('add_impulse', { x: 350, y: 130 }, 'tpl-j-imp');
+                const n3 = createBlueprintNode('print_string', { x: 650, y: 130 }, 'tpl-j-print', { values: { text: 'Jumped!' } });
+                nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
+                nextEdges = [
+                  { id: 'e-tpl-j1', source: 'tpl-j-begin', sourceHandle: 'out-exec-exec', target: 'tpl-j-imp', targetHandle: 'in-exec-exec', type: 'smoothstep' },
+                  { id: 'e-tpl-j2', source: 'tpl-j-imp', sourceHandle: 'out-exec-exec', target: 'tpl-j-print', targetHandle: 'in-exec-exec', type: 'smoothstep' },
+                ];
+              }
+              setTrace([]);
+              setNodes(nextNodes);
+              setEdges(nextEdges);
+              setCompiled(false);
+              setLogs([]);
+              showToast(`Loaded template: ${tpl}`);
+            }}
+            className="studio-tool bg-slate-900/90 text-slate-200 cursor-pointer"
+          >
+            <option value="">Templates...</option>
+            <option value="hello">Hello World</option>
+            <option value="branch">Health Branch</option>
+            <option value="jump">Jump &amp; Print</option>
+          </select>
+          <button
+            type="button"
+            className="studio-tool"
+            onClick={(e) => {
+              blurOnClick(e);
+              const payload = JSON.stringify({ nodes: nodesRef.current.length, edges: edgesRef.current.length, nodesData: nodesRef.current, edgesData: edgesRef.current }, null, 2);
+              navigator.clipboard?.writeText(payload).catch(() => {});
+              setCopiedJson(true);
+              setTimeout(() => setCopiedJson(false), 1500);
+            }}
+          >
+            {copiedJson ? 'Copied!' : 'Copy JSON'}
+          </button>
+          {execMs !== null && (
+            <span className="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono text-emerald-200">
+              {execMs} ms
+            </span>
+          )}
+          <button className="studio-tool" aria-pressed={navigatorOpen} onClick={()=>setNavigatorOpen(v=>!v)}>Find node</button>
+          <button className="studio-tool" onClick={()=>fitView({padding:0.3,duration:250})}>Frame all</button>
+          <button
+            type="button"
+            onClick={(e) => {
+              blurOnClick(e);
+              setLogOpen((v) => !v);
+            }}
+            className="liquid-glass px-2.5 py-1.5 rounded-lg text-xs font-semibold text-cyan-200 flex items-center gap-1.5 hover:bg-white/10 transition"
+          >
+            <Terminal className="w-3.5 h-3.5" />
+            Output Log ({logs.length})
+          </button>
+          <button
+            type="button"
+            title="Reset Blueprint Graph"
+            onClick={(e) => {
+              blurOnClick(e);
+              const startNodes = hydrateNodeCallbacks(initialNodes ?? defaultInitialNodes());
+              setTrace([]);
+              setPriorLayout(null);
+              setNodes(startNodes);
+              setEdges(initialEdges ?? []);
+              setCompiled(false);
+              setLogs([]);
+            }}
+            className="liquid-glass p-1.5 rounded-lg text-slate-300 hover:text-white transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {navigatorOpen && <div className="absolute top-24 right-3 w-64 max-h-[58%] overflow-auto z-30 bg-slate-950/95 rounded-xl border border-sky-300/30 shadow-xl p-3">
+        <div className="flex items-center justify-between text-xs font-bold mb-2">Event graph · {nodes.length} nodes
+          <button aria-label="Close node search" onClick={()=>setNavigatorOpen(false)}>✕</button>
+        </div>
+        <input autoFocus className="text-xs w-full p-2 bg-slate-800 rounded-lg mb-2" placeholder="Search placed nodes" value={filter}
+          onChange={e=>setFilter(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setNavigatorOpen(false)}}/>
+        {nodes.filter(n=>String(n.data.title).toLowerCase().includes(filter.toLowerCase())).map(n=>{
+          const links=edges.filter(e=>e.source===n.id||e.target===n.id).length;
+          return <button key={n.id} className="text-left w-full flex justify-between items-center gap-2 text-xs hover:bg-white/10 p-2 rounded"
+            onClick={()=>{
+              setNodes(prev=>prev.map(item=>({...item,selected:item.id===n.id})));
+              fitView({nodes:[{id:n.id}],duration:300,maxZoom:1.15,padding:0.5});
+              setNavigatorOpen(false);
+            }}>
+            <span className="truncate">{String(n.data.title)}</span>
+            <span className={'shrink-0 text-[10px] '+(links?'text-cyan-300':'text-amber-300')}>{links?links+' links':'Isolated'}</span>
+          </button>
+        })}
+      </div>}
+      {traceOpen && <aside className="absolute bottom-16 left-14 z-30 w-60 max-h-[50%] overflow-y-auto rounded-xl border border-cyan-300/25 bg-slate-950/95 p-3 shadow-xl">
+        <div className="flex items-center justify-between text-xs font-bold text-cyan-200">Execution trace · {trace.length}
+          <button aria-label="Close trace" onClick={()=>setTraceOpen(false)}>✕</button>
+        </div>
+        {!trace.length && <p className="mt-3 text-xs text-slate-300">Press Play to trace the graph from BeginPlay.</p>}
+        {trace.map((id,i)=>{
+          const node=nodes.find(n=>n.id===id);
+          return <button key={i} disabled={!node} className="flex w-full items-center gap-2 rounded-lg p-2 text-xs text-left hover:bg-white/10 disabled:opacity-50"
+            onClick={()=>fitView({nodes:[{id}],duration:250,maxZoom:1.15})}>
+            <span className="font-mono text-slate-400">{i+1}</span>
+            <span className={isPlaying && i===trace.length-1?'text-emerald-300':'text-white'}>{String(node?.data.title??'Removed node')}</span>
+          </button>
+        })}
+      </aside>}
+      {/* Held Hotkey Banner */}
+      {heldKeyDisplay && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-300/60 text-cyan-100 text-xs font-mono font-bold shadow-lg">
+          Click empty grid to spawn {heldKeyDisplay} node
+        </div>
+      )}
+
+      {/* Toast Feedback */}
+      {toast && (
+        <div
+          className={`absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full text-xs font-semibold border shadow-xl ${
+            toast.tone === 'error'
+              ? 'bg-rose-950/90 border-rose-400/60 text-rose-100'
+              : 'liquid-glass-strong border-cyan-400/50 text-cyan-100'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* Right-Click Context-Sensitive Action Menu */}
+      {contextMenu && (
+        <div
+          style={{
+            left: Math.min(contextMenu.screenX, (containerRef.current?.clientWidth ?? 600) - 250),
+            top: Math.min(contextMenu.screenY, (containerRef.current?.clientHeight ?? 400) - 260),
+          }}
+          className="absolute z-30 w-60 liquid-glass-strong rounded-2xl p-2 shadow-2xl border-cyan-400/40"
+        >
+          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-black/40 border border-white/10 mb-1.5">
+            <Search className="w-3.5 h-3.5 text-cyan-400" />
+            <input
+              type="text"
+              autoFocus
+              placeholder="Search Blueprint Actions..."
+              value={searchQuery}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Escape') setContextMenu(null);
+              }}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            />
+          </div>
+          <div className="max-h-52 overflow-y-auto space-y-0.5">
+            {!filteredCatalog.length && <p className="p-3 text-xs text-slate-400">No matching actions</p>}
+            {filteredCatalog.map((item) => (
+              <button
+                key={item.kind}
+                type="button"
+                onClick={(e) => {
+                  blurOnClick(e);
+                  spawnNodeAt(item.kind, contextMenu.flowPos, `spawn-${item.kind}`);
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-100 hover:bg-cyan-500/25 transition"
+              >
+                <span className="font-semibold"><i className="inline-block size-2 rounded-full mr-2" style={{background:{event:'#fb7185',pure:'#34d399',flow:'#c4b5fd',function:'#60a5fa'}[item.category]}}/>{item.title}</span>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {item.shortcut ?? item.category}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Live Test & Check Assertions + Mini PIE Actor Preview */}
+      {map && <section className="absolute left-3 top-24 z-10 rounded-xl bg-slate-950/95 p-3 border border-cyan-300/25 pointer-events-none">
+        <div className="text-xs font-bold text-cyan-200 mb-2">Game preview · {runner.detail}</div>
+        <div className="relative flex gap-1 pt-5">
+          <div className="absolute top-0 text-amber-300 text-lg transition-[left] duration-150" style={{left:6+Math.min(map.length-1,runner.position)*32}}>◆</div>
+          {[...map].map((t,i)=><span key={i} className={'w-7 h-7 text-center rounded font-bold '+(t==='~'?'text-red-300 bg-red-950':'bg-slate-700 border-t-2 border-cyan-400 text-cyan-200')}>
+            {runner.gems.has(i)?'✦':t==='F'?'⚑':t==='~'?'×':i+1}
+          </span>)}
+        </div>
+      </section>}
+      {testResults && !map && (
+        <div className="absolute top-14 right-3 z-20 w-72 liquid-glass-strong rounded-2xl p-3 border-cyan-400/35 shadow-2xl space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-mono font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+              <FlaskConical className="w-3.5 h-3.5" />
+              Blueprint Test Check
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                setTestResults(null);
+              }}
+              className="text-[10px] text-slate-400 hover:text-white"
+            >
+              Hide
+            </button>
+          </div>
+
+          {/* Mini PIE Actor Stage */}
+          <div className="rounded-xl bg-black/45 border border-white/10 p-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div
+                className={`w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-500 border border-white/40 transition-transform duration-300 ${
+                  actorSim.jumped ? '-translate-y-2 scale-110' : ''
+                } ${actorSim.moved ? 'translate-x-3' : ''}`}
+              />
+              <div className="text-[10px] font-mono text-slate-300 leading-tight">
+                <div className="font-bold text-white">PIE Actor</div>
+                <div>
+                  {actorSim.jumped
+                    ? 'Impulse Fired!'
+                    : actorSim.moved
+                    ? 'Teleported!'
+                    : actorSim.lastPrint
+                    ? 'Logged Output'
+                    : 'Idle'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            {testResults.map((r) => (
+              <div
+                key={r.id}
+                className={`px-2.5 py-1.5 rounded-xl border text-[11px] flex items-start gap-2 ${
+                  r.passed
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
+                    : 'bg-rose-500/15 border-rose-400/45 text-rose-100'
+                }`}
+              >
+                {r.passed ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-bold leading-tight">{r.label}</div>
+                  <div className="text-[10px] opacity-80">{r.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible UE5 Output Log Overlay */}
+      {logOpen && (
+        <div className="absolute bottom-16 right-3 z-20 w-80 sm:w-96 max-w-[90%] liquid-glass-strong rounded-2xl overflow-hidden border-white/15 shadow-2xl">
+          <div className="px-3 py-1.5 bg-black/40 border-b border-white/10 flex items-center justify-between">
+            <span className="text-[11px] font-mono font-bold text-cyan-300 flex items-center gap-1.5">
+              <Terminal className="w-3.5 h-3.5" />
+              UE5 Output Log
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                setLogs([]);
+              }}
+              className="text-slate-400 hover:text-white transition"
+              title="Clear Log"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="p-2.5 max-h-32 overflow-y-auto font-mono text-[11px] space-y-1">
+            {logs.length === 0 ? (
+              <div className="text-slate-500 italic">
+                Click Compile &amp; Play to run Event BeginPlay...
+              </div>
+            ) : (
+              logs.map((entry) => (
+                <div
+                  key={entry.id}
+                  className={
+                    entry.type === 'print'
+                      ? 'text-cyan-200 font-semibold'
+                      : entry.type === 'warn'
+                      ? 'text-amber-300'
+                      : entry.type === 'exec'
+                      ? 'text-emerald-300'
+                      : 'text-slate-400'
+                  }
+                >
+                  <span className="text-slate-500 mr-1.5">[{entry.timestamp}]</span>
+                  {entry.message}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* React Flow Blueprint Graph */}
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={NODE_TYPES}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        isValidConnection={isValidConnection}
+        onEdgeDoubleClick={(_, edge) => {
+          const nextEdges = edgesRef.current.filter((ed) => ed.id !== edge.id);
+          setEdges(nextEdges);
+          setCompiled(false);
+        }}
+        onPaneClick={onPaneClick}
+        onPaneContextMenu={onPaneContextMenu}
+        colorMode="dark"
+        snapToGrid={snap}
+        snapGrid={[16,16]}
+        connectionRadius={36}
+        fitView
+        fitViewOptions={{ padding: 0.35 }}
+        deleteKeyCode={null}
+      >
+        <Background
+          variant={BackgroundVariant.Lines}
+          id="minor" gap={16}
+          size={1}
+          color="rgba(148, 163, 184, 0.09)"
+        />
+        <Background id="major" variant={BackgroundVariant.Lines} gap={128} color="#394455" />
+        <Controls position="bottom-left" />
+        <Panel position="bottom-left" className="!ml-14 flex items-center gap-1 max-w-[calc(100%-72px)] overflow-x-auto">
+          <button className="studio-tool" aria-pressed={snap} onClick={() => setSnap(v => !v)}>Snap</button>
+          <button className="studio-tool" aria-pressed={mapOpen} onClick={() => setMapOpen(v => !v)}>Map</button>
+          <button className="studio-tool" aria-pressed={traceOpen} onClick={()=>setTraceOpen(v=>!v)}>Trace</button>
+          <button className="studio-tool" disabled={isPlaying} onClick={()=>{
+            setPriorLayout(new Map(nodes.map(n=>[n.id,n.position])));
+            setNodes(arrangeGraph(nodes,edges));
+            requestAnimationFrame(()=>fitView({duration:300,padding:0.3}));
+          }}>Arrange</button>
+          {priorLayout && <button className="studio-tool" onClick={()=>{
+            setNodes(prev=>prev.map(n=>({...n,position:priorLayout.get(n.id)??n.position})));
+            setPriorLayout(null);
+            requestAnimationFrame(()=>fitView({duration:300,padding:0.3}));
+          }}>Restore</button>}
+          <span className="hidden xl:inline whitespace-nowrap text-xs font-mono text-slate-300 ml-2">{nodes.length} nodes / {edges.length} links</span>
+        </Panel>
+        {mapOpen && !traceOpen && <MiniMap position="bottom-left" pannable zoomable
+          style={{marginLeft:56, marginBottom:56, width:176, height:110, background:'#101827'}}
+          maskColor="#02061799" nodeColor={node => node.selected ? '#fbbf24' :
+            node.data.category === 'event' ? '#fb7185' : node.data.category === 'pure' ? '#34d399' : '#60a5fa'} />}
+      </ReactFlow>
+    </div>
+  );
+}
+
+export default function BlueprintSandbox(props: BlueprintSandboxProps) {
+  return (
+    <ReactFlowProvider>
+      <BlueprintCanvasInner {...props} />
+    </ReactFlowProvider>
+  );
+}

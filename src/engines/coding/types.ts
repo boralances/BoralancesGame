@@ -1,0 +1,25 @@
+export interface CodingSelectionInfo {
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+  text: string;
+}
+
+export interface CodingEditorState {
+  code: string;
+  lines: string[];
+  cursorLine: number;
+  cursorColumn: number;
+  selections: CodingSelectionInfo[];
+  lastShortcut: string | null;
+}
+
+export interface CodingInitialFile {
+  test?: (code:string) => {label:string; expected:number; value:number}[];
+  filename: string;
+  language: 'typescript' | 'javascript' | 'python' | 'go' | 'html' | 'css' | 'cpp';
+  code: string;
+  initialCursorLine: number;
+  initialCursorColumn?: number;
+}

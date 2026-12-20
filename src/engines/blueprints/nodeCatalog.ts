@@ -1,0 +1,281 @@
+import { runnerNodes } from './runner';
+import {
+  makeHandleId,
+  type BlueprintFlowNode,
+  type BlueprintNodeData,
+  type BlueprintNodeKind,
+  type NodeCategory,
+} from './types';
+
+export interface NodeTemplate {
+  kind: BlueprintNodeKind;
+  title: string;
+  category: NodeCategory;
+  shortcut?: string;
+  createData: (overrides?: Partial<BlueprintNodeData>) => BlueprintNodeData;
+}
+
+export const NODE_CATALOG: NodeTemplate[] = [
+  ...runnerNodes.map<NodeTemplate>(([kind,title])=>({
+    kind,title,category:'function',
+    createData:overrides=>({
+      kind,title,category:'function',values:{},
+      inputs:[{id:makeHandleId('in','exec','exec'),label:'',type:'exec',direction:'in'}],
+      outputs:[{id:makeHandleId('out','exec','exec'),label:'',type:'exec',direction:'out'}],
+      ...overrides
+    })
+  })),
+  {
+    kind: 'event_begin_play',
+    title: 'Event BeginPlay',
+    category: 'event',
+    createData: (overrides) => ({
+      kind: 'event_begin_play',
+      title: 'Event BeginPlay',
+      category: 'event',
+      inputs: [],
+      outputs: [{ id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' }],
+      values: {},
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'event_tick',
+    title: 'Event Tick',
+    category: 'event',
+    createData: (overrides) => ({
+      kind: 'event_tick',
+      title: 'Event Tick',
+      category: 'event',
+      inputs: [],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'float', 'delta'), label: 'Delta Seconds', type: 'float', direction: 'out' },
+      ],
+      values: { delta: 0.016 },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'input_jump',
+    title: 'InputAction Jump',
+    category: 'event',
+    createData: (overrides) => ({
+      kind: 'input_jump',
+      title: 'InputAction Jump',
+      category: 'event',
+      inputs: [],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'pressed'), label: 'Pressed', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'exec', 'released'), label: 'Released', type: 'exec', direction: 'out' },
+      ],
+      values: {},
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'branch',
+    title: 'Branch',
+    category: 'flow',
+    shortcut: 'B + Click',
+    createData: (overrides) => ({
+      kind: 'branch',
+      title: 'Branch',
+      category: 'flow',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'bool', 'condition'), label: 'Condition', type: 'bool', direction: 'in', fieldKey: 'condition' },
+      ],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'true'), label: 'True', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'exec', 'false'), label: 'False', type: 'exec', direction: 'out' },
+      ],
+      values: { condition: true },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'sequence',
+    title: 'Sequence',
+    category: 'flow',
+    shortcut: 'S + Click',
+    createData: (overrides) => ({
+      kind: 'sequence',
+      title: 'Sequence',
+      category: 'flow',
+      inputs: [{ id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' }],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'then0'), label: 'Then 0', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'exec', 'then1'), label: 'Then 1', type: 'exec', direction: 'out' },
+      ],
+      values: {},
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'delay',
+    title: 'Delay',
+    category: 'function',
+    shortcut: 'D + Click',
+    createData: (overrides) => ({
+      kind: 'delay',
+      title: 'Delay',
+      category: 'function',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'float', 'duration'), label: 'Duration', type: 'float', direction: 'in', fieldKey: 'duration' },
+      ],
+      outputs: [{ id: makeHandleId('out', 'exec', 'completed'), label: 'Completed', type: 'exec', direction: 'out' }],
+      values: { duration: 0.4 },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'flip_flop',
+    title: 'FlipFlop',
+    category: 'flow',
+    createData: (overrides) => ({
+      kind: 'flip_flop',
+      title: 'FlipFlop',
+      category: 'flow',
+      inputs: [{ id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' }],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'a'), label: 'A', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'exec', 'b'), label: 'B', type: 'exec', direction: 'out' },
+      ],
+      values: {},
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'for_loop',
+    title: 'ForLoop',
+    category: 'flow',
+    createData: (overrides) => ({
+      kind: 'for_loop',
+      title: 'ForLoop',
+      category: 'flow',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'float', 'lastIndex'), label: 'Last Index', type: 'float', direction: 'in', fieldKey: 'lastIndex' },
+      ],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'body'), label: 'Loop Body', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'exec', 'completed'), label: 'Completed', type: 'exec', direction: 'out' },
+      ],
+      values: { lastIndex: 2 },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'print_string',
+    title: 'Print String',
+    category: 'function',
+    createData: (overrides) => ({
+      kind: 'print_string',
+      title: 'Print String',
+      category: 'function',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'string', 'message'), label: 'In String', type: 'string', direction: 'in', fieldKey: 'message' },
+      ],
+      outputs: [{ id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' }],
+      values: { message: 'Hello UE5!' },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'add_impulse',
+    title: 'Add Impulse',
+    category: 'function',
+    createData: (overrides) => ({
+      kind: 'add_impulse',
+      title: 'Add Impulse',
+      category: 'function',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'vector', 'impulse'), label: 'Impulse', type: 'vector', direction: 'in', fieldKey: 'impulse' },
+      ],
+      outputs: [{ id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' }],
+      values: { impulse: '(0, 0, 500)' },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'set_actor_location',
+    title: 'Set Actor Location',
+    category: 'function',
+    createData: (overrides) => ({
+      kind: 'set_actor_location',
+      title: 'Set Actor Location',
+      category: 'function',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'vector', 'location'), label: 'New Location', type: 'vector', direction: 'in', fieldKey: 'location' },
+      ],
+      outputs: [{ id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' }],
+      values: { location: '(100, 0, 250)' },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'pure_boolean',
+    title: 'Boolean',
+    category: 'pure',
+    createData: (overrides) => ({
+      kind: 'pure_boolean',
+      title: 'Boolean',
+      category: 'pure',
+      inputs: [],
+      outputs: [{ id: makeHandleId('out', 'bool', 'value'), label: 'Value', type: 'bool', direction: 'out', fieldKey: 'value' }],
+      values: { value: true },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'float_gt',
+    title: 'Float > Float',
+    category: 'pure',
+    createData: (overrides) => ({
+      kind: 'float_gt',
+      title: 'Float > Float',
+      category: 'pure',
+      inputs: [
+        { id: makeHandleId('in', 'float', 'a'), label: 'A', type: 'float', direction: 'in', fieldKey: 'a' },
+        { id: makeHandleId('in', 'float', 'b'), label: 'B', type: 'float', direction: 'in', fieldKey: 'b' },
+      ],
+      outputs: [{ id: makeHandleId('out', 'bool', 'result'), label: 'Result', type: 'bool', direction: 'out' }],
+      values: { a: 100, b: 50 },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'get_actor_location',
+    title: 'Get Actor Location',
+    category: 'pure',
+    createData: (overrides) => ({
+      kind: 'get_actor_location',
+      title: 'Get Actor Location',
+      category: 'pure',
+      inputs: [],
+      outputs: [{ id: makeHandleId('out', 'vector', 'location'), label: 'Return Value', type: 'vector', direction: 'out' }],
+      values: { location: '(0, 0, 120)' },
+      ...overrides,
+    }),
+  },
+];
+
+export function createBlueprintNode(
+  kind: BlueprintNodeKind,
+  position: { x: number; y: number },
+  id?: string,
+  overrides?: Partial<BlueprintNodeData>
+): BlueprintFlowNode {
+  const tpl = NODE_CATALOG.find((t) => t.kind === kind) ?? NODE_CATALOG[0];
+  return {
+    id: id ?? `${kind}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    type: 'blueprintNode',
+    position,
+    data: tpl.createData(overrides),
+  };
+}

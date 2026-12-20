@@ -1,0 +1,586 @@
+'use client';
+
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Edges, Grid, Line, OrbitControls, TransformControls } from '@react-three/drei';
+import * as THREE from 'three';
+import type {
+  AxisLock,
+  BlenderMesh,
+  BlenderMode,
+  CameraPreset,
+  FaceNormalTuple,
+  ModalTransformState,
+  ShadingMode,
+} from './types';
+
+export type HandleTool = 'grab' | 'scale' | 'rotate';
+export type ViewRequest = { action:'selection' | 'all' | 'preset' };
+export type LightingPreset = 'studio' | 'clay' | 'neon';
+interface BlenderViewportProps {
+  tool: HandleTool | null;
+  snap: boolean;
+  request: ViewRequest;
+  onTransform: (next:BlenderMesh, action:string)=>void;
+  modelRef: React.RefObject<THREE.Group | null>;
+  showGrid: boolean;
+  xray?: boolean;
+  lightingPreset?: LightingPreset;
+  meshes: BlenderMesh[];
+  selectedMeshId: string | null;
+  shading: ShadingMode;
+  mode: BlenderMode;
+  selectedFaceNormal: FaceNormalTuple;
+  cameraPreset: CameraPreset;
+  modalTransform: ModalTransformState | null;
+  onSelectMesh: (id: string) => void;
+  onSelectFace: (normal: FaceNormalTuple) => void;
+  onViewportClick: () => void;
+}
+
+const CAMERA_TARGETS: Record<CameraPreset, [number, number, number]> = {
+  perspective: [4.8, 3.8, 4.8],
+  front: [0, 0.5, 6.6],
+  right: [6.6, 0.5, 0],
+  top: [0, 7.2, 0.01],
+};
+
+function CameraRig({preset,request,modelRef,selected,orbitEnabled}: {
+  preset:CameraPreset;
+  request:ViewRequest;
+  modelRef:BlenderViewportProps['modelRef'];
+  selected:React.RefObject<THREE.Group|null>;
+  orbitEnabled:boolean;
+}) {
+  const orbit=useRef<React.ElementRef<typeof OrbitControls>>(null);
+  const {camera}=useThree();
+  React.useLayoutEffect(()=>{
+    const controls=orbit.current;
+    if(!controls || !(camera instanceof THREE.PerspectiveCamera)) return;
+    const target=request.action==='selection' ? selected.current : modelRef.current;
+    const bounds=target && new THREE.Box3().setFromObject(target);
+    const sphere=bounds && !bounds.isEmpty() ? bounds.getBoundingSphere(new THREE.Sphere()) : null;
+    const center=sphere?.center ?? new THREE.Vector3(0,0.5,0);
+    const direction=request.action==='preset'
+      ? new THREE.Vector3(...CAMERA_TARGETS[preset]).sub(new THREE.Vector3(0,0.5,0))
+      : camera.position.clone().sub(controls.target);
+    const fov=THREE.MathUtils.degToRad(camera.fov/2);
+    const halfAngle=Math.min(fov,Math.atan(Math.tan(fov)*camera.aspect));
+    const distance=sphere ? Math.max(0.45,1.22*sphere.radius/Math.sin(halfAngle)) : 7;
+    camera.far=Math.max(1000,distance*5);
+    camera.near=Math.min(0.1,distance/100);
+    camera.updateProjectionMatrix();
+    controls.target.copy(center);
+    camera.position.copy(center).addScaledVector(direction.normalize(),distance);
+    controls.update();
+  },[camera,preset,request,modelRef,selected]);
+  return <OrbitControls ref={orbit} makeDefault enabled={orbitEnabled} enableDamping dampingFactor={0.12} minDistance={0.15}/>;
+}
+
+function snapToCardinalNormal(n: THREE.Vector3): FaceNormalTuple {
+  const ax = Math.abs(n.x);
+  const ay = Math.abs(n.y);
+  const az = Math.abs(n.z);
+  if (ay >= ax && ay >= az) return [0, n.y >= 0 ? 1 : -1, 0];
+  if (ax >= ay && ax >= az) return [n.x >= 0 ? 1 : -1, 0, 0];
+  return [0, 0, n.z >= 0 ? 1 : -1];
+}
+
+function getPlaneRotationForNormal(normal: FaceNormalTuple): [number, number, number] {
+  const [nx, ny, nz] = normal;
+  if (ny === 1) return [-Math.PI / 2, 0, 0];
+  if (ny === -1) return [Math.PI / 2, 0, 0];
+  if (nx === 1) return [0, Math.PI / 2, 0];
+  if (nx === -1) return [0, -Math.PI / 2, 0];
+  if (nz === -1) return [0, Math.PI, 0];
+  return [0, 0, 0];
+}
+
+function renderGeometry(type: BlenderMesh['type']) {
+  switch (type) {
+    case 'sphere':
+      return <sphereGeometry args={[0.58, 48, 32]} />;
+    case 'cylinder':
+      return <cylinderGeometry args={[0.5, 0.5, 1, 24]} />;
+    case 'torus':
+      return <torusGeometry args={[0.5, 0.2, 24, 64]} />;
+    case 'cone':
+      return <coneGeometry args={[0.55, 1.1, 24]} />;
+    case 'plane':
+      return <boxGeometry args={[1.4, 0.04, 1.4]} />;
+    case 'icosphere':
+      return <icosahedronGeometry args={[0.6, 1]} />;
+    case 'capsule':
+      return <capsuleGeometry args={[0.38, 0.55, 8, 20]} />;
+    case 'cube':
+    default:
+      return <boxGeometry args={[1, 1, 1]} />;
+  }
+}
+
+function MeshNode({
+  objectRef,
+  mesh,
+  isSelected,
+  shading,
+  xray,
+  mode,
+  selectedFaceNormal,
+  liveExtrudeDepth,
+  liveInsetAmount,
+  onSelectMesh,
+  onSelectFace,
+}: {
+  objectRef?: (node: THREE.Group | null) => void;
+  mesh: BlenderMesh;
+  isSelected: boolean;
+  shading: ShadingMode;
+  xray: boolean;
+  mode: BlenderMode;
+  selectedFaceNormal: FaceNormalTuple;
+  liveExtrudeDepth: number | null;
+  liveInsetAmount: number | null;
+  onSelectMesh: (id: string) => void;
+  onSelectFace: (normal: FaceNormalTuple) => void;
+}) {
+  const isEditSelected = isSelected && mode === 'edit';
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (!isSelected) {
+      onSelectMesh(mesh.id);
+      return;
+    }
+    if (mode === 'edit' && e.face?.normal) {
+      const snapped = snapToCardinalNormal(e.face.normal);
+      onSelectFace(snapped);
+    }
+  };
+
+  // Compute accumulated extrusion depth along each face normal so extrusions stack cleanly
+  const extrusionOffsets = useMemo(() => {
+    const map = new Map<string, number>();
+    return mesh.extrusions.map((ext) => {
+      const key = ext.normal.join(',');
+      const prior = map.get(key) ?? 0;
+      map.set(key, prior + ext.depth);
+      return { ext, prior };
+    });
+  }, [mesh.extrusions]);
+
+  const selectedFacePriorDepth = useMemo(() => {
+    const key = selectedFaceNormal.join(',');
+    return mesh.extrusions
+      .filter((e) => e.normal.join(',') === key)
+      .reduce((acc, e) => acc + e.depth, 0);
+  }, [mesh.extrusions, selectedFaceNormal]);
+
+  const materialProps = useMemo(() => {
+    const flatShading =
+      mesh.shadeSmooth !== undefined
+        ? !mesh.shadeSmooth
+        : mesh.type === 'icosphere';
+    const xrayProps = xray
+      ? { transparent: true, opacity: 0.46, depthWrite: false }
+      : { transparent: false, opacity: 1, depthWrite: true };
+
+    if (shading === 'wireframe') {
+      return {
+        color: isSelected ? '#ff9900' : '#94a3b8',
+        wireframe: true,
+        roughness: 0.5,
+        metalness: 0.1,
+        flatShading,
+        ...xrayProps,
+      };
+    }
+    if (shading === 'material') {
+      return {
+        color: mesh.color === '#94a3b8' ? '#38bdf8' : mesh.color,
+        wireframe: false,
+        roughness: mesh.roughness ?? 0.22,
+        metalness: mesh.metalness ?? 0.3,
+        flatShading,
+        ...xrayProps,
+      };
+    }
+    return {
+      color: isSelected ? '#cbd5e1' : '#7b8799',
+      wireframe: false,
+      roughness: mesh.roughness ?? 0.58,
+      metalness: mesh.metalness ?? 0.08,
+      flatShading,
+      ...xrayProps,
+    };
+  }, [shading, isSelected, mesh.color, mesh.roughness, mesh.metalness, mesh.shadeSmooth, mesh.type, xray]);
+
+  const renderExtrusionBox = (
+    normal: FaceNormalTuple,
+    prior: number,
+    depth: number,
+    key: string,
+    isPreview = false
+  ) => {
+    const safeDepth = Math.max(0.05, depth);
+    const [nx, ny, nz] = normal;
+    const centerDist = 0.5 + prior + safeDepth / 2;
+    const pos: [number, number, number] = [
+      nx * centerDist,
+      ny * centerDist,
+      nz * centerDist,
+    ];
+    const dims: [number, number, number] = [
+      nx !== 0 ? safeDepth : 0.96,
+      ny !== 0 ? safeDepth : 0.96,
+      nz !== 0 ? safeDepth : 0.96,
+    ];
+    return (
+      <mesh key={key} onClick={handleClick} position={pos} castShadow receiveShadow>
+        <boxGeometry args={dims} />
+        <meshStandardMaterial
+          {...materialProps}
+          color={isPreview ? '#fb923c' : materialProps.color}
+          opacity={isPreview ? 0.85 : 1}
+          transparent={isPreview}
+        />
+        {isEditSelected && <Edges color="#ff9900" scale={1.005} />}
+      </mesh>
+    );
+  };
+
+  if (mesh.hidden) return null;
+
+  const highlightDist =
+    0.506 + selectedFacePriorDepth + (liveExtrudeDepth ? Math.max(0.05, liveExtrudeDepth) : 0);
+
+  const renderInsetPlate = (normal: FaceNormalTuple, amount: number, key: string, isPreview = false) => {
+    const size = Math.max(0.18, Math.min(0.92, 0.96 * (1 - amount)));
+    const dist = 0.504 + selectedFacePriorDepth;
+    return (
+      <mesh
+        key={key}
+        position={[normal[0] * dist, normal[1] * dist, normal[2] * dist]}
+        rotation={getPlaneRotationForNormal(normal)}
+      >
+        <planeGeometry args={[size, size]} />
+        <meshBasicMaterial
+          color={isPreview ? '#38bdf8' : '#fb923c'}
+          transparent
+          opacity={isPreview ? 0.55 : 0.3}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+        <Edges color={isPreview ? '#38bdf8' : '#fb923c'} scale={1.01} />
+      </mesh>
+    );
+  };
+
+  const arrayCount = Math.max(1, Math.min(6, mesh.arrayCount ?? 1));
+  const arrayOffset = mesh.arrayOffset ?? [1.35, 0, 0];
+
+  const renderCoreBody = (isModifierCopy = false) => (
+    <>
+      <mesh castShadow receiveShadow onClick={isModifierCopy ? undefined : handleClick}>
+        {renderGeometry(mesh.type)}
+        <meshStandardMaterial {...materialProps} />
+        {!isModifierCopy && isSelected && shading !== 'wireframe' && (
+          <Edges
+            color={isEditSelected ? '#ff9900' : '#ff8c24'}
+            scale={1.006}
+            threshold={15}
+          />
+        )}
+        {mesh.wireOverlay && shading !== 'wireframe' && (
+          <Edges color="#38bdf8" scale={1.004} threshold={1} />
+        )}
+      </mesh>
+      {extrusionOffsets.map(({ ext, prior }) =>
+        renderExtrusionBox(ext.normal, prior, ext.depth, ext.id, false)
+      )}
+    </>
+  );
+
+  return (
+    <>
+      <group
+        ref={objectRef}
+        name={mesh.name}
+        position={mesh.position}
+        rotation={mesh.rotation}
+        scale={mesh.scale}
+      >
+        {renderCoreBody(false)}
+
+        {/* Confirmed Face Insets */}
+        {(mesh.insets ?? []).map((ins) =>
+          renderInsetPlate(ins.normal, ins.amount, ins.id, false)
+        )}
+
+        {/* Live Preview Inset while pressing I */}
+        {isEditSelected && liveInsetAmount !== null && liveInsetAmount > 0.02 && (
+          renderInsetPlate(selectedFaceNormal, liveInsetAmount, 'inset-preview', true)
+        )}
+
+        {/* Live Preview Extrusion while pressing E */}
+        {isEditSelected && liveExtrudeDepth !== null && liveExtrudeDepth > 0.02 && (
+          renderExtrusionBox(
+            selectedFaceNormal,
+            selectedFacePriorDepth,
+            liveExtrudeDepth,
+            'extrude-preview',
+            true
+          )
+        )}
+
+        {/* Highlighted Face Plane in Edit Mode */}
+        {isEditSelected && (
+          <mesh
+            position={[
+              selectedFaceNormal[0] * highlightDist,
+              selectedFaceNormal[1] * highlightDist,
+              selectedFaceNormal[2] * highlightDist,
+            ]}
+            rotation={getPlaneRotationForNormal(selectedFaceNormal)}
+          >
+            <planeGeometry args={[0.96, 0.96]} />
+            <meshBasicMaterial
+              color="#ff9900"
+              transparent
+              opacity={0.42}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+      </group>
+
+      {/* Live Array Modifier Copies */}
+      {arrayCount > 1 &&
+        Array.from({ length: arrayCount - 1 }, (_, i) => (
+          <group
+            key={`${mesh.id}-arr-${i + 1}`}
+            position={[
+              mesh.position[0] + arrayOffset[0] * (i + 1),
+              mesh.position[1] + arrayOffset[1] * (i + 1),
+              mesh.position[2] + arrayOffset[2] * (i + 1),
+            ]}
+            rotation={mesh.rotation}
+            scale={mesh.scale}
+          >
+            {renderCoreBody(true)}
+          </group>
+        ))}
+
+      {/* Live Mirror X Modifier Copy */}
+      {mesh.mirrorX && (
+        <group
+          key={`${mesh.id}-mirror-x`}
+          position={[-mesh.position[0], mesh.position[1], mesh.position[2]]}
+          rotation={[mesh.rotation[0], -mesh.rotation[1], -mesh.rotation[2]]}
+          scale={[-mesh.scale[0], mesh.scale[1], mesh.scale[2]]}
+        >
+          {renderCoreBody(true)}
+        </group>
+      )}
+    </>
+  );
+}
+
+function AxisGuideline({
+  origin,
+  axisLock,
+  extrudeNormal,
+}: {
+  origin: [number, number, number];
+  axisLock: AxisLock;
+  extrudeNormal?: FaceNormalTuple | null;
+}) {
+  if (extrudeNormal) {
+    const [nx, ny, nz] = extrudeNormal;
+    const start: [number, number, number] = [
+      origin[0] - nx * 8,
+      origin[1] - ny * 8,
+      origin[2] - nz * 8,
+    ];
+    const end: [number, number, number] = [
+      origin[0] + nx * 8,
+      origin[1] + ny * 8,
+      origin[2] + nz * 8,
+    ];
+    return <Line points={[start, end]} color="#22d3ee" lineWidth={2.5} />;
+  }
+
+  if (!axisLock) return null;
+
+  // Blender Z-up mapping: x -> Red X, y -> Green Z (Three), z -> Blue Y (Three)
+  const dir: [number, number, number] =
+    axisLock === 'x' ? [1, 0, 0] : axisLock === 'y' ? [0, 0, 1] : [0, 1, 0];
+  const color =
+    axisLock === 'x' ? '#ef4444' : axisLock === 'y' ? '#22c55e' : '#3b82f6';
+
+  const start: [number, number, number] = [
+    origin[0] - dir[0] * 14,
+    origin[1] - dir[1] * 14,
+    origin[2] - dir[2] * 14,
+  ];
+  const end: [number, number, number] = [
+    origin[0] + dir[0] * 14,
+    origin[1] + dir[1] * 14,
+    origin[2] + dir[2] * 14,
+  ];
+
+  return <Line points={[start, end]} color={color} lineWidth={2.5} />;
+}
+
+export function BlenderViewport({
+  tool, snap, request, onTransform,
+  modelRef,
+  showGrid,
+  xray = false,
+  lightingPreset = 'studio',
+  meshes,
+  selectedMeshId,
+  shading,
+  mode,
+  selectedFaceNormal,
+  cameraPreset,
+  modalTransform,
+  onSelectMesh,
+  onSelectFace,
+  onViewportClick,
+}: BlenderViewportProps) {
+  const selected = useRef<THREE.Group>(null);
+  const [selectedObj, setSelectedObj] = useState<THREE.Group | null>(null);
+  const [gizmoDragging, setGizmoDragging] = useState(false);
+
+  const setSelectedRef = useCallback((node: THREE.Group | null) => {
+    selected.current = node;
+    setSelectedObj(node);
+  }, []);
+
+  const selectedMesh = meshes.find((m) => m.id === selectedMeshId) ?? null;
+
+  return (
+    <Canvas
+      shadows
+      camera={{ position: [4.8, 3.8, 4.8], fov: 45 }}
+      onPointerMissed={onViewportClick}
+      className="w-full h-full"
+    >
+      <color
+        attach="background"
+        args={[lightingPreset === 'clay' ? '#1c202a' : lightingPreset === 'neon' ? '#0b0e1a' : '#141822']}
+      />
+
+      <hemisphereLight
+        args={
+          lightingPreset === 'clay'
+            ? ['#f1f5f9', '#334155', 1.15]
+            : lightingPreset === 'neon'
+            ? ['#a855f7', '#0f172a', 0.8]
+            : ['#cbd5e1', '#1e293b', 0.9]
+        }
+      />
+      <directionalLight
+        position={[6, 10, 6]}
+        intensity={lightingPreset === 'clay' ? 2.4 : lightingPreset === 'neon' ? 2.0 : 2.1}
+        color={lightingPreset === 'clay' ? '#ffffff' : lightingPreset === 'neon' ? '#38bdf8' : '#fff1db'}
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+      />
+      <directionalLight
+        position={[-6, 4, -5]}
+        intensity={lightingPreset === 'neon' ? 2.8 : 2.4}
+        color={lightingPreset === 'clay' ? '#cbd5e1' : lightingPreset === 'neon' ? '#ec4899' : '#93c5fd'}
+      />
+
+      <directionalLight
+        position={[-4, 2, 5]}
+        intensity={lightingPreset === 'neon' ? 1.1 : 0.7}
+        color={lightingPreset === 'neon' ? '#22d3ee' : '#dbeafe'}
+      />
+      <mesh rotation={[-Math.PI/2,0,0]} position={[0,-0.003,0]} receiveShadow>
+        <planeGeometry args={[60,60]}/>
+        <shadowMaterial transparent opacity={0.34} depthWrite={false}/>
+      </mesh>
+      {/* Blender Infinite Floor Grid */}
+      {showGrid && <Grid
+        infiniteGrid
+        cellSize={1}
+        cellThickness={0.6}
+        cellColor="#2a3347"
+        sectionSize={5}
+        sectionThickness={1.2}
+        sectionColor="#3b4863"
+        fadeDistance={26}
+        fadeStrength={1.2}
+      />}
+
+      {/* World Axes (Blender Z-Up: Red X, Green Y, Subtle Blue Z) */}
+      <Line points={[[-20, 0.005, 0], [20, 0.005, 0]]} color="#dc2626" lineWidth={1.5} />
+      <Line points={[[0, 0.005, -20], [0, 0.005, 20]]} color="#16a34a" lineWidth={1.5} />
+      <Line points={[[0, 0, 0], [0, 3.2, 0]]} color="#2563eb" lineWidth={1.2} transparent opacity={0.45} />
+
+      {/* Scene Meshes */}
+      <group ref={modelRef}>
+      {meshes.map((mesh) => (
+        <MeshNode
+          objectRef={mesh.id === selectedMeshId ? setSelectedRef : undefined}
+          key={mesh.id}
+          mesh={mesh}
+          isSelected={mesh.id === selectedMeshId}
+          shading={shading}
+          xray={xray}
+          mode={mode}
+          selectedFaceNormal={selectedFaceNormal}
+          liveExtrudeDepth={
+            modalTransform?.kind === 'extrude' && mesh.id === selectedMeshId
+              ? modalTransform.extrudeDepth ?? 0.05
+              : null
+          }
+          liveInsetAmount={
+            modalTransform?.kind === 'inset' && mesh.id === selectedMeshId
+              ? modalTransform.insetAmount ?? 0.25
+              : null
+          }
+          onSelectMesh={onSelectMesh}
+          onSelectFace={onSelectFace}
+        />
+      ))}
+
+      </group>
+      {/* Active Transform / Extrude Axis Guideline */}
+      {selectedMesh && modalTransform && (
+        <AxisGuideline
+          origin={selectedMesh.position}
+          axisLock={modalTransform.axisLock}
+          extrudeNormal={modalTransform.kind === 'extrude' ? selectedFaceNormal : null}
+        />
+      )}
+
+      <CameraRig preset={cameraPreset} request={request} selected={selected} modelRef={modelRef} orbitEnabled={!modalTransform && !gizmoDragging} />
+      {selectedMesh && selectedObj && !selectedMesh.hidden && tool && !modalTransform && mode==='object' && (
+        <TransformControls key={selectedMesh.id}
+          object={selectedObj}
+          mode={tool==='grab'?'translate':tool} size={0.85}
+          translationSnap={snap?0.25:null} rotationSnap={snap?Math.PI/12:null} scaleSnap={snap?0.1:null}
+          onMouseDown={() => setGizmoDragging(true)}
+          onMouseUp={()=>{
+            setGizmoDragging(false);
+            const obj=selected.current;
+            if(!obj) return;
+            const {x,y,z}=obj.rotation;
+            const mesh:BlenderMesh={...selectedMesh,position:obj.position.toArray(),rotation:[x,y,z],
+              scale:obj.scale.toArray().map(v=>Math.max(0.01,v)) as BlenderMesh['scale']};
+            obj.scale.fromArray(mesh.scale);
+            const field=tool==='grab'?'position':tool==='scale'?'scale':'rotation';
+            const axes=[0,1,2].filter(i=>Math.abs(mesh[field][i]-selectedMesh[field][i])>1e-7);
+            if(!axes.length) return;
+            const suffix=axes.length===1?['-x','-z','-y'][axes[0]]:'';
+            onTransform(mesh,'transform-'+tool+suffix);
+          }}
+        />
+      )}
+    </Canvas>
+  );
+}
