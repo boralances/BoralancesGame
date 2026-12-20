@@ -1,5 +1,7 @@
 'use client';
 
+import {skills,skillInfo,heading,sense} from '@/engines/world3d/skills';
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -80,6 +82,7 @@ const BLOCK_PALETTE: Array<{
   { type: 'safeMove', label: 'Safe move', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
   { type: 'jumpGap', label: 'Jump if gap', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
   { type: 'scan', label: 'Scan ahead', color: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-100' },
+  ...skills.map(([type,,label])=>({type,label,color:'bg-teal-500/15 text-teal-100 border-teal-400/40'})),
   { type: 'collect', label: 'Collect Gem 💎', color: 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100' },
 ];
 
@@ -112,6 +115,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   const [copiedCode, setCopiedCode] = useState(false);
   const activeHeroSkin = heroSkinOverride ?? (hydrated ? mascotSkin || '🦉' : '🦉');
 
+  const [highlight,highlightAt]=useState(-1);
   // Editor states
   const [blocks, setBlocks] = useState<BlockInstruction[]>([]);
   const [pythonCode, setPythonCode] = useState(level.starterPython);
@@ -136,6 +140,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     earnedGems: number;
   } | null>(null);
 
+  const [review,setReview]=useState<{frames:ReturnType<typeof simulateRun>["frames"];sources:number[]}|null>(null);
   const [paused,setPaused]=useState(false);
   const [mapOpen,setMapOpen]=useState(false);
   const [trail,setTrail]=useState<Set<string>>(()=>new Set());
@@ -156,6 +161,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   }, [mode, blocks, pythonCode, jsCode, bpActions]);
 
   const resetHero = useCallback(() => {
+    setReview(null);highlightAt(-1);
     advance.current=null;
     setPaused(false);
     setScanning(false);
@@ -174,7 +180,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   }, [level.start.dir, level.start.x, level.start.z]);
 
   useEffect(() => {
-    setBlocks([]);
+    highlightAt(-1);setBlocks([]);
     setPythonCode(level.starterPython);
     setJsCode(level.starterJs);
     setBpActions([]);
@@ -187,7 +193,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     if (!safeZen && safeHearts === 0) return;
     resetHero();
 
-    let compiled: { actions: WorldAction[]; error?: string };
+    let compiled: { sources?:number[];actions: WorldAction[]; error?: string };
     if (mode === 'blocks') compiled = compileBlocks(blocks);
     else if (mode === 'python') compiled = compilePython(pythonCode);
     else if (mode === 'js') compiled = compileJavaScript(jsCode);
@@ -221,8 +227,8 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           return;
         }
         idx = nextIdx;
-        const act = compiled.actions[idx - 1];
-        setScanning(act === 'scan' || act === 'safeMove' || act === 'jumpGap');
+        const act = compiled.actions[idx - 1];highlightAt(act?(compiled.sources?.[idx-1]??idx-1):-1);
+        setScanning(act==='survey'||act==='faceGem'||act==='faceGoal'||act === 'scan' || act === 'safeMove' || act === 'jumpGap');
         setProgress({step:Math.min(idx,total),total});
         if(frame.status==='moving') setTrail(prev=>new Set(prev).add(frame.x+','+frame.z));
         setHeroX(frame.x);
@@ -240,6 +246,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           advance.current=null;
           setPaused(false);
           setRunning(false);
+          if (!sim.won)setReview({frames:sim.frames,sources:compiled.sources??compiled.actions.map((_,i)=>i)});
           if (sim.won) {
             playLessonComplete(safeSound);
             const reward = recordWorld3dWin(level.levelNumber, sim.stars, level.isBoss);
@@ -379,7 +386,10 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
         {/* Left: 3D Viewport + Console */}
         <div className="lg:col-span-7 relative flex flex-col min-h-[300px] border-b lg:border-b-0 lg:border-r border-white/10">
           <div className="flex-1 relative min-h-0">
-            <World3DViewport
+            {scanning&&<div className="absolute top-14 left-3 z-10 rounded-xl p-2 bg-slate-950/95 border border-cyan-300/40 text-xs font-mono pointer-events-none">
+              {['Ahead','Right','Behind','Left'].map((label,i)=>{const v=sense(level,heroX,heroZ,heading(heroDir,i),bridgeActive);return <div key={label} className="flex justify-between gap-4">{label}<b className={v.open?'text-emerald-300':'text-amber-300'}>{v.tile}</b></div>})}
+            </div>}
+            <World3DViewport fast={fastMode} bump={!!errorBanner}
               level={level}
               heroX={heroX}
               heroZ={heroZ}
@@ -409,11 +419,11 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                     const blocked=['gap','void','water'].includes(tile)||(tile==='bridge'&&!bridgeActive);
                     return <span key={key} title={key+' · '+tile} className="aspect-square grid place-items-center rounded-sm text-[10px] leading-none font-bold"
                       style={{background:hero?'#0369a1':goal?'#047857':tile==='wall'?'#881337':blocked?'#020617':trail.has(key)?'#155e75':'#334155'}}>
-                      {hero?['↑','→','↓','←'][heroDir]:gem?'💎':goal?'⚑':tile==='switch'?'S':tile.startsWith('portal')?'◎':trail.has(key)?'·':''}
+                      <StudioText text={String(hero?['↑','→','↓','←'][heroDir]:gem?'💎':goal?'⚑':tile==='switch'?'S':tile.startsWith('portal')?'◎':trail.has(key)?'·':'')}/>
                     </span>;
                   }))}
                 </div>
-                <div className="text-[10px] text-slate-300 mt-2">Cyan trail · Red walls · ⚑ Goal</div>
+                <div className="text-[10px] text-slate-300 mt-2">Cyan trail · Red walls · <StudioIcon name="⚑"/> Goal</div>
               </div>}
             </div>
             {/* Single Clean Collapsible Hero & Atmosphere Pill (keeps 3D island unobstructed) */}
@@ -471,7 +481,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                               : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
                           }`}
                         >
-                          {h.label}
+                          <StudioText text={String(h.label ?? "")}/>
                         </button>
                       ))}
                     </div>
@@ -503,7 +513,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                               : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
                           }`}
                         >
-                          {m.label}
+                          <StudioText text={m.label}/>
                         </button>
                       ))}
                     </div>
@@ -533,7 +543,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                               : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
                           }`}
                         >
-                          {c.label}
+                          <StudioText text={c.label}/>
                         </button>
                       ))}
                     </div>
@@ -558,7 +568,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           <div className="shrink-0 px-4 py-2.5 bg-[#090e1b] border-t border-white/10 text-xs sm:text-sm font-medium text-slate-200 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 truncate">
               <span className={`w-2 h-2 rounded-full shrink-0 ${running ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'}`} />
-              <span className="truncate">{logs[logs.length - 1]}</span>
+              <span className="truncate"><StudioText text={String(logs[logs.length - 1] ?? "")}/></span>
             </div>
             <span className="text-xs text-slate-400 shrink-0">
               {progress.total ? progress.step+' / '+progress.total+' steps' : 'Drag to orbit'}
@@ -589,7 +599,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                   : `${previewCompile.actions.length}/${level.optimalSteps} acts`}
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 text-xs font-mono font-bold text-amber-200">
-                💎 {collectedKeys.length}/{level.gems.length}
+                <StudioIcon name="💎"/> {collectedKeys.length}/{level.gems.length}
               </span>
             </div>
           </div>
@@ -624,9 +634,26 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             ))}
           </div>
 
+          <details className="rounded-xl border border-teal-300/25 bg-teal-950/40 text-sm p-2.5">
+            <summary className="cursor-pointer text-teal-200 font-semibold">Navigation tools · 8 commands</summary>
+            <div className="grid gap-2 max-h-48 overflow-auto mt-2">{skills.map(([js,py,label,help])=><button key={js} className="text-left p-2 bg-slate-900 rounded-lg hover:bg-slate-800" disabled={running||mode==='blueprints'} onClick={()=>{
+              if(mode==='blocks')addBlock(js);
+              if(mode==='python')setPythonCode(s=>s.trimEnd()+'\nhero.'+py+'()\n');
+              if(mode==='js')setJsCode(s=>s.trimEnd()+'\nhero.'+js+'();\n');
+            }}><strong className="text-cyan-200">{mode==='python'?py+'()':mode==='js'?js+'()':label}</strong> · {help}</button>)}</div>
+          </details>
+          {review&&!running&&<label className="flex items-center gap-3 bg-slate-950 px-4 py-2 font-mono text-sm text-cyan-100">
+            Replay · {progress.step}
+            <input type="range" className="flex-1 min-w-0 accent-cyan-300" min={0} max={Math.min(progress.total,review.frames.length-1)} value={Math.min(progress.step,review.frames.length-1)} onChange={e=>{
+              const i=e.target.valueAsNumber,f=review.frames[i];
+              setHeroX(f.x);setHeroZ(f.z);setHeroDir(f.dir);setJumping(f.jumping);setBridgeActive(f.bridgeActive);
+              setCollectedKeys(f.collectedKeys);setLogs([f.log]);setProgress({...progress,step:i});highlightAt(review.sources[i-1]??-1);
+              setTrail(new Set(review.frames.slice(0,i+1).map(p=>p.x+','+p.z)));
+            }}/> {progress.total} commands
+          </label>}
           {errorBanner && (
             <div className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200">
-              {errorBanner}
+              <StudioText text={String(errorBanner ?? "")}/>
             </div>
           )}
 
@@ -637,7 +664,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                 <div className="flex flex-wrap gap-1.5">
                   {BLOCK_PALETTE.map((b) => (
                     <button
-                      key={b.type}
+                      key={b.type} title={skillInfo.get(b.type)?.[3]}
                       type="button"
                       onClick={(e) => {
                         blurOnClick(e);
@@ -645,7 +672,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                       }}
                       className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition hover:brightness-110 ${b.color}`}
                     >
-                      + {b.label}
+                      + <StudioText text={String(b.label ?? "")}/>
                     </button>
                   ))}
                 </div>
@@ -660,11 +687,11 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                       const meta = BLOCK_PALETTE.find((p) => p.type === blk.type)!;
                       return (
                         <div
-                          key={blk.id}
+                          key={blk.id} style={highlight===idx?{outline:"2px solid #67e8f9",background:"#164e63"}:{}}
                           className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-extrabold ${meta.color}`}
                         >
                           <span>
-                            {idx + 1}. {meta.label}
+                            {idx + 1}. <StudioText text={String(meta.label ?? "")}/>
                           </span>
                           <div className="flex items-center gap-1">
                             <div className="flex items-center gap-1 bg-black/35 rounded-lg px-1.5 py-0.5 font-mono">
@@ -764,7 +791,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                         { label: 'turn_around()', code: 'hero.turn_around()' },
                         { label: 'safe_move()', code: 'hero.safe_move()' },
                         { label: 'jump_gap()', code: 'hero.jump_gap()' },
-                        { label: 'scan()', code: 'hero.scan()' },
+                        { label: 'scan()', code: 'hero.scan()' },...skills.map(([,py])=>({label:py+'()',code:'hero.'+py+'()'})),
                         { label: 'for loop', code: 'for i in range(2):\n    hero.move(1)' },
                       ]
                     : [
@@ -776,7 +803,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                         { label: 'turnAround()', code: 'hero.turnAround();' },
                         { label: 'safeMove()', code: 'hero.safeMove();' },
                         { label: 'jumpGap()', code: 'hero.jumpGap();' },
-                        { label: 'scan()', code: 'hero.scan();' },
+                        { label: 'scan()', code: 'hero.scan();' },...skills.map(([js])=>({label:js+'()',code:'hero.'+js+'();'})),
                         { label: 'for loop', code: 'for (let i = 0; i < 2; i++) {\n  hero.move(1);\n}' },
                       ]
                   ).map((snip) => (
@@ -814,15 +841,17 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                 <div className="flex-1 min-h-[220px] flex rounded-xl bg-[#080d1a] border border-white/10 focus-within:border-cyan-400/60 overflow-hidden">
                   <div
                     aria-hidden="true"
-                    className="select-none py-3.5 px-3 bg-[#080d1a] border-r border-white/10 text-right font-mono text-[15px] leading-7 text-slate-500"
+                    className="overflow-hidden select-none py-3.5 px-3 bg-[#080d1a] border-r border-white/10 text-right font-mono text-[15px] leading-7 text-slate-500"
                   >
                     {(mode === 'python' ? pythonCode : jsCode)
                       .split('\n')
                       .map((_, idx) => (
-                        <div key={idx}>{idx + 1}</div>
+                        <div key={idx} className={highlight===idx+1?"bg-cyan-300 text-black":""}>{idx + 1}</div>
                       ))}
                   </div>
                   <textarea
+                    wrap="off" onScroll={e=>{if(e.currentTarget.previousElementSibling)e.currentTarget.previousElementSibling.scrollTop=e.currentTarget.scrollTop}}
+                    style={highlight>0?{backgroundImage:'linear-gradient(#164e63,#164e63)',backgroundSize:'100% 28px',backgroundRepeat:'no-repeat',backgroundAttachment:'local',backgroundPosition:'0 '+(14+(highlight-1)*28)+'px'}:{}}
                     value={mode === 'python' ? pythonCode : jsCode}
                     onChange={(e) =>
                       mode === 'python' ? setPythonCode(e.target.value) : setJsCode(e.target.value)
@@ -835,7 +864,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             )}
 
             {mode === 'blueprints' && (
-              <World3DBlueprintEditor
+              <World3DBlueprintEditor activeIndex={highlight}
                 externalActions={bpSolutionSeed}
                 onActionsChange={setBpActions}
               />

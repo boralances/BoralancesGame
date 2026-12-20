@@ -11,7 +11,7 @@ export type TileKind =
   | 'portalA'
   | 'portalB'
   | 'void';
-export type WorldAction = 'move' | 'turnLeft' | 'turnRight' | 'jump' | 'collect' | 'turnAround' | 'safeMove' | 'jumpGap' | 'scan';
+export type WorldAction = import('@/engines/world3d/skills').Skill | 'move' | 'turnLeft' | 'turnRight' | 'jump' | 'collect' | 'turnAround' | 'safeMove' | 'jumpGap' | 'scan';
 
 export const DIR_DELTAS: Record<Direction, [number, number]> = {
   0: [0, -1],
@@ -136,7 +136,7 @@ const CHAR_TO_TILE: Record<string, TileKind> = {
   ' ': 'void',
 };
 
-function buildHandcrafted(
+export function buildHandcrafted(
   levelNumber: number,
   title: string,
   rows: string[],
@@ -308,7 +308,37 @@ export function getWorld3DLevel(rawLevel: number): World3DLevel {
   const worldIdx = Math.floor((levelNumber - 1) / LEVELS_PER_WORLD);
   const world = WORLD3D_WORLDS[worldIdx] ?? WORLD3D_WORLDS[0];
   const localIdx = ((levelNumber - 1) % LEVELS_PER_WORLD) + 1;
-  const isBoss = localIdx % 10 === 0;
+  const isBoss = localIdx % 10 === 0||levelNumber%25===0;
+  if(levelNumber%25===0){
+    const n=levelNumber/25,west=n%2===0;
+    const rows=['WWWWWWW','PSSBPAW','WWWWWWW','E_PPPPG','WWWWWWW','~~~~~~~','       '];
+    const gems=[{x:west?2:4,z:1},{x:west?4:2,z:3}];
+    const solution:WorldAction[]=['move','move','move','move','collect','move','jump','collect','move','move','move','move'];
+    if(n%3===0){rows[3]='E~PP_PG';solution.splice(8,4,'move','jump','move')}
+    if(n%4===0){rows[3]='E~P_PPG';solution.splice(8,4,'jump','move','move')}
+    if(n>=5){
+      // Branch down from the portal lane into a return corridor.
+      const dx=1+(n*7)%5;
+      rows[3]=rows[3].slice(0,6)+'P';
+      rows[4]='WWWWWWP';
+      rows[5]='W'.repeat(dx-1)+'G'+'P'.repeat(7-dx);
+      const bend:WorldAction=west?'turnLeft':'turnRight';
+      solution.push(bend,'move','move',bend);
+      const length=7-dx;
+      for(let i=1;i<=length;i++){
+        solution.push('move');
+        if(i===1+n%(length-1)){gems.push({x:west?i:6-i,z:5});solution.push('collect')}
+      }
+      if(n>=20){
+        rows[6]='W'.repeat(dx-1)+'P'+'W'.repeat(7-dx);
+        rows[5]=rows[5].replace('G','P');
+        rows[6]=rows[6].replace('P','G');
+        solution.push(west?'turnRight':'turnLeft','move');
+      }
+    }
+    const boss=buildHandcrafted(levelNumber,world.name+' · Relay vault',west?rows.map(s=>s.split('').reverse().join('')):rows,{x:west?6:0,z:1,dir:west?3:1},gems,solution,'Activate both switches, collect all crystals and jump the broken corridor. Compress repeated moves.',true);
+    return {...boss,world,worldNumber:world.worldNumber,bossName:world.name+' Warden'};
+  }
 
   const rng = mulberry32(levelNumber * 2654435761 + 1013904223);
   const gridSize = levelNumber <= 60 ? 6 : levelNumber <= 400 ? 7 : 8;
@@ -424,6 +454,7 @@ export function getWorld3DLevel(rawLevel: number): World3DLevel {
     ) {
       tiles[swCell.z][swCell.x] = 'switch';
       tiles[brCell.z][brCell.x] = 'bridge';
+      if(levelNumber>120&&pathCells.length>=7&&levelNumber%2===0){const second=pathCells[3];tiles[second.z][second.x]='switch'}
       hasSwitch = true;
     }
   }
@@ -454,7 +485,7 @@ export function getWorld3DLevel(rawLevel: number): World3DLevel {
   const conceptTip = isBoss
     ? `BOSS #${levelNumber}: Collect ${filteredGems.length} gem(s) and reach the portal!`
     : hasSwitch
-    ? `Step on the glowing Switch to raise the Energy Bridge, then reach the portal!`
+    ? `Step on every switch to raise the bridge, then reach the portal!`
     : filteredGems.length > 0
     ? `Collect ${filteredGems.length} glowing gem(s) and reach the Golden Portal!`
     : `Guide your 3D hero along the path to the Golden Portal!`;

@@ -1,5 +1,7 @@
 'use client';
 
+import {skills,skillInfo} from '@/engines/world3d/skills';
+import {StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ReactFlow,
@@ -33,7 +35,7 @@ function WorldBpNode({ data }: NodeProps<Node<BpNodeData>>) {
         className="px-3 py-1.5 rounded-t-[11px] text-[11px] font-extrabold tracking-wide"
         style={{ background: data.headerColor }}
       >
-        {data.label}
+        <StudioText text={String(data.label)}/>
       </div>
       <div className="px-3 py-2 flex items-center justify-between text-[10px] font-mono text-slate-300 relative">
         {!data.isStart ? (
@@ -72,12 +74,13 @@ const ACTION_META: Record<WorldAction, { label: string; headerColor: string }> =
   jump: { label: 'Jump Gap 🦘', headerColor: 'linear-gradient(90deg,#d97706,#f59e0b)' },
   turnAround: { label: 'Turn around', headerColor: '#0e7490' },
   safeMove: { label: 'Safe move', headerColor: '#0e7490' },
+  ...Object.fromEntries(skills.map(([key,,label])=>[key,{label,headerColor:'#14615c'}])) as Record<import('./skills').Skill,{label:string;headerColor:string}>,
   jumpGap: { label: 'Jump if gap', headerColor: '#0e7490' },
   scan: { label: 'Scan ahead', headerColor: '#0e7490' },
   collect: { label: 'Collect Gem 💎', headerColor: 'linear-gradient(90deg,#059669,#10b981)' },
 };
 
-function extractChain(nodes: Node<BpNodeData>[], edges: Edge[]): WorldAction[] {
+function extractChain(nodes: Node<BpNodeData>[], edges: Edge[], ids:string[]=[]): WorldAction[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const outEdge = new Map<string, string>();
   for (const e of edges) {
@@ -90,14 +93,14 @@ function extractChain(nodes: Node<BpNodeData>[], edges: Edge[]): WorldAction[] {
     seen.add(cur);
     const node = byId.get(cur);
     if (node?.data?.action) {
-      actions.push(node.data.action);
+      ids.push(node.id);actions.push(node.data.action);
     }
     cur = outEdge.get(cur);
   }
   return actions;
 }
 
-interface World3DBlueprintEditorProps {
+interface World3DBlueprintEditorProps {activeIndex?:number;
   externalActions?: WorldAction[] | null;
   onActionsChange: (actions: WorldAction[]) => void;
 }
@@ -115,7 +118,7 @@ const START_NODE: Node<BpNodeData> = {
 
 export function World3DBlueprintEditor({
   externalActions,
-  onActionsChange,
+  activeIndex=-1,onActionsChange,
 }: World3DBlueprintEditorProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<BpNodeData>>([START_NODE]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -201,9 +204,9 @@ export function World3DBlueprintEditor({
   return (
     <div className="flex flex-col h-full gap-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {(['move', 'turnLeft', 'turnRight', 'jump', 'collect', 'turnAround', 'safeMove', 'jumpGap', 'scan'] as WorldAction[]).map((act) => (
+        {(['move', 'turnLeft', 'turnRight', 'jump', 'collect', 'turnAround', 'safeMove', 'jumpGap', 'scan',...skills.map(row=>row[0])] as WorldAction[]).map((act) => (
           <button
-            key={act}
+            key={act} title={skillInfo.get(act)?.[3]}
             type="button"
             onClick={(e) => {
               blurOnClick(e);
@@ -211,7 +214,7 @@ export function World3DBlueprintEditor({
             }}
             className="px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-extrabold text-white transition"
           >
-            + {ACTION_META[act].label}
+            + <StudioText text={String(ACTION_META[act].label)}/>
           </button>
         ))}
         <button
@@ -228,7 +231,7 @@ export function World3DBlueprintEditor({
 
       <div className="flex-1 min-h-[260px] rounded-2xl overflow-hidden border border-white/10 bg-[#090e1c]">
         <ReactFlow
-          nodes={nodes}
+          nodes={activeIndex<0?nodes:(()=>{const ids:string[]=[];extractChain(nodes,edges,ids);return nodes.map(n=>n.id===ids[activeIndex]?{...n,style:{outline:"3px solid #67e8f9",boxShadow:"0 0 20px #22d3ee"}}:n)})()}
           edges={edges}
           nodeTypes={NODE_TYPES}
           onNodesChange={onNodesChange}

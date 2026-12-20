@@ -1,5 +1,6 @@
 'use client';
 
+import {scenarios} from '@/data/lessons/workshops';
 import {arrangeGraph} from './arrange';
 import {playCourse} from './runner';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,7 +35,7 @@ import {
 } from 'lucide-react';
 import { BlueprintNode } from './BlueprintNode';
 import { CommentNode } from './CommentNode';
-import { createBlueprintNode, NODE_CATALOG } from './nodeCatalog';
+import { createBlueprintNode, variableNode, NODE_CATALOG } from './nodeCatalog';
 import {
   compileBlueprintGraph,
   evaluateBlueprintTests,
@@ -129,6 +130,11 @@ function BlueprintCanvasInner({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const heldKeyRef = useRef<string | null>(null);
+  const resume=useRef<(()=>void)|null>(null),step=useRef(false),runId=useRef(0);
+  const [paused,pause]=useState(false),[watch,setWatch]=useState('Ready'),[wire,setWire]=useState('');
+  const [variables,updateVariables]=useState<Record<string,'float'|'string'|'bool'>>({});
+  const [varType,changeType]=useState<'float'|'string'|'bool'>('float');
+  useEffect(()=>()=>{runId.current++;resume.current?.()},[]);
   const stopPlayRef = useRef(false);
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
@@ -198,6 +204,7 @@ function BlueprintCanvasInner({
           ...n,
           data: {
             ...(n.data as BlueprintNodeData),
+            toggleBreak:()=>setNodes(list=>list.map(item=>item.id===n.id?{...item,data:{...item.data,breakpoint:!item.data.breakpoint}}:item)),
             onValueChange: (nodeId: string, key: string, value: string | number | boolean) => {
               setCompiled(false);
               setNodes((prev) =>
@@ -236,7 +243,7 @@ function BlueprintCanvasInner({
     setTestResults(null);
     setActorSim({ jumped: false, moved: false, lastPrint: null });
     setContextMenu(null);
-    stopPlayRef.current = true;
+    runId.current++;resume.current?.();resume.current=null;pause(false);step.current=false;setWire("");stopPlayRef.current = true;
     setIsPlaying(false);
   }, [initialNodes, initialEdges, resetSignal, hydrateNodeCallbacks, setNodes, setEdges]);
 
@@ -278,7 +285,9 @@ function BlueprintCanvasInner({
           strokeWidth: pinType === 'exec' ? 2.6 : 2,
         },
       };
-      const nextEdges = addEdge(styledEdge, edgesRef.current);
+      const nextEdges = addEdge(styledEdge, edgesRef.current.filter(e=>pinType==='exec'
+        ? e.source!==connection.source||e.sourceHandle!==connection.sourceHandle
+        : e.target!==connection.target||e.targetHandle!==connection.targetHandle));
       setEdges(nextEdges);
       setCompiled(false);
       emitState(nodesRef.current, nextEdges, false, logsRef.current, 'connect-pin');
@@ -466,6 +475,17 @@ function BlueprintCanvasInner({
     }
   }, [emitState, showToast, soundEnabled]);
 
+  const signature=JSON.stringify([nodes.map(n=>[n.id,n.data.kind,n.data.values]),edges.map(e=>[e.source,e.sourceHandle,e.target,e.targetHandle])]);
+  const priorSignature=useRef(signature);
+  useEffect(()=>{
+    if(priorSignature.current===signature)return;
+    priorSignature.current=signature;
+    if(testSpecs?.some(t=>t.kind==='scenario')){
+      setTestResults(null);
+      emitState(nodesRef.current,edgesRef.current,false,[],'edited');
+      if(isPlaying){runId.current++;resume.current?.();resume.current=null;pause(false);setWire('');setIsPlaying(false)}
+    }
+  },[signature,emitState,testSpecs,isPlaying]);
   const handlePlay = useCallback(async () => {
     if (isPlaying) return;
     const comp = compileBlueprintGraph(nodesRef.current, edgesRef.current);
@@ -477,15 +497,24 @@ function BlueprintCanvasInner({
 
     setCompiled(true);
     setTrace([]);
-    setIsPlaying(true);
+    setTestResults(null);setIsPlaying(true);
     setLogOpen(!map);
     setLogs([]);
     stopPlayRef.current = false;
     const t0 = performance.now();
 
+    const token=++runId.current;
     const finalLogs = await executeBlueprintGraph(nodesRef.current, edgesRef.current, {
+      onWire:setWire,
+      beforeStep:async(id,path,vars)=>{
+        if(token!==runId.current)return;setWatch(path.join(' → ')+' · '+JSON.stringify(vars));
+        if(step.current||nodesRef.current.find(n=>n.id===id)?.data.breakpoint){
+          setLogOpen(true);pause(true);
+          await new Promise<void>(done=>{resume.current=done});
+        }
+      },
       onActiveNode: (activeId) => {
-        if(activeId) setTrace(prev=>[...prev,activeId]);
+        if(token!==runId.current)return;if(activeId) setTrace(prev=>[...prev,activeId]);
         setNodes((prev) =>
           prev.map((n) =>
             n.type === 'blueprintNode'
@@ -494,12 +523,13 @@ function BlueprintCanvasInner({
           )
         );
       },
-      onLog: (entry) => {
+      onLog: (entry) => {if(token!==runId.current)return;
         setLogs((prev) => [...prev, entry]);
       },
-      shouldStop: () => stopPlayRef.current,
+      shouldStop: () => token!==runId.current||stopPlayRef.current,
     });
 
+    if(token!==runId.current)return;step.current=false;setWire("");
     const evaluated = evaluateBlueprintTests(
       nodesRef.current,
       edgesRef.current,
@@ -524,7 +554,7 @@ function BlueprintCanvasInner({
   }, [emitState, isPlaying, setNodes, showToast, soundEnabled, testSpecs, map]);
 
   const handleStop = useCallback(() => {
-    stopPlayRef.current = true;
+    runId.current++;resume.current?.();resume.current=null;pause(false);step.current=false;setWire("");stopPlayRef.current = true;
     setIsPlaying(false);
     setNodes((prev) =>
       prev.map((n) =>
@@ -637,33 +667,38 @@ function BlueprintCanvasInner({
               playWireSnap(soundEnabled);
               let nextNodes: BlueprintFlowNode[] = [];
               let nextEdges: Edge[] = [];
-              if (tpl === 'hello') {
+              if(tpl.startsWith('demo')){
+                const {lesson,edges}=scenarios[Number(tpl.slice(4))];
+                const c=lesson.challenges[0];
+                if(c.track!=='blueprints')return;
+                nextNodes=hydrateNodeCallbacks(c.initialNodes!);nextEdges=edges;
+              }else if (tpl === 'hello') {
                 const n1 = createBlueprintNode('event_begin_play', { x: 80, y: 120 }, 'tpl-begin');
                 const n2 = createBlueprintNode('print_string', { x: 380, y: 120 }, 'tpl-print', {
-                  values: { text: 'Hello from UE5!' },
+                  values: { message: 'Hello from UE5!' },
                 });
                 nextNodes = hydrateNodeCallbacks([n1, n2]);
-                nextEdges = [{ id: 'e-tpl-1', source: 'tpl-begin', sourceHandle: 'out-exec-exec', target: 'tpl-print', targetHandle: 'in-exec-exec', type: 'smoothstep' }];
+                nextEdges = [{ id: 'e-tpl-1', source: 'tpl-begin', sourceHandle: 'out:exec:exec', target: 'tpl-print', targetHandle: 'in:exec:exec', type: 'smoothstep' }];
               } else if (tpl === 'branch') {
                 const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 140 }, 'tpl-b-begin');
                 const n2 = createBlueprintNode('branch', { x: 340, y: 140 }, 'tpl-b-branch', { values: { condition: true } });
-                const n3 = createBlueprintNode('print_string', { x: 640, y: 80 }, 'tpl-b-true', { values: { text: 'Health OK!' } });
+                const n3 = createBlueprintNode('print_string', { x: 640, y: 80 }, 'tpl-b-true', { values: { message: 'Health OK!' } });
                 nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
                 nextEdges = [
-                  { id: 'e-tpl-b1', source: 'tpl-b-begin', sourceHandle: 'out-exec-exec', target: 'tpl-b-branch', targetHandle: 'in-exec-exec', type: 'smoothstep' },
-                  { id: 'e-tpl-b2', source: 'tpl-b-branch', sourceHandle: 'out-true-exec', target: 'tpl-b-true', targetHandle: 'in-exec-exec', type: 'smoothstep' },
+                  { id: 'e-tpl-b1', source: 'tpl-b-begin', sourceHandle: 'out:exec:exec', target: 'tpl-b-branch', targetHandle: 'in:exec:exec', type: 'smoothstep' },
+                  { id: 'e-tpl-b2', source: 'tpl-b-branch', sourceHandle: 'out:exec:true', target: 'tpl-b-true', targetHandle: 'in:exec:exec', type: 'smoothstep' },
                 ];
               } else if (tpl === 'jump') {
                 const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 130 }, 'tpl-j-begin');
                 const n2 = createBlueprintNode('add_impulse', { x: 350, y: 130 }, 'tpl-j-imp');
-                const n3 = createBlueprintNode('print_string', { x: 650, y: 130 }, 'tpl-j-print', { values: { text: 'Jumped!' } });
+                const n3 = createBlueprintNode('print_string', { x: 650, y: 130 }, 'tpl-j-print', { values: { message: 'Jumped!' } });
                 nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
                 nextEdges = [
-                  { id: 'e-tpl-j1', source: 'tpl-j-begin', sourceHandle: 'out-exec-exec', target: 'tpl-j-imp', targetHandle: 'in-exec-exec', type: 'smoothstep' },
-                  { id: 'e-tpl-j2', source: 'tpl-j-imp', sourceHandle: 'out-exec-exec', target: 'tpl-j-print', targetHandle: 'in-exec-exec', type: 'smoothstep' },
+                  { id: 'e-tpl-j1', source: 'tpl-j-begin', sourceHandle: 'out:exec:exec', target: 'tpl-j-imp', targetHandle: 'in:exec:exec', type: 'smoothstep' },
+                  { id: 'e-tpl-j2', source: 'tpl-j-imp', sourceHandle: 'out:exec:exec', target: 'tpl-j-print', targetHandle: 'in:exec:exec', type: 'smoothstep' },
                 ];
               }
-              setTrace([]);
+              handleStop();setTestResults(null);setTrace([]);
               setNodes(nextNodes);
               setEdges(nextEdges);
               setCompiled(false);
@@ -673,7 +708,7 @@ function BlueprintCanvasInner({
             className="studio-tool bg-slate-900/90 text-slate-200 cursor-pointer"
           >
             <option value="">Templates...</option>
-            <option value="hello">Hello World</option>
+            {!testSpecs&&[1,12,17,25,33,44,51].map(i=><option key={i} value={"demo"+i}>{scenarios[i].lesson.unitTitle}</option>)}<option value="hello">Hello World</option>
             <option value="branch">Health Branch</option>
             <option value="jump">Jump &amp; Print</option>
           </select>
@@ -713,6 +748,7 @@ function BlueprintCanvasInner({
             title="Reset Blueprint Graph"
             onClick={(e) => {
               blurOnClick(e);
+              handleStop();setTestResults(null);setWatch("Ready");
               const startNodes = hydrateNodeCallbacks(initialNodes ?? defaultInitialNodes());
               setTrace([]);
               setPriorLayout(null);
@@ -728,6 +764,42 @@ function BlueprintCanvasInner({
         </div>
       </div>
 
+      <details className="absolute left-3 bottom-16 z-30 rounded-xl bg-slate-950 border border-slate-600 p-2 text-xs text-slate-100 max-h-[55%] overflow-auto">
+        <summary className="cursor-pointer">Variables & graph</summary>
+        <select className="bg-slate-800 p-2" value={varType} onChange={e=>changeType(e.target.value as typeof varType)}><option value="float">Float</option><option value="bool">Boolean</option><option value="string">String</option></select>
+        <button className="studio-tool" onClick={()=>{const name=prompt('Variable name');if(name&&/^[A-Za-z]\w{0,30}$/.test(name)&&!(name in variables))updateVariables({...variables,[name]:varType})}}>+ Variable</button>
+        {Object.entries(variables).map(([name,type])=><div key={name}>{name} · {type} {[false,true].map(setter=><button key={String(setter)} className="studio-tool" onClick={()=>setNodes(prev=>[...prev,...hydrateNodeCallbacks([variableNode(name,type,setter,{x:setter?340:40,y:160+prev.length*38})])])}>{setter?'Set':'Get'}</button>)}</div>)}
+        <div><button disabled={isPlaying} className="studio-tool" onClick={()=>{
+          const raw=prompt('Paste copied graph JSON');if(!raw)return;
+          try{
+            const {nodesData,edgesData}=JSON.parse(raw);
+            if(!Array.isArray(nodesData)||!Array.isArray(edgesData)||nodesData.length>300||edgesData.length>800)throw Error();
+            const vars:typeof variables={};
+            const list=nodesData.map(({id,position,data,type}):BlueprintFlowNode=>{
+              if(typeof id!=='string'||!Number.isFinite(position.x)||!Number.isFinite(position.y))throw Error();
+              if(type==='commentNode')return {type,id,position,data:{title:String(data.title)}};
+              const {kind,values}=data;
+              if(Object.values(values).some(v=>!['boolean','number','string'].includes(typeof v)))throw Error();
+              if(kind==='get_var'||kind==='set_var'){
+                if(!['string','float','bool'].includes(values.type)||!/^\w+$/.test(values.name))throw Error();
+                vars[values.name]=values.type;
+                const n=variableNode(values.name,values.type,kind==='set_var',position);n.id=id;n.data.values=values;return n;
+              }
+              if(!NODE_CATALOG.some(t=>t.kind===kind))throw Error();
+              return createBlueprintNode(kind,position,id,{values,breakpoint:!!data.breakpoint});
+            });
+            if(new Set(list.map(n=>n.id)).size!==list.length)throw Error();
+            const links=edgesData.map(({source,target,sourceHandle,targetHandle},i)=>{
+              const data=(id:string)=>list.find(n=>n.id===id)?.data as BlueprintNodeData;
+              if(!data(source)?.outputs.some(p=>p.id===sourceHandle)||!data(target)?.inputs.some(p=>p.id===targetHandle))throw Error();
+              return {id:'import'+i,source,target,sourceHandle,targetHandle};
+            });
+            if(!compileBlueprintGraph(list,links).ok)throw Error();
+            updateVariables(vars);setNodes(hydrateNodeCallbacks(list));setEdges(links);setCompiled(false);setTestResults(null);setLogs([]);
+          }catch{showToast('Invalid graph or pins','error')}
+        }}>Import JSON</button>
+        <button className="studio-tool" disabled={isPlaying} onClick={()=>{step.current=true;void handlePlay()}}>Debug</button></div>
+      </details>
       {navigatorOpen && <div className="absolute top-24 right-3 w-64 max-h-[58%] overflow-auto z-30 bg-slate-950/95 rounded-xl border border-sky-300/30 shadow-xl p-3">
         <div className="flex items-center justify-between text-xs font-bold mb-2">Event graph · {nodes.length} nodes
           <button aria-label="Close node search" onClick={()=>setNavigatorOpen(false)}>✕</button>
@@ -924,7 +996,8 @@ function BlueprintCanvasInner({
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
-          </div>
+          </div><div className="p-2 bg-slate-950 text-xs text-cyan-100 break-words">Watch / Call stack · {watch}
+              {paused&&[true,false].map(single=><button key={String(single)} className="studio-tool" onClick={()=>{step.current=single;pause(false);resume.current?.();resume.current=null}}>{single?'Step Next':'Resume'}</button>)}</div>
           <div className="p-2.5 max-h-32 overflow-y-auto font-mono text-[11px] space-y-1">
             {logs.length === 0 ? (
               <div className="text-slate-500 italic">
@@ -956,7 +1029,7 @@ function BlueprintCanvasInner({
       {/* React Flow Blueprint Graph */}
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={edges.map(e=>e.id===wire?{...e,animated:true,style:{stroke:"#ffdd80",strokeWidth:4,filter:"drop-shadow(0 0 4px orange)"}}:e)}
         nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}

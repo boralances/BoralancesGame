@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -140,7 +141,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
 
             {toast && (
               <div className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-xs font-extrabold text-emerald-200 text-center">
-                {toast}
+                <StudioText text={String(toast)}/>
               </div>
             )}
 
@@ -171,7 +172,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
                 ) : (
                   <span className="flex items-center gap-1 text-rose-200 font-mono">
                     <Timer className="w-3.5 h-3.5" />
-                    Next free ❤️ in {nextHeartAt && nowMs > 0 ? formatCountdown(nextHeartAt, nowMs) : '05:00'}
+                    Next free <StudioIcon name="❤️"/> in {nextHeartAt && nowMs > 0 ? formatCountdown(nextHeartAt, nowMs) : '05:00'}
                   </span>
                 )}
               </div>
@@ -181,7 +182,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
             {drillActive && (
               <div className="p-3.5 rounded-2xl bg-emerald-500/10 border-2 border-emerald-400/50 text-center space-y-2">
                 <div className="text-[11px] font-extrabold text-emerald-300 uppercase">
-                  Press keys in order to earn +1 ❤️
+                  Press keys in order to earn +1 <StudioIcon name="❤️"/>
                 </div>
                 <div className="flex justify-center gap-2.5">
                   {drillKeys.map((k, idx) => (
@@ -246,7 +247,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
                         : 'bg-white/5 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    Activate (75 💎)
+                    Activate (75 <StudioIcon name="💎"/>)
                   </button>
                 )}
               </div>
@@ -266,7 +267,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
                     }}
                     className="duo-btn-green py-2.5 text-xs flex items-center justify-center gap-1.5"
                   >
-                    <ShieldPlus className="w-4 h-4" /> Practice +1 ❤️
+                    <ShieldPlus className="w-4 h-4" /> Practice +1 <StudioIcon name="❤️"/>
                   </button>
                   <button
                     type="button"
@@ -284,7 +285,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
                         : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    <Gem className="w-3.5 h-3.5 text-sky-300" /> Full (40 💎)
+                    <Gem className="w-3.5 h-3.5 text-sky-300" /> Full (40 <StudioIcon name="💎"/>)
                   </button>
                 </div>
               )}

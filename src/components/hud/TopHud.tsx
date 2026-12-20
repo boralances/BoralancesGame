@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -222,7 +223,7 @@ export function TopHud() {
             className="liquid-glass px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-extrabold text-cyan-200 hover:bg-white/10 transition"
             title="Customize Themes & Learning Order"
           >
-            <span>{safeAvatar}</span>
+            <span><StudioText text={String(safeAvatar ?? "")}/></span>
             <Sliders className="w-3.5 h-3.5" />
             <span className="hidden lg:inline">Customize</span>
           </Link>

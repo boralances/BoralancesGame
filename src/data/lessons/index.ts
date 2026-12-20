@@ -1,3 +1,5 @@
+import {season} from '../season';
+import {modeling,scenarios} from './workshops';
 import { designLabs } from './designLabs';
 import { gameLabs } from './gameLabs';
 import type { CodingLanguage, TrackId } from '@/store/useGameStore';
@@ -54,8 +56,8 @@ export const TRACKS: TrackMeta[] = [
   },
 ];
 
-const ALL_BLENDER: Lesson[] = [...BLENDER_LESSONS, ...generateExtraBlenderLessons(), ...designLabs];
-const ALL_BLUEPRINTS: Lesson[] = [...BLUEPRINT_LESSONS, ...generateExtraBlueprintLessons(), ...gameLabs];
+const ALL_BLENDER: Lesson[] = [...BLENDER_LESSONS, ...generateExtraBlenderLessons(), ...designLabs,...modeling,...season("blender")];
+const ALL_BLUEPRINTS: Lesson[] = [...BLUEPRINT_LESSONS, ...generateExtraBlueprintLessons(), ...gameLabs,...scenarios.map(s=>s.lesson),...season("blueprints")];
 const ALL_CODING: Lesson[] = [...CODING_LESSONS, ...generateExtraCodingLessons()];
 const ALL_WRITING: Lesson[] = [...WRITING_LESSONS, ...generateExtraWritingLessons()];
 

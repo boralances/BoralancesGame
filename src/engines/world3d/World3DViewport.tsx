@@ -1,8 +1,9 @@
 'use client';
 
+import {Landscape,Equipment,Rift} from './QuestArt';
 import React, { memo, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Stars } from '@react-three/drei';
+import { RoundedBox, OrbitControls, Stars, Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Direction, World3DLevel } from '@/data/world3dLevels';
 
@@ -19,7 +20,7 @@ interface World3DViewportProps {
   won?: boolean;
   collectedSig: string;
   trailSig?: string;
-  scanning?: boolean;
+  bump?:boolean;scanning?: boolean;
   cameraMode?: CameraMode;
   heroSkin?: string;
   atmosphereMood?: AtmosphereMood;
@@ -31,7 +32,7 @@ function tintHex(hex: string, factor: number): string {
   return `#${c.getHexString()}`;
 }
 
-function HeroCharacter({
+function HeroCharacter({bump,
   targetX,
   targetZ,
   dir,
@@ -46,16 +47,23 @@ function HeroCharacter({
   dir: Direction;
   jumping: boolean;
   won?: boolean;
-  scanning?: boolean;
+  bump?:boolean;scanning?: boolean;
   offset: number;
   heroSkin?: string;
 }) {
   const groupRef = useRef<THREE.Group>(null);
+  const body=useRef<THREE.Group>(null);
+  const spawn=useRef<[number,number,number]>([targetX-offset,.45,targetZ-offset]);
+  React.useLayoutEffect(()=>{
+    body.current?.traverse(child=>{if(child instanceof THREE.Mesh && !child.material.transparent)child.castShadow=true});
+  },[heroSkin]);
+  const wing=useMemo(()=>new THREE.Shape([new THREE.Vector2(0,0),new THREE.Vector2(.12,.16),new THREE.Vector2(.38,.21),new THREE.Vector2(.31,.084),new THREE.Vector2(.37,-.04),new THREE.Vector2(.225,.005),new THREE.Vector2(.18,-.102),new THREE.Vector2(.098,-.048),new THREE.Vector2(0,0)]),[]);
   const leftWingRef = useRef<THREE.Mesh>(null);
   const rightWingRef = useRef<THREE.Mesh>(null);
   const orbRef = useRef<THREE.Mesh>(null);
   const orb2Ref = useRef<THREE.Mesh>(null);
   const tailRef = useRef<THREE.Group>(null);
+  const recoil=useRef(0);React.useEffect(()=>{if(bump)recoil.current=1},[bump]);
   const jumpPhaseRef = useRef(0);
 
   const targetRotY =
@@ -66,21 +74,24 @@ function HeroCharacter({
     if (!g) return;
     const t = clock.getElapsedTime();
     const speed = Math.min(1, delta * 14);
+    recoil.current=Math.max(0,recoil.current-delta*2);g.rotation.x=recoil.current*Math.sin(t*26)*.5;
     const wx = targetX - offset;
     const wz = targetZ - offset;
     const travelDist = Math.hypot(wx - g.position.x, wz - g.position.z);
     g.position.x = THREE.MathUtils.lerp(g.position.x, wx, speed);
     g.position.z = THREE.MathUtils.lerp(g.position.z, wz, speed);
 
-    if (jumping) {
-      jumpPhaseRef.current = Math.min(1, jumpPhaseRef.current + delta * 5.5);
-    } else {
-      jumpPhaseRef.current = Math.max(0, jumpPhaseRef.current - delta * 6.5);
-    }
+    jumpPhaseRef.current=jumping?Math.min(1,jumpPhaseRef.current+delta*4.4):0;
     const hopY = Math.sin(jumpPhaseRef.current * Math.PI) * 1.0;
     const walkHop = !jumping ? Math.min(0.18, travelDist * 0.25) : 0;
     const idleBob = Math.sin(t * (won ? 8 : 3.5)) * (won ? 0.12 : 0.03);
-    g.position.y = 0.45 + hopY + walkHop + idleBob;
+    if(body.current){
+      const lift=hopY+walkHop+idleBob;
+      body.current.position.y=lift;
+      body.current.rotation.z=.07*Math.sin(t*16)*Math.min(1,travelDist*2);
+      body.current.rotation.x=THREE.MathUtils.lerp(body.current.rotation.x,scanning?.19:Math.min(.24,travelDist*.16),speed);
+      body.current.scale.setScalar(1.09);
+    }
 
     if (won) {
       g.rotation.y += delta * 4.5;
@@ -93,8 +104,8 @@ function HeroCharacter({
 
     if (leftWingRef.current && rightWingRef.current) {
       const flap = Math.sin(t * (jumping ? 14 : 5)) * 0.35;
-      leftWingRef.current.rotation.z = 0.35 + flap;
-      rightWingRef.current.rotation.z = -0.35 - flap;
+      leftWingRef.current.rotation.z = heroSkin==='🐉'?flap:.35+flap;
+      rightWingRef.current.rotation.z = heroSkin==='🐉'?flap:-.35-flap;
     }
 
     if (tailRef.current) tailRef.current.rotation.y = Math.sin(t * (travelDist > 0.05 ? 9 : 3)) * 0.4;
@@ -122,13 +133,13 @@ function HeroCharacter({
       : '#22c55e';
 
   return (
-    <group ref={groupRef} position={[targetX - offset, 0.45, targetZ - offset]}>
+    <group ref={groupRef} position={spawn.current}>
       {/* Zero-cost Soft Ground Shadow + Aura Ring */}
-      <mesh position={[0, -0.22, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, -0.211, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.32, 16]} />
         <meshBasicMaterial color="#020617" transparent opacity={0.28} />
       </mesh>
-      <mesh position={[0, -0.21, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, -0.207, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.29, 0.39, 20]} />
         <meshStandardMaterial
           color={auraColor}
@@ -157,6 +168,7 @@ function HeroCharacter({
         </group>
       )}
 
+      <group ref={body}><Equipment skin={heroSkin}/>
       {/* 1. KeyOwl Knight */}
       {heroSkin === '🦉' && (
         <group>
@@ -362,10 +374,7 @@ function HeroCharacter({
             <sphereGeometry args={[0.14, 10, 10]} />
             <meshStandardMaterial color="#fde047" />
           </mesh>
-          <mesh position={[0, 0.46, 0.08]}>
-            <boxGeometry args={[0.32, 0.26, 0.36]} />
-            <meshStandardMaterial color="#ef4444" roughness={0.28} />
-          </mesh>
+          <RoundedBox position={[0,.46,.08]} args={[.34,.29,.36]} radius={.076} smoothness={3} castShadow><meshStandardMaterial color="#ef4444" roughness={.35}/></RoundedBox>
           <mesh position={[-0.12, 0.66, 0.02]} rotation={[-0.35, 0, 0.28]}>
             <coneGeometry args={[0.055, 0.24, 6]} />
             <meshStandardMaterial color="#facc15" emissive="#d97706" emissiveIntensity={0.4} />
@@ -382,14 +391,13 @@ function HeroCharacter({
             <sphereGeometry args={[0.05, 8, 8]} />
             <meshStandardMaterial color="#fef08a" emissive="#facc15" emissiveIntensity={0.8} />
           </mesh>
-          <mesh ref={leftWingRef} position={[-0.35, 0.3, -0.06]} scale={[1.1,0.16,0.86]}>
-            <sphereGeometry args={[0.18,8,6]} />
-            <meshStandardMaterial color="#fb923c" />
-          </mesh>
-          <mesh ref={rightWingRef} position={[0.35, 0.3, -0.06]} scale={[1.1,0.16,0.86]}>
-            <sphereGeometry args={[0.18,8,6]} />
-            <meshStandardMaterial color="#fb923c" />
-          </mesh>
+          {[-1,1].map(side=><group key={side} position={[side*.16,.28,-.08]} scale={[side,1,1]}>
+            <mesh ref={side===1?rightWingRef:leftWingRef}>
+              <extrudeGeometry args={[wing,{depth:.027,bevelSize:.009,bevelThickness:.01,bevelSegments:2}]}/>
+              <meshStandardMaterial color="#ff8c44" roughness={.4}/>
+              <mesh position={[.248,.18,.02]} rotation={[0,0,-1.37]}><capsuleGeometry args={[.022,.234,4,8]}/><meshStandardMaterial color="#a52739"/></mesh>
+            </mesh>
+          </group>)}
           {/* Dorsal spine plates, clawed feet, and jump ember sparks */}
           {[0.34, 0.22, 0.1].map((y, idx) => (
             <mesh key={`spine-${idx}`} position={[0, y, -0.22 - idx * 0.03]} rotation={[-0.4, 0, 0]}>
@@ -525,7 +533,7 @@ function HeroCharacter({
           </group>
         </group>
       )}
-    </group>
+    </group></group>
   );
 }
 
@@ -621,18 +629,25 @@ function BiomeObstacle({
 
   return (
     <group position={[0, 0.2, 0]}>
-      <mesh position={[0, 0.44, 0]}>
-        <boxGeometry args={[0.56, 0.86, 0.56]} />
-        <meshStandardMaterial color={wallColor} roughness={0.3} metalness={0.6} />
+      <mesh position={[0,.07,0]} rotation={[0,Math.PI/8,0]} receiveShadow>
+        <cylinderGeometry args={[.35,.407,.14,8]}/>
+        <meshStandardMaterial color="#394660" roughness={.52}/>
       </mesh>
-      <mesh position={[0, 0.46, 0]}>
-        <boxGeometry args={[0.6, 0.12, 0.6]} />
-        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={1.5} />
+      <mesh position={[0,.24,0]} rotation={[0,Math.PI/8,0]} castShadow>
+        <cylinderGeometry args={[.32,.34,.24,8]}/>
+        <meshStandardMaterial color={wallColor} roughness={.43} metalness={.2}/>
       </mesh>
-      {/* Floating beacon crystal atop Cyber Pylon */}
-      <mesh position={[0, 1.04, 0]} rotation={[0.35, 0.6, 0]}>
-        <octahedronGeometry args={[0.13, 0]} />
-        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={2.0} />
+      <mesh position={[0,.365,0]} rotation={[0,Math.PI/8,0]}>
+        <cylinderGeometry args={[.31,.32,.055,8]}/>
+        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={.68}/>
+      </mesh>
+      <mesh position={[0,.445,0]} rotation={[0,Math.PI/8,0]} castShadow>
+        <cylinderGeometry args={[.23,.33,.12,8]}/>
+        <meshStandardMaterial color="#465579" flatShading/>
+      </mesh>
+      <mesh position={[0,.526,0]} rotation={[0,Math.PI/4,0]}>
+        <boxGeometry args={[.196,.035,.196]}/>
+        <meshBasicMaterial color={accentColor}/>
       </mesh>
     </group>
   );
@@ -659,7 +674,7 @@ function SpinningGem({
     <mesh ref={ref} position={[x - offset, 0.72, z - offset]}>
       <cylinderGeometry args={[0.095,0.185,0.105,8,1,true]} />
       <meshStandardMaterial flatShading color={color} emissive={color} emissiveIntensity={0.35} roughness={0.18}/>
-      <mesh position={[0,-0.168,0]}>
+      <mesh position={[0,-.052,0]} rotation={[Math.PI/2,0,0]}><torusGeometry args={[.184,.01,5,8]}/><meshBasicMaterial color="#e6fdff"/></mesh><Sparkles count={7} size={2.5} scale={.53} color="#fff9da"/><mesh position={[0,-0.168,0]}>
         <cylinderGeometry args={[0.185,0,0.231,8]}/>
         <meshStandardMaterial flatShading color={color} emissive={color} emissiveIntensity={0.42}/>
       </mesh>
@@ -711,6 +726,14 @@ function GoalBeacon({
           <meshStandardMaterial color={glowColor} emissive={glowColor}/>
         </mesh>
       </group>)}
+      <Rift color={glowColor}/>
+      <Sparkles count={18} scale={[.85,1.3,.39]} position={[0,.58,0]} color="#fffaba" size={3} speed={.7}/>
+      {[-1,1].map(side=><group key={side} position={[side*.36,0,0]}>
+        {[.22,.74,.87].map(y=><mesh key={y} position={[0,y,0]} castShadow><boxGeometry args={[.188,.072,.215]}/><meshStandardMaterial color="#344465" metalness={.24}/></mesh>)}
+        <mesh position={[0,.47,.093]}><boxGeometry args={[.034,.37,.024]}/><meshBasicMaterial color={glowColor}/></mesh>
+      </group>)}
+      <mesh position={[0,1.065,0]} rotation={[0,0,.785]}><boxGeometry args={[.22,.22,.234]}/><meshStandardMaterial color="#ffda75"/></mesh>
+      <mesh position={[0,1.065,.126]}><octahedronGeometry args={[.105]}/><meshStandardMaterial color={glowColor} emissive={glowColor}/></mesh>
       <mesh ref={ringRef} position={[0, 0.56, 0]}>
         <torusGeometry args={[0.25, 0.04, 8, 20]} />
         <meshStandardMaterial color={glowColor} emissive={glowColor} emissiveIntensity={1.6} />
@@ -753,6 +776,32 @@ function WarpRing({ color }: { color: string }) {
   );
 }
 
+const CliffShelf=memo(function CliffShelf({level}:{level:World3DLevel}){
+ const ref=useRef<THREE.InstancedMesh>(null);
+ const matrices=useMemo(()=>{
+ const o=(level.gridSize-1)/2;
+ return level.tiles.flatMap((row,z)=>row.flatMap((tile,x)=>['gap','void','water','bridge'].includes(tile)?[]:[0,1].map(i=>{
+ const h=.42+((x*13+z*7)%5)*.12;
+ return new THREE.Matrix4().makeScale(.93-i*.28,i?h:.42,.93-i*.28).setPosition(x-o,i?-.9-h/2:-.7,z-o)
+ })));
+ },[level]);
+ React.useLayoutEffect(()=>{const mesh=ref.current!;matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere()},[matrices]);
+ return <instancedMesh ref={ref} args={[undefined,undefined,matrices.length]}><boxGeometry/><meshStandardMaterial color={tintHex(level.world.sideColor,.64)} roughness={.95}/></instancedMesh>
+});
+function Liquid({lava}:{lava:boolean}){
+ const uniforms=useMemo(()=>({time:{value:0},base:{value:new THREE.Color(lava?'#e2380c':'#0369a1')},tip:{value:new THREE.Color(lava?'#ffcc56':'#75e4ff')}}),[lava]);
+ useFrame(({clock})=>{uniforms.time.value=clock.elapsedTime});
+ return <shaderMaterial uniforms={uniforms} vertexShader="varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}" fragmentShader={`
+ varying vec3 p;
+ uniform float time;
+ uniform vec3 base,tip;
+ void main(){
+   float wave=sin(p.x*8.+time+sin(p.z*5.-time))*cos(p.z*7.+time);
+   gl_FragColor=vec4(mix(base,tip,smoothstep(-.5,1.,wave)),1.);
+   #include <colorspace_fragment>
+ }
+`}/>
+}
 const TileDeck = memo(function TileDeck({
   level,
   bridgeActive,
@@ -761,8 +810,6 @@ const TileDeck = memo(function TileDeck({
   bridgeActive: boolean;
 }) {
   const offset = (level.gridSize - 1) / 2;
-  const lightTile = useMemo(() => tintHex(level.world.tileColor, 1.08), [level.world.tileColor]);
-  const darkTile = useMemo(() => tintHex(level.world.tileColor, 0.9), [level.world.tileColor]);
   const isLavaWorld = [6, 10, 18].includes(level.worldNumber);
   const isNatureWorld = [1, 7, 13].includes(level.worldNumber);
 
@@ -791,14 +838,7 @@ const TileDeck = memo(function TileDeck({
                 </mesh>
                 <mesh position={[0, -0.06, 0]}>
                   <boxGeometry args={[0.92, 0.12, 0.92]} />
-                  <meshStandardMaterial
-                    color={isLavaWorld ? '#f97316' : '#38bdf8'}
-                    emissive={isLavaWorld ? '#ea580c' : '#0284c7'}
-                    emissiveIntensity={isLavaWorld ? 1.1 : 0.45}
-                    transparent
-                    opacity={0.86}
-                    roughness={0.12}
-                  />
+                  <Liquid lava={isLavaWorld}/>
                 </mesh>
               </group>
             );
@@ -828,37 +868,13 @@ const TileDeck = memo(function TileDeck({
             );
           }
 
-          const isGoal = kind === 'goal';
-          const isPath = kind === 'path';
           const isSwitch = kind === 'switch';
           const isPortalA = kind === 'portalA';
           const isPortalB = kind === 'portalB';
-          const isChecker = (x + z) % 2 === 0;
           const showFlower = isNatureWorld && kind === 'floor' && (x * 7 + z * 13) % 5 === 0;
 
           return (
             <group key={`tile-${x}-${z}`} position={[x - offset, 0, z - offset]}>
-              {/* Individual Sculpted Cliff Underside */}
-              <mesh position={[0, -0.26, 0]}>
-                <boxGeometry args={[0.95, 0.52, 0.95]} />
-                <meshStandardMaterial color={level.world.sideColor} roughness={0.72} />
-              </mesh>
-              <mesh position={[0, 0.1, 0]}>
-                <boxGeometry args={[0.91, 0.18, 0.91]} />
-                <meshStandardMaterial
-                  color={isGoal ? '#facc15' : isChecker ? lightTile : darkTile}
-                  emissive={isGoal ? '#d97706' : '#000000'}
-                  emissiveIntensity={isGoal ? 0.3 : 0}
-                  roughness={0.42}
-                />
-              </mesh>
-              {/* Inlaid Cobblestone Stepping Pad on Path */}
-              {isPath && (
-                <mesh position={[0, 0.205, 0]}>
-                  <boxGeometry args={[0.66, 0.03, 0.66]} />
-                  <meshStandardMaterial color="#fef3c7" roughness={0.7} />
-                </mesh>
-              )}
               {/* Tiny Wildflower Accent on Nature Grass */}
               {showFlower && (
                 <group position={[0.22, 0.23, -0.2]}>
@@ -981,7 +997,7 @@ function CameraController({
   );
 }
 
-export const World3DViewport = memo(function World3DViewport({
+export const World3DViewport = memo(function World3DViewport({bump,
   level,
   heroX,
   heroZ,
@@ -1018,7 +1034,7 @@ export const World3DViewport = memo(function World3DViewport({
 
   const skyGradient =
     atmosphereMood === 'sunny'
-      ? 'linear-gradient(180deg, #0284c7 0%, #38bdf8 55%, #bae6fd 100%)'
+      ? 'radial-gradient(ellipse at 26% 12%, #fff5cf 0%, transparent 34%),linear-gradient(165deg,#80d8ec,#528dc7 56%,#244786)'
       : atmosphereMood === 'sunset'
       ? 'linear-gradient(180deg, #1e1b4b 0%, #701a75 45%, #fb7185 82%, #fdba74 100%)'
       : atmosphereMood === 'neon'
@@ -1047,9 +1063,13 @@ export const World3DViewport = memo(function World3DViewport({
     <div className="w-full h-full relative" style={{ background: skyGradient }}>
       <Canvas
         camera={{ position: [camDist * 0.95, camDist * 0.9, camDist * 1.05], fov: 42 }}
-        dpr={[1, 1.25]}
+        shadows="soft" dpr={[1, 1.6]}
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
       >
+        <fog attach="fog" args={[atmosphereMood==='sunny'?'#aedfee':level.world.skyBg,camDist*2.3,camDist*4.7]}/>
+        <Landscape level={level}/><CliffShelf level={level}/>
+        <Sparkles count={65} scale={[12,5,12]} size={2.5} speed={.35} color={level.world.accentColor}/>
+        <directionalLight position={[-4,3,-6]} color={level.world.accentColor} intensity={1.35}/>
         <hemisphereLight
           args={[
             atmosphereMood === 'sunny' ? '#e0f2fe' : '#c4b5fd',
@@ -1058,7 +1078,7 @@ export const World3DViewport = memo(function World3DViewport({
           ]}
         />
         <directionalLight
-          position={[9, 16, 9]}
+          castShadow shadow-mapSize={[1024,1024]} shadow-camera-left={-7} shadow-camera-right={7} shadow-camera-top={7} shadow-camera-bottom={-7} shadow-normalBias={.019} shadow-bias={-.00035} position={[6, 12, 4]}
           intensity={atmosphereMood === 'sunny' ? 1.5 : 1.3}
           color={keyLightColor}
         />
@@ -1103,7 +1123,7 @@ export const World3DViewport = memo(function World3DViewport({
         ))}
 
         {/* Stylized 3D Hero Character */}
-        <HeroCharacter
+        <HeroCharacter key={level.levelNumber} bump={bump}
           targetX={heroX}
           targetZ={heroZ}
           dir={heroDir}

@@ -1,0 +1,35 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {loader} from '@monaco-editor/react';
+import Home from '@/app/page';
+import Jobs from '@/app/jobs/page';
+import Portfolio from '@/app/portfolio/page';
+import Compute from '@/app/compute-it/page';
+import Shop from '@/app/shop/page';
+import Profile from '@/app/customize/page';
+import Hub from '@/app/world3d/page';
+import Builder from '@/app/world3d/create/page';
+import CPS from '@/app/cps/page';
+import Blitz from '@/app/blitz/page';
+import Ide from '@/components/ide/KeyCraftIde';
+import {FreeSandboxArena} from '@/components/sandbox/FreeSandboxArena';
+import {World3DArena} from '@/components/world3d/World3DArena';
+import {LessonArena} from '@/components/lesson/LessonArena';
+import {WritingChapterArena} from '@/components/writing/WritingChapterArena';
+import {CommandPalette} from '@/components/command/CommandPalette';
+import {ThemeApplier} from '@/components/theme/ThemeApplier';
+import {AmbientBackdrop} from '@/components/theme/AmbientBackdrop';
+import {usePathname} from './router';
+loader.config({monaco:window.monaco});
+const root=createRoot(document.getElementById('app'));
+function navigate(){
+ const path=usePathname();
+ const [,section,id]=path.split('/');
+ let Page=({'/':Home,'/jobs':Jobs,'/portfolio':Portfolio,'/compute-it':Compute,'/world3d':Hub,'/world3d/create':Builder,'/shop':Shop,'/customize':Profile,'/ide':Ide,'/blitz':Blitz,'/cps':CPS})[path];
+ const content=Page===Ide?<><a className="fixed bottom-8 right-4 z-50 studio-tool" href="#/">← Studio</a><Ide/></>:Page?<Page/>:section==='lesson'?<LessonArena lessonId={id}/>:section==='writing'?<WritingChapterArena chapterId={id}/>:section==='sandbox'?<FreeSandboxArena track={id}/>:section==='world3d'?<World3DArena levelNumber={+id||1}/>:<Home/>;
+ root.render(<><ThemeApplier/><AmbientBackdrop/><CommandPalette key={'palette'+path}/><React.Fragment key={location.hash}>{content}</React.Fragment></>);
+ window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',navigate);
+document.addEventListener('click',e=>{const link=e.target.closest?.('a[href^="/"]');if(link){e.preventDefault();location.hash=link.getAttribute('href')}});
+navigate();

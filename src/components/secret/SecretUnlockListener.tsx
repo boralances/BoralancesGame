@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useGameStore } from '@/store/useGameStore';
@@ -66,7 +67,7 @@ export function SecretUnlockListener() {
       <div className="duo-card p-4 border-fuchsia-400 bg-gradient-to-r from-fuchsia-950/95 via-purple-950/95 to-indigo-950/95 shadow-[0_0_40px_rgba(217,70,239,0.5)] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-fuchsia-500/30 border border-fuchsia-400/50 flex items-center justify-center text-xl">
-            🗝️
+            <StudioIcon name="🗝️"/>
           </div>
           <div>
             <div className="text-xs font-extrabold text-fuchsia-300 flex items-center gap-1">

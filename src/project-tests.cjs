@@ -78,3 +78,124 @@ for(let i=1;i<=2000;i++){
   if(!sim.crashed) assert.equal(sim.frames.length,quest.solution.length+2);
 }
 console.log('2000 Quest playback frame sequences checked');
+
+const {modeling,scenarios}=require('./data/lessons/workshops');
+for(const {challenges:[c]} of modeling){
+ const scene=c.initialScene;
+ assert(!c.validate(scene));
+ assert(c.validate({...scene,meshes:scene.guide}));
+}
+const cpu=require('./data/computeItLevels');
+assert.equal(cpu.COMPUTE_IT_LEVELS.length,500);
+for(const l of cpu.COMPUTE_IT_LEVELS){
+ const steps=cpu.traceComputeProgram(l);
+ assert(steps.length);
+ assert.deepEqual(steps,cpu.traceComputeProgram(l));
+ assert(steps.every(s=>l.colors[s.toY]?.[s.toX]&&l.codeLines.some(c=>c.lineId===s.lineId)));
+}
+console.log('60 modeling briefs and 500 CPU traces passed');
+(async()=>{
+ for(const {lesson,edges} of scenarios){
+ const c=lesson.challenges[0],nodes=c.initialNodes;
+ for(const links of [[],edges]){
+ const logs=await executeBlueprintGraph(nodes,links,{fast:true,onActiveNode(){},onLog(){},shouldStop:()=>false});
+ assert.equal(evaluateBlueprintTests(nodes,links,true,logs,c.testSpecs).passed,links.length>0,lesson.id);
+ }
+ }
+ console.log('56 gameplay graphs passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+const {legacyContracts:contracts,tickets}=require('./data/jobs');
+assert.equal(new Set(contracts.map(c=>c.id)).size,36);
+for(const {answer,challenge:c} of tickets){
+ assert(!c.validate({code:c.initialFile.code}));
+ assert(c.validate({code:c.initialFile.code.replace('TODO',answer)}));
+}
+for(const job of contracts){
+ if(job.track==='blender')assert(job.validate({...job.initialScene,meshes:job.initialScene.guide}));
+ if(job.track==='blueprints')assert(scenarios.some(s=>s.lesson.challenges[0]===job));
+}
+const {customQuest}=require('./data/customQuest');
+assert.throws(()=>customQuest('bad'));
+assert(simulateRun(customQuest('@SSB..G'+'.'.repeat(42)),Array(6).fill('move')).won);
+assert(!simulateRun(customQuest('@SSB..G'+'.'.repeat(42)),['jump','move','move','move','move']).won);
+assert.deepEqual(compilePython('for i in range(2):\n    hero.move(2)\nhero.jump()').sources,[2,2,2,2,3]);
+assert.deepEqual(compileJavaScript('hero.move(2);\nhero.jump();').sources,[1,1,2]);
+console.log('36 contracts, multi-switch builder and source mapping passed');
+
+const {grouped,selection,selectMesh}=require('./engines/blender/groups');
+const pair=structuredClone(modeling[0].challenges[0].initialScene);
+const selected=selectMesh(pair,pair.meshes[0].id,true);
+assert.equal(selection(selected).length,2);
+const transformed=grouped(selected,{...selected,meshes:selected.meshes.map((m,i)=>i?m:{...m,position:[2,.4,0],scale:m.scale.map(v=>2*v),rotation:[0,Math.PI,0]})});
+assert(Math.abs(transformed.meshes.at(-1).position[0]+1.6)<.001);
+assert.equal(transformed.meshes.at(-1).scale[0],2);
+assert.equal(selection(selectMesh(selected,pair.meshes[0].id,true)).length,1);
+assert.deepEqual(compileBlocks([{type:'move',count:3},{type:'jump'}]).sources,[0,0,0,1]);
+for(let i=25;i<=2000;i+=25)assert(getWorld3DLevel(i).isBoss);
+console.log('Group transforms, block sources and boss milestones passed');
+(async()=>{
+ const {variableNode}=require('./engines/blueprints/nodeCatalog');
+ const a=createBlueprintNode('event_begin_play',{x:0,y:0}),b=variableNode('status','string',true),c=variableNode('status','string',false),d=createBlueprintNode('print_string',{x:600,y:0});
+ b.data.values.value='checkpoint';
+ const edges=[[a,b],[b,d],[c,d]].map(([u,v],idx)=>({id:String(idx),source:u.id,target:v.id,sourceHandle:idx===2?'out:string:value':'out:exec:exec',targetHandle:idx===2?'in:string:message':'in:exec:exec'}));
+ const history=[];
+ const logs=await executeBlueprintGraph([a,b,c,d],edges,{fast:true,shouldStop:()=>false,onActiveNode(){},onLog(){},beforeStep:async(id,path,vars)=>history.push({id,path,vars})});
+ assert.equal(history.at(-1).vars.status,'checkpoint');
+ assert.equal(history.at(-1).path.length,3);
+ assert(logs.some(l=>l.type==='print'&&l.message.endsWith('checkpoint')));
+ for(const {lesson,edges} of scenarios){
+ const c=lesson.challenges[0];
+ const logs=await executeBlueprintGraph(c.initialNodes,edges.slice(0,-1),{fast:true,onActiveNode(){},onLog(){},shouldStop:()=>false});
+ assert(!evaluateBlueprintTests(c.initialNodes,edges.slice(0,-1),true,logs,c.testSpecs).passed,lesson.id);
+ }
+ console.log('Variable watches, call stack and 56 broken graph checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
+const {board,engineering}=require('./data/jobs');
+const {season,gameplay}=require('./data/season');
+const {compileBlueprintGraph}=require('./engines/blueprints/blueprintEvaluator');
+assert.equal(board.length,1536);
+assert.equal(new Set(board.map(r=>r.id)).size,board.length);
+for(const group of [0,1,2])assert.equal(board.filter(c=>c.group===group).length,512);
+function checkScene(c){
+ const s=c.initialScene;
+ assert(!c.validate(s),c.id);
+ const done={...s,meshes:s.guide};
+ assert(c.validate(done),c.id);
+ const wrong=structuredClone(done);wrong.meshes.at(-1).position[0]+=.4;
+ assert(!c.validate(wrong),c.id);
+}
+async function checkGraph(c,edges){
+ const nodes=c.initialNodes;
+ assert(compileBlueprintGraph(nodes,edges).ok);
+ for(const edge of edges){
+ assert(nodes.find(n=>n.id===edge.source).data.outputs.some(p=>p.id===edge.sourceHandle),edge.id);
+ assert(nodes.find(n=>n.id===edge.target).data.inputs.some(p=>p.id===edge.targetHandle),edge.id);
+ }
+ for(const links of [edges,edges.slice(1)]){
+ const logs=await executeBlueprintGraph(nodes,links,{fast:true,onActiveNode(){},onLog(){},shouldStop:()=>false});
+ assert.equal(evaluateBlueprintTests(nodes,links,true,logs,c.testSpecs).passed,links===edges,c.id);
+ }
+}
+(async()=>{
+ const models=season('blender'),games=season('blueprints');
+ assert.equal(models.length,500);assert.equal(games.length,500);
+ for(let n=1;n<=500;n++){
+ checkScene(models[n-1].challenges[0]);
+ await checkGraph(games[n-1].challenges[0],gameplay(n).edges);
+ }
+ for(const row of board){
+ const c=row.open(),n=row.number-12;
+ assert.equal(row.id,c.id);
+ if(c.track==='blender')checkScene(c);
+ if(c.track==='blueprints')await checkGraph(c,n>0?gameplay(n,true).edges:scenarios.find(s=>s.lesson.id===c.id).edges);
+ if(c.track==='coding'){
+ const {answer}=n>0?engineering(n):tickets.find(t=>t.challenge.id===c.id);
+ const code=c.initialFile.code;
+ assert(!c.validate({code}));assert(!c.validate({code:code.replace('TODO','0')}));
+ assert(c.validate({code:code.replace('TODO',answer)}),c.id);
+ }
+ }
+ console.log('500 additional Blender labs, 500 additional Blueprint labs, 1536 client contracts passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

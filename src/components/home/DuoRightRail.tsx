@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect } from 'react';
 import Link from 'next/link';
 import {
@@ -81,7 +82,7 @@ export function DuoRightRail() {
           <span>{safeStreak}</span>
           {safeFreezes > 0 && (
             <span className="text-[10px] font-mono text-sky-300 bg-sky-500/15 px-1.5 py-0.5 rounded-md">
-              🧊{safeFreezes}
+              <StudioIcon name="🧊"/>{safeFreezes}
             </span>
           )}
         </div>
@@ -139,7 +140,7 @@ export function DuoRightRail() {
           <div>
             <div className="text-sm font-extrabold text-white">{rank.title}</div>
             <div className="text-xs text-slate-200">
-              {safeAvatar} {safeName} • ⚔️ {safeBossesSlain} Bosses Slain
+              <StudioText text={String(safeAvatar ?? "")}/> {safeName} • <StudioIcon name="⚔️"/> {safeBossesSlain} Bosses Slain
             </div>
           </div>
         </div>

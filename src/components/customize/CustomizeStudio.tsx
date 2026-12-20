@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -252,7 +253,7 @@ export function CustomizeStudio() {
                 className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl border shadow-lg"
                 style={{ borderColor: safeAccent, backgroundColor: `${safeAccent}22` }}
               >
-                {safeAvatar}
+                <StudioText text={String(safeAvatar ?? "")}/>
               </div>
               <div>
                 <div className="text-xs font-mono uppercase tracking-wider text-slate-400">
@@ -467,7 +468,7 @@ export function CustomizeStudio() {
                         : 'bg-white/5 border-white/10 hover:bg-white/10'
                     }`}
                   >
-                    {ico}
+                    <StudioText text={String(ico ?? "")}/>
                   </button>
                 ))}
               </div>

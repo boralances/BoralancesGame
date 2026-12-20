@@ -1,3 +1,4 @@
+import {skills,skillInfo,heading,sense,aim} from '@/engines/world3d/skills';
 import {
   DIR_DELTAS,
   type Direction,
@@ -12,6 +13,7 @@ export interface BlockInstruction {
 }
 
 export interface CompileResult {
+  sources?:number[];
   actions: WorldAction[];
   error?: string;
 }
@@ -19,21 +21,21 @@ export interface CompileResult {
 const MAX_ACTIONS = 200;
 
 export function compileBlocks(blocks: BlockInstruction[]): CompileResult {
-  const actions: WorldAction[] = [];
+  const actions: WorldAction[] = [],sources:number[]=[];let source=0;
   for (const b of blocks) {
     const times = Math.max(1, Math.min(20, b.count ?? 1));
     for (let i = 0; i < times; i++) {
       if (actions.length >= MAX_ACTIONS) {
         return { actions, error: `Program exceeded ${MAX_ACTIONS} actions limit.` };
       }
-      actions.push(b.type);
+      sources.push(blocks.indexOf(b));actions.push(b.type);
     }
   }
-  return { actions };
+  return { actions,sources };
 }
 
 export function compilePython(code: string): CompileResult {
-  const actions: WorldAction[] = [];
+  const actions: WorldAction[] = [],sources:number[]=[];let source=0;
   const rawLines = code.replace(/\r\n/g, '\n').split('\n');
 
   interface ParsedLine {
@@ -56,14 +58,14 @@ export function compilePython(code: string): CompileResult {
       if (actions.length >= MAX_ACTIONS) {
         throw new Error(`Program exceeded ${MAX_ACTIONS} actions limit.`);
       }
-      actions.push(act);
+      sources.push(source);actions.push(act);
     }
   };
 
   const execBlock = (startIdx: number, minIndent: number): number => {
     let i = startIdx;
     while (i < lines.length && lines[i].indent >= minIndent) {
-      const { lineNum, indent, text } = lines[i];
+      const { lineNum, indent, text } = lines[i];source=lineNum;
 
       const forMatch = text.match(/^for\s+[a-zA-Z_]\w*\s+in\s+range\(\s*(\d+)\s*\)\s*:$/);
       if (forMatch) {
@@ -84,6 +86,8 @@ export function compilePython(code: string): CompileResult {
         continue;
       }
 
+      const skill=skills.find(([,name])=>text.replace(/^hero\./,'').replace(/\s/g,'')===name+'()');
+      if(skill){pushAct(skill[0]);i++;continue}
       const extended = text.match(/^(?:hero\.)?(turn_around|safe_move|jump_gap|scan)\(\s*\)$/);
       if (extended) {
         const key = extended[1] as 'turn_around' | 'safe_move' | 'jump_gap' | 'scan';
@@ -125,25 +129,28 @@ export function compilePython(code: string): CompileResult {
 
   try {
     execBlock(0, 0);
-    return { actions };
+    return { actions,sources };
   } catch (err) {
     return { actions: [], error: err instanceof Error ? err.message : 'Python syntax error' };
   }
 }
 
 export function compileJavaScript(code: string): CompileResult {
-  const actions: WorldAction[] = [];
+  const actions: WorldAction[] = [],sources:number[]=[];let source=0;
   const push = (act: WorldAction, n = 1) => {
+    const frame=new Error().stack?.match(/<anonymous>:(\d+):\d+/);
+    source=frame?Number(frame[1])-3:0;
     const count = Math.max(1, Math.min(30, Math.floor(Number(n) || 1)));
     for (let i = 0; i < count; i++) {
       if (actions.length >= MAX_ACTIONS) {
         throw new Error(`Program exceeded ${MAX_ACTIONS} actions limit.`);
       }
-      actions.push(act);
+      sources.push(source);actions.push(act);
     }
   };
 
   const hero = {
+    ...Object.fromEntries(skills.map(([name])=>[name,()=>push(name)])),
     move: (n = 1) => push('move', n),
     turnLeft: () => push('turnLeft'),
     turnRight: () => push('turnRight'),
@@ -166,7 +173,7 @@ export function compileJavaScript(code: string): CompileResult {
       `"use strict";\n${code}`
     );
     fn(hero, hero.move, hero.turnLeft, hero.turnRight, hero.jump, hero.collect);
-    return { actions };
+    return { actions,sources };
   } catch (err) {
     return {
       actions: [],
@@ -198,7 +205,7 @@ export function simulateRun(level: World3DLevel, actions: WorldAction[]): SimRes
   let x = level.start.x;
   let z = level.start.z;
   let dir: Direction = level.start.dir;
-  let bridgeActive = false;
+  let bridgeActive = false;const switches=new Set<string>(),needed=level.tiles.flat().filter(t=>t==='switch').length;
   const collected = new Set<string>();
   const gemSet = new Set(level.gems.map((g) => `${g.x},${g.z}`));
 
@@ -221,6 +228,7 @@ export function simulateRun(level: World3DLevel, actions: WorldAction[]): SimRes
   const checkTileEffects = (cx: number, cz: number): string | null => {
     const t = level.tiles[cz][cx];
     if (t === 'switch' && !bridgeActive) {
+      switches.add(cx+','+cz);if(switches.size<needed)return 'Switch '+switches.size+'/'+needed;
       bridgeActive = true;
       return '🔘 Switch activated! Energy Bridge raised!';
     }
@@ -234,6 +242,34 @@ export function simulateRun(level: World3DLevel, actions: WorldAction[]): SimRes
 
 
   for (let act of actions) {
+    let movement=dir;
+    const read=(offset:number,distance=1)=>sense(level,x,z,heading(dir,offset),bridgeActive,distance);
+    const report=(log:string)=>frames.push({x,z,dir,bridgeActive,jumping:false,collectedKeys:[...collected],status:'moving',log});
+    const compass=['North','East','South','West'];
+    if(act==='survey'){
+      const sides=compass.map((name,i)=>name[0]+' '+read(i-dir).tile);
+      report(sides.join(' · ')+' | Exit '+(Math.abs(level.goal.x-x)+Math.abs(level.goal.z-z)));continue;
+    }
+    if(act==='faceGoal'||act==='faceGem'){
+      const distance=(p:{x:number;z:number})=>Math.abs(p.x-x)+Math.abs(p.z-z);
+      const target=act==='faceGoal'?level.goal:level.gems.filter(g=>!collected.has(g.x+','+g.z)).sort((a,b)=>distance(a)-distance(b))[0];
+      if(target)dir=aim(x,z,target,dir);
+      report(!target?'All crystals collected':!distance(target)?'On target':compass[dir]+' · Target ('+target.x+', '+target.z+')');continue;
+    }
+    if(act==='avoid'){
+      const side=[0,1,-1,2].find(i=>read(i).open);
+      dir=heading(dir,side??0);report(side==null?'No open neighbor':'Clear heading · '+compass[dir]);continue;
+    }
+    if(act==='traverse'){
+      if(read(0).open)act='move';
+      else if(read(0).hazard&&read(0,2).open)act='jump';
+      else{report('Traverse stopped · No safe landing');continue}
+    }
+    if(act==='strafeLeft'||act==='strafeRight'||act==='reverse'){
+      const side=act==='reverse'?2:act==='strafeLeft'?-1:1;
+      if(!read(side).open){report(skillInfo.get(act)![2]+' stopped · '+read(side).tile);continue}
+      movement=heading(dir,side);act='move';
+    }
     if (act === 'turnAround' || act === 'scan' || act === 'safeMove' || act === 'jumpGap') {
       const [sx,sz] = DIR_DELTAS[dir];
       const tile = inBounds(x+sx,z+sz) ? level.tiles[z+sz][x+sx] : 'edge';
@@ -308,7 +344,7 @@ export function simulateRun(level: World3DLevel, actions: WorldAction[]): SimRes
       continue;
     }
 
-    const [dx, dz] = DIR_DELTAS[dir];
+    const [dx, dz] = DIR_DELTAS[movement];
 
     if (act === 'move') {
       const nx = x + dx;

@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -481,7 +482,7 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
 
             {showHint && (
               <div className="max-w-5xl mx-auto mt-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100">
-                💡 {challenge.hint}
+                <StudioIcon name="💡"/> {challenge.hint}
               </div>
             )}
           </div>
@@ -533,7 +534,7 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
         {/* Heart Damage Toast */}
         {damageToast && (
           <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-2xl bg-rose-600/90 border border-rose-300/60 text-white text-xs font-extrabold shadow-xl">
-            {damageToast}
+            <StudioText text={String(damageToast)}/>
           </div>
         )}
 

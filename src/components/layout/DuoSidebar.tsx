@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
@@ -93,6 +94,9 @@ export function DuoSidebar() {
   const navItems = [
     { href: '/', label: 'Learn', icon: <Home className="w-5 h-5 text-[#58CC02]" />, active: pathname === '/' },
     { href: '/world3d', label: '3D Quest 2K', icon: <Box className="w-5 h-5 text-emerald-400" />, active: pathname.startsWith('/world3d') },
+    { href:'/portfolio',label:'Portfolio',icon:<StudioIcon name="trophy"/>,active:pathname==='/portfolio'},
+    { href:'/jobs', label:'Studio Jobs', icon:<StudioIcon name="job"/>, active: pathname === '/jobs' },
+    { href:'/world3d/create', label:'Level Builder', icon:<StudioIcon name="portal"/>, active: pathname === '/world3d/create' },
     { href: '/compute-it', label: 'Compute It!', icon: <Cpu className="w-5 h-5 text-violet-400" />, active: pathname === '/compute-it' },
     { href: '/writing/writing-p1-c1', label: 'Typing drills', icon: <BookOpen className="w-5 h-5 text-pink-400" />, active: pathname.startsWith('/writing') },
     { href: '/cps', label: 'CPS tester', icon: <MousePointerClick size={20} className='text-cyan-300'/>, active: pathname === '/cps' },
@@ -128,7 +132,7 @@ export function DuoSidebar() {
           </div>
           {owlToast && (
             <div className="mx-1 px-2.5 py-1.5 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/50 text-[10px] font-bold text-fuchsia-200">
-              {owlToast}
+              <StudioText text={String(owlToast ?? "")}/>
             </div>
           )}
         </div>

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source not "../../public/KeyCraft-IDE.html";
+@source not "../../public/KeyCraft-Studio.html";
 
 @theme inline {
   --font-sans: var(--jakarta), ui-sans-serif, system-ui, sans-serif;
@@ -433,3 +434,28 @@ button:enabled, select { cursor: pointer }
   .model-tools > button {justify-content:center}
   .model-hint {font-size:10px}
 }
+
+:root{--studio-line:#34435b;--studio-panel:#121c2e;--studio-ink:#e8effb;--studio-accent:#72dcff}
+body{line-height:1.55;text-rendering:optimizeLegibility}
+body :is(.text-\[9px\],.text-\[10px\],.text-\[11px\]){font-size:.75rem;line-height:1.4}
+body :is(.text-slate-500,.text-zinc-500,.text-gray-500){color:#a2b2c9}
+body :is(.duo-card,.studio-panel){border:1px solid var(--studio-line);box-shadow:0 10px 32px #03091633,inset 0 1px #ffffff08;border-radius:16px}
+button:not(:disabled){cursor:pointer}
+:where(button,a,input,select,textarea,[tabindex]):focus-visible{outline:3px solid var(--studio-accent)!important;outline-offset:2px}
+.studio-tool:hover,button:enabled:hover{filter:brightness(1.13)}
+button:enabled:active{filter:brightness(.9)}
+.cpu-glow{position:absolute;inset:0;border-radius:inherit;animation:ripple .4s ease-out}
+.cpu-fault{animation:fault .3s}
+@keyframes ripple{from{box-shadow:0 0 0 2px #fff}to{box-shadow:0 0 0 14px transparent}}
+@keyframes fault{25%,75%{transform:translateX(-5px);background:#54182b}50%{transform:translateX(5px)}}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{animation-duration:.001ms!important;transition-duration:.001ms!important}}
+
+.catalog-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:#d5e4ff;font-size:14px}
+.catalog-bar :is(button,select,input){border:1px solid #455570;background:#111d32;color:#eef6ff;border-radius:10px;padding:10px 14px;min-width:0;max-width:100%}
+.catalog-bar input{flex:1 1 260px}
+.catalog-bar input::placeholder{color:#afc0da}
+.catalog-bar button:disabled{opacity:.56}
+.catalog-bar button:enabled:hover{background:#174062;border-color:#7dd3fc}
+.catalog-bar select option{background:#121c2e;color:#fff}
+
+@media(min-width:1280px){.studio-tool{max-width:100%}}

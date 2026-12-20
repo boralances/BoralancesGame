@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -341,9 +342,9 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
             )}
 
             <span className="px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-300">
-              {safeZen
+              <StudioText text={String(safeZen
                 ? '♾️ Zen'
-                : `🛡️ ${(data.chapter.isBoss ? 3 : 5) - shieldErrors}/${data.chapter.isBoss ? 3 : 5}`}
+                : `🛡️ ${(data.chapter.isBoss ? 3 : 5) - shieldErrors}/${data.chapter.isBoss ? 3 : 5}`)}/>
             </span>
 
             <HeartsPill compact />
@@ -402,7 +403,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-b from-[#58CC02] to-[#46A302] border-b-4 border-[#2f6f00] flex items-center justify-center text-2xl shadow-lg">
-              🦉
+              <StudioIcon name="🦉"/>
             </div>
             <div className="liquid-glass rounded-2xl px-3.5 py-2 text-xs font-bold text-slate-100 border-white/15">
               {mascotLine}
@@ -441,10 +442,10 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         <div className="duo-card px-4 py-2.5 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono">
             <span className="font-bold text-slate-300">
-              ⚡ Ghost Pace Race — Target {currentPage.targetWpm} WPM
+              <StudioIcon name="⚡"/> Ghost Pace Race — Target {currentPage.targetWpm} WPM
             </span>
             <span className="text-emerald-300 font-bold">
-              {progressPct >= ghostPct ? `${safeMascot} Leading!` : '👻 Ghost Ahead!'}
+              <StudioText text={String(progressPct >= ghostPct ? `${safeMascot} Leading!` : '👻 Ghost Ahead!')}/>
             </span>
           </div>
           <div className="relative h-4 rounded-full bg-slate-900/90 border border-white/10 overflow-hidden">
@@ -457,14 +458,14 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
               style={{ left: `calc(${Math.min(95, ghostPct)}% - 6px)` }}
               title="Target WPM Ghost"
             >
-              👻
+              <StudioIcon name="👻"/>
             </span>
             <span
               className="absolute top-1/2 -translate-y-1/2 text-xs transition-all duration-150"
               style={{ left: `calc(${Math.min(95, progressPct)}% - 6px)` }}
               title="You"
             >
-              {safeMascot}
+              <StudioText text={String(safeMascot)}/>
             </span>
           </div>
         </div>
@@ -605,7 +606,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
                 <div className="text-base font-extrabold text-white flex items-center gap-2">
                   Page {currentPage.pageNumber} Complete!
                   <span className="text-[#FFC800] tracking-widest">
-                    {'★'.repeat(pageDone.stars)}
+                    <StudioText text={String('★'.repeat(pageDone.stars))}/>
                   </span>
                   {pageDone.beatGhost && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-[10px] font-mono text-amber-300 flex items-center gap-1">
@@ -640,7 +641,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       )}
       {heartLostToast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-rose-600/95 border border-rose-300/60 text-white text-xs font-extrabold shadow-xl">
-          💔 -1 Heart! Accuracy Shield broke — watch your typos!
+          <StudioIcon name="💔"/> -1 Heart! Accuracy Shield broke — watch your typos!
         </div>
       )}
 

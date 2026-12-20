@@ -80,6 +80,7 @@ interface GameState {
   lastFreezeSavedDate: string | null;
   world3dStars: Record<number, number>;
   world3dMode: World3DMode;
+  savedMaps:Record<string,string>;saveMap:(name:string,map:string)=>void;accuracyRecords:Record<string,number>;completedJobs:string[]; speedRecords:Record<string,number>; claimJob:(id:string,tier:number)=>void; saveSpeed:(key:string,value:number,accuracy?:number)=>void;
   computeItCompleted: number[];
 
   detectOsOnce: () => void;
@@ -255,7 +256,7 @@ export const useGameStore = create<GameState>()(
       lastFreezeSavedDate: null,
       world3dStars: {},
       world3dMode: 'blocks',
-      computeItCompleted: [],
+      savedMaps:{},accuracyRecords:{},completedJobs:[],speedRecords:{},computeItCompleted: [],
 
       detectOsOnce: () => {
         if (get().osInitialized) return;
@@ -669,6 +670,14 @@ export const useGameStore = create<GameState>()(
         return { earnedXp, earnedGems };
       },
 
+
+      saveMap:(name,map)=>set(s=>({savedMaps:{...s.savedMaps,[name]:map}})),
+      saveSpeed:(key,value,accuracy=0)=>set(s=>({accuracyRecords:{...s.accuracyRecords,[key]:Math.max(accuracy,s.accuracyRecords[key]??0)},speedRecords:{...s.speedRecords,[key]:Math.min(value,s.speedRecords[key]??Infinity)}})),
+      claimJob:(id,tier)=>set(s=>{
+        if(s.completedJobs.includes(id))return s;
+        const today=getTodayIso(), xp=125*tier;
+        return {...computeStreakWithFreeze(s,today),lastPracticeDate:today,todayXp:(s.lastPracticeDate===today?s.todayXp:0)+xp,xp:s.xp+xp,gems:s.gems+25*tier,completedJobs:[...s.completedJobs,id]};
+      }),
       recordComputeItWin: (levelNum) => {
         const s = get();
         const boostFactor = (s.xpBoostUntil ?? 0) > Date.now() ? 2 : 1;
@@ -711,7 +720,7 @@ export const useGameStore = create<GameState>()(
           writingPageStars: {},
           defeatedBossIds: [],
           world3dStars: {},
-          computeItCompleted: [],
+          savedMaps:{},accuracyRecords:{},completedJobs:[],speedRecords:{},computeItCompleted: [],
         }),
     }),
     {

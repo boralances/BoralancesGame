@@ -279,3 +279,15 @@ export function createBlueprintNode(
     data: tpl.createData(overrides),
   };
 }
+
+export function variableNode(name:string,type:'bool'|'float'|'string',setter:boolean,position={x:80,y:240}):BlueprintFlowNode{
+ const n=createBlueprintNode('print_string',position);
+ const d=n.data as BlueprintNodeData;
+ d.kind=setter?'set_var':'get_var';
+ d.title=(setter?'Set ':'Get ')+name;
+ d.values={name,type,value:type==='bool'?false:type==='float'?0:''};
+ const pin=(direction:'in'|'out')=>({direction,type,id:makeHandleId(direction,type,'value'),label:name,fieldKey:setter?'value':undefined});
+ d.inputs=setter?[...d.inputs.filter(p=>p.type==='exec'),pin('in')]:[];
+ d.outputs=setter?d.outputs:[pin('out')];
+ return n;
+}

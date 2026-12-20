@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -201,7 +202,7 @@ export function WritingAcademyView() {
               </div>
               <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2">
                 <div>
-                  <strong className="text-amber-300">3. Skeleton Key</strong> — Buy it in the Gem Shop (100 💎).
+                  <strong className="text-amber-300">3. Skeleton Key</strong> — Buy it in the Gem Shop (100 <StudioIcon name="💎"/>).
                 </div>
                 <Link
                   href="/shop"
@@ -242,7 +243,7 @@ export function WritingAcademyView() {
         <div className="relative py-4 space-y-6">
           {/* Floating Duo Mascot Cheer Buddy */}
           <div className="hidden md:flex items-center gap-3 sticky top-20 float-right mr-2 z-10 duo-card px-4 py-3 max-w-[210px] border-emerald-400/40">
-            <span className="text-3xl animate-float-bounce">🦉</span>
+            <span className="text-3xl animate-float-bounce"><StudioIcon name="🦉"/></span>
             <div className="text-[11px] font-bold text-slate-200 leading-snug">
               Anchor <span className="text-cyan-300 font-mono">F &amp; J</span> — earn 3 Gold Stars
               on every page!
@@ -332,7 +333,7 @@ export function WritingAcademyView() {
                       {ch.title}
                     </div>
                     <div className="text-[11px] font-mono text-slate-400">
-                      {ch.focusKeys} • {pagesDone}/10p • ★{totalStars}
+                      {ch.focusKeys} • {pagesDone}/10p • <StudioIcon name="★"/>{totalStars}
                     </div>
                   </div>
                 </motion.div>

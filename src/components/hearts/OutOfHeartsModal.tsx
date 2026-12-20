@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Gem, Heart, Infinity as InfinityIcon, ShieldPlus, Timer } from 'lucide-react';
@@ -111,7 +112,7 @@ export function OutOfHeartsModal({
           </p>
           <div className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-mono text-rose-200">
             <Timer className="w-3.5 h-3.5 text-rose-400" />
-            Next free ❤️ in {countdown}
+            Next free <StudioIcon name="❤️"/> in {countdown}
           </div>
         </div>
 
@@ -149,7 +150,7 @@ export function OutOfHeartsModal({
               ))}
             </div>
             <div className="text-[11px] text-slate-300">
-              Complete all 3 keys to earn <strong>+1 ❤️</strong> immediately!
+              Complete all 3 keys to earn <strong>+1 <StudioIcon name="❤️"/></strong> immediately!
             </div>
           </div>
         ) : (
@@ -165,7 +166,7 @@ export function OutOfHeartsModal({
               className="duo-btn-green w-full py-3 text-sm flex items-center justify-center gap-2"
             >
               <ShieldPlus className="w-4 h-4" />
-              Practice Drill for +1 ❤️ (Free)
+              Practice Drill for +1 <StudioIcon name="❤️"/> (Free)
             </button>
 
             <button
@@ -188,7 +189,7 @@ export function OutOfHeartsModal({
               }`}
             >
               <Gem className="w-4 h-4 text-sky-300" />
-              Refill Full 5 Hearts (40 💎 • You have {safeGems})
+              Refill Full 5 Hearts (40 <StudioIcon name="💎"/> • You have {safeGems})
             </button>
 
             <div className="grid grid-cols-2 gap-2 pt-1">

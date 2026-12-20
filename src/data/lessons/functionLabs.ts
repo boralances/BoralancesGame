@@ -15,7 +15,7 @@ const tasks = [
 ] as const;
 
 // Interpret only integer arithmetic. Never execute the editor buffer as host code.
-function calculate(text:string, vars:Record<string,number>) {
+export function calculate(text:string, vars:Record<string,number>) {
   const tokens = text.match(/[a-zA-Z_]\w*|\d+|\S/g) ?? [];
   let i = 0;
   if (tokens.length > 100) return NaN;

@@ -346,6 +346,9 @@ export function SkillTree() {
         <WritingAcademyView />
       ) : (
         <>
+<div className="flex gap-2"><Link href="/jobs" className="studio-tool">Studio jobs</Link><Link href="/world3d/create" className="studio-tool">Level builder</Link></div>
+          {(safeTrack==="blender"||safeTrack==="blueprints")&&<ProjectLibrary key={safeTrack} lessons={lessons} done={completedIds}/>}
+          {[...new Set(lessons.filter(l=>/^(modeling|gameplay)-/.test(l.id)).map(l=>l.unitTitle))].map(unit=><details key={unit} className="liquid-glass p-3"><summary className="cursor-pointer font-bold text-sky-200">{unit}</summary><div className="grid sm:grid-cols-2 gap-2 mt-2">{lessons.filter(l=>l.unitTitle===unit).map(l=><Link className="studio-tool" key={l.id} href={'/lesson/'+l.id}>{completedIds.has(l.id)?'✓ ':''}{l.title}</Link>)}</div></details>)}
           <details className="liquid-glass p-4">
             <summary className="cursor-pointer text-sm font-bold text-cyan-200">
               Project workshop · {safeTrack==='coding' ? 'Write game functions' : safeTrack==='blender' ? 'Design 3D props' : 'Build a platform game'} · 10 levels
@@ -571,4 +574,15 @@ export function SkillTree() {
       )}
     </div>
   );
+}
+
+function ProjectLibrary({lessons,done}:{lessons:ReturnType<typeof getLessonsByTrack>;done:Set<string>}){
+ const [query,search]=useState(''),[unit,pick]=useState(''),[page,go]=useState(0);
+ const all=useMemo(()=>lessons.filter(l=>l.id.startsWith('studio-')),[lessons]);
+ const matches=all.filter((l,i)=>(!unit||l.unitTitle===unit)&&(!query.trim()||(/^\d+$/.test(query.trim())?i+1===+query:l.title.toLowerCase().includes(query.toLowerCase()))));
+ return <details className="studio-panel p-4 bg-slate-900"><summary className="cursor-pointer font-bold text-cyan-200">Studio labs · 500 levels · Search & jump</summary>
+ <div className="catalog-bar my-4"><input placeholder="Number, subject or boss" aria-label="Find lab" value={query} onChange={e=>{search(e.target.value);go(0)}}/>
+ <select aria-label="Unit" value={unit} onChange={e=>{pick(e.target.value);go(0)}}><option value="">All units</option>{[...new Set(all.map(l=>l.unitTitle))].map(t=><option key={t}>{t}</option>)}</select>
+ <button disabled={!page} onClick={()=>go(page-1)}>Previous</button>{page+1} / {Math.max(1,Math.ceil(matches.length/10))}<button disabled={(page+1)*10>=matches.length} onClick={()=>go(page+1)}>Next</button></div>
+ <div className="grid gap-2">{matches.slice(page*10,page*10+10).map(l=><Link className="rounded-lg p-3 text-sm bg-slate-800 hover:bg-sky-900" href={'/lesson/'+l.id} key={l.id}>{done.has(l.id)?'✓ ':''}{l.title}</Link>)}{!matches.length&&'No matching labs'}</div></details>
 }

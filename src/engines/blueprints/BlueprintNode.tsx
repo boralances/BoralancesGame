@@ -49,10 +49,10 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
     >
       {/* Glossy UE5 Color-Coded Header */}
       <div
-        className={`rounded-t-[11px] px-3 py-2 bg-gradient-to-r ${HEADER_STYLES[nodeData.category]} border-b flex items-center justify-between gap-2`}
+        className={`shadow-[inset_0_1px_0_#ffffff66,inset_0_8px_12px_#ffffff14] rounded-t-[11px] px-3 py-2 bg-gradient-to-r ${HEADER_STYLES[nodeData.category]} border-b flex items-center justify-between gap-2`}
       >
         <span className="text-[13px] font-bold text-white tracking-tight drop-shadow-sm">
-          {nodeData.title}
+          <button type="button" className="nodrag mr-2 text-base" title="Toggle breakpoint" aria-pressed={!!nodeData.breakpoint} style={{color:nodeData.breakpoint?'#ff475e':'#c4d4e6'}} onClick={()=>nodeData.toggleBreak?.()}>{nodeData.breakpoint?'●':'○'}</button>{nodeData.title}
         </span>
         <span className="text-[9px] uppercase tracking-wider font-mono text-white/75">
           {nodeData.category}
@@ -88,7 +88,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                     <PinGlyph type={inPin.type} />
                     {inPin.label && (
                       <span className="text-xs font-medium text-slate-200">
-                        {inPin.label}
+                        {inPin.label} <small className="rounded bg-black/40 px-1 uppercase">{inPin.type}</small>
                       </span>
                     )}
                     {inPin.fieldKey && inPin.type === 'string' && (
@@ -144,7 +144,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                     )}
                     {outPin.label && (
                       <span className="text-xs font-medium text-slate-200">
-                        {outPin.label}
+                        {outPin.label} <small className="rounded bg-black/40 px-1 uppercase">{outPin.type}</small>
                       </span>
                     )}
                     <PinGlyph type={outPin.type} />

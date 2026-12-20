@@ -1,5 +1,6 @@
 'use client';
 
+import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Flame, Gem, Play, RotateCcw, Snowflake, Timer, Trophy, Zap } from 'lucide-react';
@@ -187,7 +188,7 @@ export function BlitzArena() {
       >
         {status === 'ready' && (
           <div className="space-y-4 py-6">
-            <div className="text-5xl">⚡</div>
+            <div className="text-5xl"><StudioIcon name="⚡"/></div>
             <h2 className="text-xl font-extrabold text-white">Ready for 60 Seconds of Pure Speed?</h2>
             <p className="text-xs text-slate-300 max-w-md mx-auto">
               Press the matching key as fast as you can. Every streak boosts your multiplier up to 5x and earns you bonus Gems!
@@ -218,7 +219,7 @@ export function BlitzArena() {
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-slate-300">
-                {safeZen ? '♾️ Zen Mode' : `🛡️ Mistake Shield: ${3 - wrongStreak}/3`}
+                <StudioText text={String(safeZen ? '♾️ Zen Mode' : `🛡️ Mistake Shield: ${3 - wrongStreak}/3`)}/>
               </span>
               <button
                 type="button"
@@ -237,7 +238,7 @@ export function BlitzArena() {
                     : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
                 }`}
               >
-                <Snowflake className="w-3.5 h-3.5" /> +15s Freeze (20 💎)
+                <Snowflake className="w-3.5 h-3.5" /> +15s Freeze (20 <StudioIcon name="💎"/>)
               </button>
             </div>
           </div>
@@ -247,7 +248,7 @@ export function BlitzArena() {
 
         {status === 'done' && (
           <div className="space-y-4 py-6">
-            <div className="text-5xl">🏆</div>
+            <div className="text-5xl"><StudioIcon name="🏆"/></div>
             <h2 className="text-2xl font-extrabold text-white">Time&apos;s Up!</h2>
             <div className="text-4xl font-extrabold text-[#58CC02]">{score} pts</div>
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-sm font-extrabold">

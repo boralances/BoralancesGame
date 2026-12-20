@@ -1,5 +1,8 @@
 'use client';
 
+import {useEffect} from 'react';
+import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import {ContactShadows} from '@react-three/drei';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Line, OrbitControls, TransformControls } from '@react-three/drei';
@@ -27,13 +30,13 @@ interface BlenderViewportProps {
   xray?: boolean;
   lightingPreset?: LightingPreset;
   meshes: BlenderMesh[];
-  selectedMeshId: string | null;
+  selectedIds?:string[];guide?:BlenderMesh[];selectedMeshId: string | null;
   shading: ShadingMode;
   mode: BlenderMode;
   selectedFaceNormal: FaceNormalTuple;
   cameraPreset: CameraPreset;
   modalTransform: ModalTransformState | null;
-  onSelectMesh: (id: string) => void;
+  onSelectMesh: (id: string,shift?:boolean) => void;
   onSelectFace: (normal: FaceNormalTuple) => void;
   onViewportClick: () => void;
 }
@@ -96,20 +99,25 @@ function getPlaneRotationForNormal(normal: FaceNormalTuple): [number, number, nu
   return [0, 0, 0];
 }
 
-function renderGeometry(type: BlenderMesh['type']) {
+function Rounded({sub}:{sub:boolean}) {
+ const geo=useMemo(()=>new RoundedBoxGeometry(1,1,1,sub?6:2,sub?.16:.06),[sub]);
+ useEffect(()=>()=>geo.dispose(),[geo]);
+ return <primitive object={geo} attach="geometry"/>;
+}
+function renderGeometry(type: BlenderMesh['type'],sub=false) {
   switch (type) {
     case 'sphere':
       return <sphereGeometry args={[0.58, 48, 32]} />;
     case 'cylinder':
-      return <cylinderGeometry args={[0.5, 0.5, 1, 24]} />;
+      return <cylinderGeometry args={[0.5, 0.5, 1, sub?64:24]} />;
     case 'torus':
       return <torusGeometry args={[0.5, 0.2, 24, 64]} />;
     case 'cone':
-      return <coneGeometry args={[0.55, 1.1, 24]} />;
+      return <coneGeometry args={[0.55, 1.1, sub?64:24]} />;
     case 'plane':
       return <boxGeometry args={[1.4, 0.04, 1.4]} />;
     case 'icosphere':
-      return <icosahedronGeometry args={[0.6, 1]} />;
+      return <icosahedronGeometry args={[0.6, sub?3:1]} />;
     case 'capsule':
       return <capsuleGeometry args={[0.38, 0.55, 8, 20]} />;
     case 'cube':
@@ -140,15 +148,15 @@ function MeshNode({
   selectedFaceNormal: FaceNormalTuple;
   liveExtrudeDepth: number | null;
   liveInsetAmount: number | null;
-  onSelectMesh: (id: string) => void;
+  onSelectMesh: (id: string,shift?:boolean) => void;
   onSelectFace: (normal: FaceNormalTuple) => void;
 }) {
   const isEditSelected = isSelected && mode === 'edit';
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (!isSelected) {
-      onSelectMesh(mesh.id);
+    if (!isSelected||mode==='object') {
+      onSelectMesh(mesh.id,e.shiftKey);
       return;
     }
     if (mode === 'edit' && e.face?.normal) {
@@ -280,13 +288,13 @@ function MeshNode({
 
   const renderCoreBody = (isModifierCopy = false) => (
     <>
-      <mesh castShadow receiveShadow onClick={isModifierCopy ? undefined : handleClick}>
-        {renderGeometry(mesh.type)}
-        <meshStandardMaterial {...materialProps} />
+      <mesh userData={{owner:mesh.id}} castShadow receiveShadow onClick={isModifierCopy ? undefined : handleClick}>
+        {mesh.type==="cube"&&(mesh.bevel||mesh.subdivide)?<Rounded sub={!!mesh.subdivide}/>:renderGeometry(mesh.type,mesh.subdivide)}
+        <meshStandardMaterial {...materialProps} {...(mesh.finish==='Glass'?{transparent:true,opacity:.4,depthWrite:false}:mesh.finish==='Emissive Neon'?{emissive:mesh.color,emissiveIntensity:1.6}:{})} />
         {!isModifierCopy && isSelected && shading !== 'wireframe' && (
           <Edges
             color={isEditSelected ? '#ff9900' : '#ff8c24'}
-            scale={1.006}
+            lineWidth={1.65} scale={1.01}
             threshold={15}
           />
         )}
@@ -302,7 +310,7 @@ function MeshNode({
 
   return (
     <>
-      <group
+      <group userData={{owner:mesh.id}}
         ref={objectRef}
         name={mesh.name}
         position={mesh.position}
@@ -358,7 +366,7 @@ function MeshNode({
       {arrayCount > 1 &&
         Array.from({ length: arrayCount - 1 }, (_, i) => (
           <group
-            key={`${mesh.id}-arr-${i + 1}`}
+            userData={{owner:mesh.id}} visible={!mesh.hidden} key={`${mesh.id}-arr-${i + 1}`}
             position={[
               mesh.position[0] + arrayOffset[0] * (i + 1),
               mesh.position[1] + arrayOffset[1] * (i + 1),
@@ -371,10 +379,10 @@ function MeshNode({
           </group>
         ))}
 
-      {/* Live Mirror X Modifier Copy */}
+      {[mesh.mirrorY,mesh.mirrorZ].map((enabled,i)=>enabled&&<group userData={{owner:mesh.id}} visible={!mesh.hidden} key={i} scale={i?[1,-1,1]:[1,1,-1]}><group position={mesh.position} rotation={mesh.rotation} scale={mesh.scale}>{renderCoreBody(true)}</group></group>)}
       {mesh.mirrorX && (
         <group
-          key={`${mesh.id}-mirror-x`}
+          userData={{owner:mesh.id}} visible={!mesh.hidden} key={`${mesh.id}-mirror-x`}
           position={[-mesh.position[0], mesh.position[1], mesh.position[2]]}
           rotation={[mesh.rotation[0], -mesh.rotation[1], -mesh.rotation[2]]}
           scale={[-mesh.scale[0], mesh.scale[1], mesh.scale[2]]}
@@ -439,7 +447,7 @@ export function BlenderViewport({
   xray = false,
   lightingPreset = 'studio',
   meshes,
-  selectedMeshId,
+  selectedIds,guide,selectedMeshId,
   shading,
   mode,
   selectedFaceNormal,
@@ -521,14 +529,15 @@ export function BlenderViewport({
       <Line points={[[0, 0.005, -20], [0, 0.005, 20]]} color="#16a34a" lineWidth={1.5} />
       <Line points={[[0, 0, 0], [0, 3.2, 0]]} color="#2563eb" lineWidth={1.2} transparent opacity={0.45} />
 
-      {/* Scene Meshes */}
+      <ContactShadows position={[0,-.035,0]} opacity={.38} scale={14} resolution={256} blur={2} far={5}/>
+      {guide?.map(m=><mesh key={m.id} position={m.position} rotation={m.rotation} scale={m.scale} raycast={()=>{}}>{renderGeometry(m.type)}<meshBasicMaterial color="#62ecff" wireframe transparent opacity={.22} depthWrite={false}/></mesh>)}
       <group ref={modelRef}>
       {meshes.map((mesh) => (
         <MeshNode
           objectRef={mesh.id === selectedMeshId ? setSelectedRef : undefined}
           key={mesh.id}
           mesh={mesh}
-          isSelected={mesh.id === selectedMeshId}
+          isSelected={selectedIds?.includes(mesh.id)??mesh.id === selectedMeshId}
           shading={shading}
           xray={xray}
           mode={mode}

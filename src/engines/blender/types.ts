@@ -41,6 +41,7 @@ export interface BlenderMesh {
   shadeSmooth?: boolean;
   wireOverlay?: boolean;
   hidden?: boolean;
+  finish?:string; mirrorY?:boolean; mirrorZ?:boolean; bevel?:boolean; subdivide?:boolean;
   mirrorX?: boolean;
   arrayCount?: number;
   arrayOffset?: [number, number, number];
@@ -58,7 +59,7 @@ export interface ModalTransformState {
 }
 
 export interface BlenderSceneState {
-  meshes: BlenderMesh[];
+  selectedIds?:string[]; guide?:BlenderMesh[]; meshes: BlenderMesh[];
   selectedMeshId: string | null;
   shading: ShadingMode;
   mode: BlenderMode;

@@ -1,5 +1,6 @@
 'use client';
 
+import {grouped,selection,selectMesh,finishes} from './groups';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed } from 'lucide-react';
 import { BlenderViewport, type HandleTool, type LightingPreset, type ViewRequest } from './BlenderViewport';
@@ -67,21 +68,20 @@ export default function BlenderSandbox({
     try {
       const {GLTFExporter} = await import('three/examples/jsm/exporters/GLTFExporter.js');
       const model = modelRef.current.clone();
-      model.children.forEach((group,i)=>{
-        const object = scene.meshes[i];
-        if (!object) return;
-        group.children.slice().forEach(child=>{
-          const mesh = child as import('three').Mesh;
-          if (!mesh.isMesh || mesh.geometry.type==='PlaneGeometry') {
-            group.remove(child);
-            return;
+      model.children.slice().forEach(group=>{
+        const object=scene.meshes.find(m=>m.id===group.userData.owner);
+        if(!object||object.hidden){model.remove(group);return}
+        function clean(parent:import('three').Object3D){
+          for(const child of parent.children.slice()){
+            if(child.type==='Group'){clean(child);continue}
+            const mesh=child as import('three').Mesh;
+            if(!mesh.isMesh||mesh.geometry.type==='PlaneGeometry'){parent.remove(child);continue}
+            mesh.clear();
+            const mat=(mesh.material as import('three').MeshStandardMaterial).clone();
+            mat.color.set(object!.color);mat.wireframe=false;mesh.material=mat;
           }
-          mesh.clear();
-          const mat = (mesh.material as import('three').MeshStandardMaterial).clone();
-          mat.color.set(object.color);
-          mat.wireframe=false;
-          mesh.material=mat;
-        });
+        }
+        clean(group);
       });
       const glb = await new GLTFExporter().parseAsync(model,{binary:true});
       const url=URL.createObjectURL(new Blob([glb as ArrayBuffer],{type:'model/gltf-binary'}));
@@ -95,7 +95,8 @@ export default function BlenderSandbox({
       setExportStatus('Retry export');
     }
   };
-  const activeObject = scene.meshes.find(m => m.id === scene.selectedMeshId);
+  const [guides,setGuides]=useState(true);
+  const activeObject = scene.meshes.find(m => selection(scene).includes(m.id));
   const [tool,setTool]=useState<HandleTool|null>(null);
   const [request,setRequest]=useState<ViewRequest>({action:'preset'});
   const [query,setQuery]=useState('');
@@ -157,7 +158,7 @@ export default function BlenderSandbox({
   const commitScene = useCallback(
     (updater: (prev: BlenderSceneState) => BlenderSceneState) => {
       const previous=beforeTransform.current ?? sceneRef.current;
-      const next=updater(sceneRef.current);
+      const next=grouped(sceneRef.current,updater(sceneRef.current));
       beforeTransform.current=null;
       if(next===sceneRef.current) return;
       history.current.past.push(previous);
@@ -276,11 +277,11 @@ export default function BlenderSandbox({
     setDeleteMenuOpen(false);
     commitScene((prev) => {
       if (!prev.selectedMeshId) return prev;
-      const remaining = prev.meshes.filter((m) => m.id !== prev.selectedMeshId);
+      const remaining = prev.meshes.filter((m) => !selection(prev).includes(m.id));
       return {
         ...prev,
         meshes: remaining,
-        selectedMeshId: remaining[remaining.length - 1]?.id ?? null,
+        selectedIds:[],selectedMeshId: remaining[remaining.length - 1]?.id ?? null,
         mode: 'object',
         lastAction: 'delete',
       };
@@ -425,10 +426,7 @@ export default function BlenderSandbox({
       }
 
       setModalTransform((prev) => (prev ? { ...prev, deltaLabel: label } : null));
-      setScene((prev) => ({
-        ...prev,
-        meshes: prev.meshes.map((m) => (m.id === snap.id ? nextMesh : m)),
-      }));
+      setScene(prev=>grouped(prev,{...prev,meshes:prev.meshes.map(m=>m.id===snap.id?nextMesh:m)}));
     };
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -535,10 +533,7 @@ export default function BlenderSandbox({
               rot[idx] = snap.rotation[idx] + rad;
               nextMesh = { ...snap, rotation: rot };
             }
-            setScene((prev) => ({
-              ...prev,
-              meshes: prev.meshes.map((m) => (m.id === snap.id ? nextMesh : m)),
-            }));
+            setScene(prev=>grouped(prev,{...prev,meshes:prev.meshes.map(m=>m.id===snap.id?nextMesh:m)}));
           }
           setModalTransform((prev) =>
             prev
@@ -619,7 +614,8 @@ export default function BlenderSandbox({
         };
         setScene((prev) => ({
           ...prev,
-          meshes: [...prev.meshes, clone],
+          meshes: [...prev.meshes,...prev.meshes.filter(m=>selection(prev).includes(m.id)&&m.id!==selected.id).map(m=>({...m,id:clone.id+'-'+m.id,name:m.name+'.copy',position:[m.position[0]+.35,m.position[1],m.position[2]] as BlenderMesh['position']})),clone],
+          selectedIds:selection(prev).map(id=>id===selected.id?clone.id:clone.id+'-'+id),
           selectedMeshId: clone.id,
           mode: 'object',
         }));
@@ -960,15 +956,15 @@ export default function BlenderSandbox({
               <div key={m.id} className="flex items-center gap-1">
                 <button
                   title="Double-click to focus"
-                  aria-pressed={m.id===scene.selectedMeshId}
+                  aria-pressed={selection(scene).includes(m.id)}
                   onDoubleClick={()=>setRequest({action:'selection'})}
                   type="button"
                   onClick={(e) => {
                     blurOnClick(e);
-                    setScene((prev) => ({ ...prev, selectedMeshId: m.id }));
+                    setScene(prev=>selectMesh(prev,m.id,e.shiftKey));
                   }}
                   className={`flex-1 text-left px-2 py-1 rounded-md font-mono text-[11px] truncate transition ${
-                    m.id === scene.selectedMeshId
+                    selection(scene).includes(m.id)
                       ? 'bg-orange-500/25 text-orange-200 border border-orange-400/40'
                       : 'text-slate-300 hover:bg-white/5'
                   } ${m.hidden ? 'opacity-45 line-through' : ''}`}
@@ -1127,9 +1123,13 @@ export default function BlenderSandbox({
               />
             </label>
           </div>
-          {/* Non-Destructive Modifiers */}
+          <div className="text-xs text-slate-300">{selection(scene).length} selected · Shift + click to group</div>
+          {scene.guide&&<button className="studio-tool" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</button>}
+          <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
           <div className="border-t border-white/10 pt-2 space-y-1.5">
-            <div className="text-xs font-bold text-white">Modifiers</div>
+            <div className="text-xs font-bold text-white">Modifier stack</div>
+            <div className="grid grid-cols-2 gap-1">{(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><button key={k} aria-pressed={!!activeObject[k]} className="studio-tool capitalize aria-pressed:text-cyan-300" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</button>)}</div>
+            <div className="flex gap-1">{[0,2,1].map((axis,i)=><label key={axis} className="min-w-0 text-xs">Δ{'XYZ'[i]}<input className="w-full bg-slate-800 rounded p-1" type="number" step=".1" key={activeObject.id+':'+activeObject.arrayOffset?.[axis]} defaultValue={(activeObject.arrayOffset??[1.35,0,0])[axis]} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const a:BlenderMesh['arrayOffset']=[...(activeObject.arrayOffset??[1.35,0,0])];if(!Number.isFinite(e.target.valueAsNumber))return;a[axis]=e.target.valueAsNumber;commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,arrayOffset:a}:m)}))}}/></label>)}</div>
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -1399,7 +1399,7 @@ export default function BlenderSandbox({
         selectedFaceNormal={scene.selectedFaceNormal}
         cameraPreset={scene.cameraPreset}
         modalTransform={modalTransform}
-        onSelectMesh={(id) => setScene((prev) => ({ ...prev, selectedMeshId: id }))}
+        selectedIds={selection(scene)} guide={guides?scene.guide:undefined} onSelectMesh={(id,shift) => setScene(prev=>selectMesh(prev,id,shift))}
         onSelectFace={(normal: FaceNormalTuple) =>
           setScene((prev) => ({ ...prev, selectedFaceNormal: normal }))
         }

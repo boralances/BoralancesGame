@@ -30,7 +30,7 @@ export const designLabs:Lesson[] = models.map(([title,parts],i)=>{
       id:id+'-assemble',track:'blender',title:'Fit the '+target.name,xp:80,shortcutTokens:[],
       instruction:'Select '+target.name+'. Set Move XYZ to ('+xyz(target.position)+'), Scale XYZ to ('+xyz(target.scale)+') and material to '+target.color+'.',
       hint:'Use the XYZ fields in Scene Collection. Press Enter after each edit. Hover over the color swatches to identify the finish.',
-      initialScene:{...createDefaultBlenderScene(),meshes,selectedMeshId:target.id,shading:'material'},
+      initialScene:{...createDefaultBlenderScene(),guide:parts,meshes,selectedMeshId:target.id,shading:'material'},
       validate:s=>parts.every(p=>s.meshes.some(m=>m.id===p.id && m.color===p.color &&
         (['position','scale','rotation'] as const).every(k=>p[k].every((v,j)=>Math.abs(m[k][j]-v)<.04))))
     }]};

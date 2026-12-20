@@ -72,7 +72,10 @@ export function CommandPalette() {
     };
     const base: CommandItem[] = [
       { id: 'home', label: 'Home — Skill Tree', subtitle: 'Return to main learning path', icon: <Home className="w-4 h-4 text-emerald-400" />, run: () => go('/') },
-      { id: 'compute-it', label: 'Compute It! Minigame', subtitle: '50-level reverse-coding CPU puzzle', icon: <Cpu className="w-4 h-4 text-violet-400" />, run: () => go('/compute-it') },
+      { id:'portfolio',label:'Creator Portfolio',subtitle:'Skill radar, projects and records',icon:<Cpu/>,run:()=>go('/portfolio') },
+      { id:'jobs', label:'Studio Jobs',subtitle:'Career and client contracts',icon:<Cpu/>,run:()=>go('/jobs') },
+      { id:'world3d/create', label:'Level Builder',subtitle:'Create and share a quest',icon:<Cpu/>,run:()=>go('/world3d/create') },
+      { id: 'compute-it', label: 'Compute It! Minigame', subtitle: '500-level reverse-coding CPU puzzle', icon: <Cpu className="w-4 h-4 text-violet-400" />, run: () => go('/compute-it') },
       { id: 'world3d', label: '3D World Quest (2,000 Levels)', subtitle: 'Blocks, Python, JS & Blueprints 3D worlds', icon: <Box className="w-4 h-4 text-emerald-400" />, run: () => go('/world3d') },
       { id: 'blender', label: 'Blender 3D Free Sandbox', subtitle: 'Model, extrude, inset, Mirror X & Array', icon: <FlaskConical className="w-4 h-4 text-orange-400" />, run: () => go('/sandbox/blender') },
       { id: 'blueprints', label: 'UE5 Blueprints Sandbox', subtitle: 'Wire nodes, compile & play', icon: <Workflow className="w-4 h-4 text-sky-400" />, run: () => go('/sandbox/blueprints') },

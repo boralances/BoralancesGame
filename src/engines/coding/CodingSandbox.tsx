@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
+import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react';
 import type * as MonacoTypes from 'monaco-editor';
 import { Code2, RotateCcw } from 'lucide-react';
 import type { CodingEditorState, CodingInitialFile } from './types';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 
+loader.config({paths:{vs:'/monaco'}});
 interface CodingSandboxProps {
   initialFile?: CodingInitialFile;
   resetSignal?: number;

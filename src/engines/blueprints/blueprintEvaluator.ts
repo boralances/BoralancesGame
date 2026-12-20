@@ -54,7 +54,7 @@ function resolveDataInput(
   pinKey: string,
   pinType: 'bool' | 'float' | 'string' | 'vector',
   nodes: BlueprintFlowNode[],
-  edges: Edge[]
+  edges: Edge[],vars:Record<string,string|number|boolean>
 ): string | number | boolean {
   const targetHandle = makeHandleId('in', pinType, pinKey);
   const incoming = edges.find(
@@ -72,12 +72,13 @@ function resolveDataInput(
   if (!srcNode || srcNode.type !== 'blueprintNode') return fallback ?? false;
   const srcData = srcNode.data as BlueprintNodeData;
 
+  if(srcData.kind==='get_var')return vars[String(srcData.values.name)]??srcData.values.value;
   if (srcData.kind === 'pure_boolean') {
     return Boolean(srcData.values.value);
   }
   if (srcData.kind === 'float_gt') {
-    const a = Number(resolveDataInput(srcNode.id, 'a', 'float', nodes, edges));
-    const b = Number(resolveDataInput(srcNode.id, 'b', 'float', nodes, edges));
+    const a = Number(resolveDataInput(srcNode.id, 'a', 'float', nodes, edges,vars));
+    const b = Number(resolveDataInput(srcNode.id, 'b', 'float', nodes, edges,vars));
     return a > b;
   }
   if (srcData.kind === 'get_actor_location') {
@@ -91,6 +92,7 @@ export async function executeBlueprintGraph(
   nodes: BlueprintFlowNode[],
   edges: Edge[],
   callbacks: {
+    fast?:boolean; beforeStep?:(id:string,path:string[],watch:Record<string,unknown>)=>Promise<void>; onWire?:(id:string)=>void;
     onActiveNode: (nodeId: string | null) => void;
     onLog: (entry: BlueprintLogEntry) => void;
     shouldStop: () => boolean;
@@ -119,13 +121,14 @@ export async function executeBlueprintGraph(
 
   pushLog('info', '[PIE] Starting Blueprint execution from Event BeginPlay...');
 
+  const vars:Record<string,string|boolean|number>=Object.create(null), stack:string[]=[],flips=new Set<string>();
   let steps = 0;
   const MAX_STEPS = 40;
 
   const findNextByHandle = (nodeId: string, outKey: string): BlueprintFlowNode | null => {
     const handleId = makeHandleId('out', 'exec', outKey);
     const edge = edges.find((e) => e.source === nodeId && e.sourceHandle === handleId);
-    if (!edge) return null;
+    if (!edge) return null; callbacks.onWire?.(edge.id);
     return nodes.find((n) => n.id === edge.target) ?? null;
   };
 
@@ -136,11 +139,16 @@ export async function executeBlueprintGraph(
     steps++;
     const data = node.data as BlueprintNodeData;
     callbacks.onActiveNode(node.id);
-    await new Promise((r) => setTimeout(r, 150));
+    stack.push(data.title);await callbacks.beforeStep?.(node.id,[...stack],{...vars});
+    if(!callbacks.fast)await new Promise((r) => setTimeout(r, 150));
 
     if (callbacks.shouldStop()) return;
 
+    pushLog('exec','Visit '+data.kind);
     switch (data.kind) {
+      case 'set_var':
+        vars[String(data.values.name)]=resolveDataInput(node.id,'value',data.values.type as 'string'|'bool'|'float',nodes,edges,vars);
+        await runNode(findNextByHandle(node.id,'exec'));break;
       case 'runner_step':
       case 'runner_jump':
       case 'runner_take':
@@ -152,7 +160,7 @@ export async function executeBlueprintGraph(
         break;
       }
       case 'branch': {
-        const cond = Boolean(resolveDataInput(node.id, 'condition', 'bool', nodes, edges));
+        const cond = Boolean(resolveDataInput(node.id, 'condition', 'bool', nodes, edges,vars));
         pushLog('exec', `Branch evaluated Condition = ${cond ? 'TRUE' : 'FALSE'}`);
         await runNode(findNextByHandle(node.id, cond ? 'true' : 'false'));
         break;
@@ -165,38 +173,37 @@ export async function executeBlueprintGraph(
         break;
       }
       case 'delay': {
-        const rawDur = Number(resolveDataInput(node.id, 'duration', 'float', nodes, edges)) || 0.4;
+        const rawDur = Number(resolveDataInput(node.id, 'duration', 'float', nodes, edges,vars)) || 0.4;
         const ms = Math.max(200, Math.min(1000, Math.round(rawDur * 1000)));
         pushLog('exec', `Delay (${rawDur}s)...`);
-        await new Promise((r) => setTimeout(r, ms));
+        if(!callbacks.fast)await new Promise((r) => setTimeout(r, ms));
         await runNode(findNextByHandle(node.id, 'completed'));
         break;
       }
       case 'print_string': {
-        const msg = String(resolveDataInput(node.id, 'message', 'string', nodes, edges) || 'Hello UE5!');
+        const msg = String(resolveDataInput(node.id, 'message', 'string', nodes, edges,vars) || 'Hello UE5!');
         pushLog('print', `LogBlueprintUserMessages: ${msg}`);
         await runNode(findNextByHandle(node.id, 'exec'));
         break;
       }
       case 'add_impulse': {
-        const imp = String(resolveDataInput(node.id, 'impulse', 'vector', nodes, edges) || '(0, 0, 500)');
+        const imp = String(resolveDataInput(node.id, 'impulse', 'vector', nodes, edges,vars) || '(0, 0, 500)');
         pushLog('print', `Applied Physics Impulse ${imp}`);
         await runNode(findNextByHandle(node.id, 'exec'));
         break;
       }
       case 'set_actor_location': {
-        const loc = String(resolveDataInput(node.id, 'location', 'vector', nodes, edges) || '(100, 0, 250)');
+        const loc = String(resolveDataInput(node.id, 'location', 'vector', nodes, edges,vars) || '(100, 0, 250)');
         pushLog('print', `Actor moved to ${loc}`);
         await runNode(findNextByHandle(node.id, 'exec'));
         break;
       }
       case 'flip_flop': {
-        pushLog('exec', 'FlipFlop -> A');
-        await runNode(findNextByHandle(node.id, 'a'));
+        const b=flips.has(node.id);if(b)flips.delete(node.id);else flips.add(node.id);pushLog('exec',b?'FlipFlop -> B':'FlipFlop -> A');await runNode(findNextByHandle(node.id,b?'b':'a'));
         break;
       }
       case 'for_loop': {
-        const count = Math.min(5, Math.max(0, Math.round(Number(data.values.lastIndex ?? 2))));
+        const count = Math.min(5, Math.max(0, Math.round(Number(resolveDataInput(node.id,'lastIndex','float',nodes,edges,vars)))));
         for (let i = 0; i <= count; i++) {
           if (callbacks.shouldStop()) break;
           pushLog('exec', `ForLoop Iteration ${i}`);
@@ -208,6 +215,7 @@ export async function executeBlueprintGraph(
       default:
         break;
     }
+    stack.pop();
   };
 
   await runNode(beginNode);
@@ -239,6 +247,15 @@ export function evaluateBlueprintTests(
 
   const results: BlueprintTestResult[] = activeSpecs.map((spec) => {
     switch (spec.kind) {
+      case 'scenario':{
+        const actual=logs.filter(l=>l.type==='exec'||l.type==='print').map(l=>l.message);
+        const expected=JSON.parse(String(spec.value)) as string[];
+        const compare=nodes.find(n=>n.id===spec.id+'-compare');
+        const wired=!expected.includes('Visit branch')||!!compare&&edges.some(e=>e.source===compare.id&&e.targetHandle==='in:bool:condition'&&e.target===spec.id+'-1');
+        const passed=compiled&&wired&&JSON.stringify(actual)===spec.value;
+        const index=expected.findIndex((v,i)=>v!==actual[i]);
+        return {id:spec.id,label:spec.label,passed,detail:passed?'Execution matches brief':!wired?'Connect Float > Float to Condition':index<0?'Check extra actions':'Expected '+expected[index]};
+      }
       case 'course': {
         const result = playCourse(String(spec.value),logs);
         return {id:spec.id,label:spec.label,passed:compiled && result.won,detail:result.detail};

@@ -5,7 +5,7 @@ export type NodeCategory = 'event' | 'function' | 'flow' | 'pure';
 
 export type BlueprintNodeKind =
   | 'runner_step' | 'runner_jump' | 'runner_take'
-  | 'event_begin_play'
+  | 'get_var'|'set_var'|'event_begin_play'
   | 'event_tick'
   | 'input_jump'
   | 'print_string'
@@ -35,7 +35,7 @@ export interface BlueprintNodeData extends Record<string, unknown> {
   inputs: PinDef[];
   outputs: PinDef[];
   values: Record<string, string | number | boolean>;
-  locked?: boolean;
+  breakpoint?:boolean; toggleBreak?:()=>void; locked?: boolean;
   isExecuting?: boolean;
   onValueChange?: (nodeId: string, key: string, value: string | number | boolean) => void;
 }
@@ -58,7 +58,7 @@ export interface BlueprintTestSpec {
   id: string;
   label: string;
   kind:
-    | 'course'
+    | 'scenario'|'course'
     | 'compiled'
     | 'hasNode'
     | 'minEdges'

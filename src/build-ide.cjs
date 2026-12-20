@@ -61,3 +61,5 @@ const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="vie
 fs.mkdirSync('public',{recursive:true});
 fs.writeFileSync('public/KeyCraft-IDE.html',html);
 console.log('Standalone HTML bytes:',Buffer.byteLength(html));
+
+module.exports={engine,script,notes};
