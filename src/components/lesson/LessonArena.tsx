@@ -45,8 +45,17 @@ interface LessonArenaProps {
   lessonId: string;
 }
 
-export function LessonArena({ lessonId }: LessonArenaProps) {
-  const lesson = useMemo(() => getLessonById(lessonId), [lessonId]);
+import {tracks} from '@/data/lessons/studioProjects';
+import {practiceLesson} from '@/data/lessons/practice';
+export function LessonArena({lessonId}:LessonArenaProps){
+  const [guided,setGuided]=useState(false);
+  return <Session key={lessonId+String(guided)} lessonId={lessonId} guided={guided} toggle={()=>setGuided(v=>!v)}/>;
+}
+function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;toggle:()=>void}){
+  const lesson=useMemo(()=>{
+    const base=getLessonById(lessonId);
+    return base&&!guided?practiceLesson(base):base;
+  },[lessonId,guided]);
   const hydrated = useHydrated();
   const hearts = useGameStore((s) => s.hearts);
   const maxHearts = useGameStore((s) => s.maxHearts);
@@ -254,7 +263,8 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
   const lang = (['python','go','web','cpp'] as const).find(l =>
     lesson.track === 'coding' && getCodingLessonsByLanguage(l).some(item=>item.id===lesson.id));
   const trackLessons = lang ? getCodingLessonsByLanguage(lang) : getLessonsByTrack(lesson.track);
-  const nextLesson = trackLessons[trackLessons.findIndex((l) => l.id === lesson.id) + 1];
+  const series=Object.values(tracks).find(list=>list.some(l=>l.id===lesson.id))??trackLessons;
+  const nextLesson=series[series.findIndex(l=>l.id===lesson.id)+1];
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#070a14]">
@@ -276,6 +286,9 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
           </div>
         </div>
 
+        {lesson.track!=='writing'&&!lesson.id.startsWith('lab-')&&<button className="shrink-0 text-xs font-semibold text-teal-100 rounded-lg bg-teal-900/60 px-3 py-1.5 border border-teal-400/30"
+          onClick={()=>{if(phase==='learn'||window.confirm('Switch practice mode? This clears the current workspace.'))toggle()}}>
+          {guided?'Build from scratch':'Legacy drills'}</button>}
         {/* 1. LEARN -> 2. PRACTICE Stepper + Progress Bar */}
         <div className="flex-1 max-w-lg flex items-center gap-3">
           <div className="hidden md:flex items-center rounded-xl liquid-glass p-0.5 text-[10px] font-mono font-extrabold shrink-0">
@@ -418,7 +431,7 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
                   <div className="text-sm font-extrabold text-white leading-tight">
                     {challenge.title}
                   </div>
-                  <div className="text-xs text-slate-300">{challenge.instruction}</div>
+                  <div className="text-xs leading-5 text-slate-200 whitespace-pre-line max-h-24 overflow-auto">{challenge.instruction}</div>
                 </div>
               </div>
 
@@ -458,7 +471,7 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
                   Hint
                 </button>
 
-                <button
+                {!lesson.id.startsWith('lab-')&&<button
                   type="button"
                   disabled={safeGems < 15}
                   onClick={(e) => {
@@ -476,7 +489,7 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                   Skip (15 <Gem className="w-3 h-3 inline text-sky-300" />)
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -491,7 +504,7 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
       <div className="relative flex-1 min-h-0">
         <SandboxHost
           track={lesson.track}
-          resetSignal={stepIdx}
+          key={challenge.id} resetSignal={stepIdx}
           blenderInitial={challenge.track === 'blender' ? challenge.initialScene : undefined}
           blueprintInitialNodes={
             challenge.track === 'blueprints' ? challenge.initialNodes : undefined
@@ -606,11 +619,11 @@ export function LessonArena({ lessonId }: LessonArenaProps) {
       </div>
 
       {/* Docked 75% 3D Mechanical Keyboard Overlay */}
-      <MechanicalKeyboard
+      {(guided||lesson.track==="writing")&&<MechanicalKeyboard
         targetCodes={keyHighlight.targetCodes}
         modifierCodes={keyHighlight.modifierCodes}
         mouseAction={keyHighlight.mouseAction}
-      />
+      />}
         </>
       )}
     </div>

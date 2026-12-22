@@ -5,6 +5,8 @@ import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 import type * as MonacoTypes from 'monaco-editor';
 import { Code2, RotateCcw } from 'lucide-react';
 import type { CodingEditorState, CodingInitialFile } from './types';
+import {LanguageLogo} from '@/components/icons/LanguageLogo';
+import RunLab from './RunLab';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 
@@ -19,12 +21,13 @@ const DEFAULT_FILE: CodingInitialFile = {
   filename: 'playerController.ts',
   language: 'typescript',
   code: `// Free VS Code Sandbox — try Alt+Up/Down, Ctrl+/, Shift+Alt+Down, Ctrl+D
-export function updatePlayer(deltaTime: number) {
+function updatePlayer(deltaTime: number) {
   const speed = 420;
   const velocity = speed * deltaTime;
   console.log('Velocity:', velocity);
   return velocity;
 }
+updatePlayer(0.5);
 `,
   initialCursorLine: 5,
   initialCursorColumn: 3,
@@ -45,7 +48,8 @@ export default function CodingSandbox({
   const file = initialFile ?? DEFAULT_FILE;
   const [buffer,setBuffer] = useState(file.code);
   useEffect(() => setBuffer(file.code),[file]);
-  const results = file.test?.(buffer);
+  const live=file.language!=='css';
+  const results = live?undefined:file.test?.(buffer);
   const editorRef = useRef<MonacoTypes.editor.IStandaloneCodeEditor | null>(null);
   const [cursorInfo, setCursorInfo] = useState({ line: file.initialCursorLine, col: 1, selections: 1 });
   const [lastKeyBadge, setLastKeyBadge] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export default function CodingSandbox({
     if (!model) return;
 
     const code = model.getValue();
-    if (file.test) setBuffer(code);
+    setBuffer(code);
     const lines = code.split(/\r?\n/);
     const position = editor.getPosition() ?? { lineNumber: 1, column: 1 };
     const rawSelections = editor.getSelections() ?? [];
@@ -273,10 +277,12 @@ export default function CodingSandbox({
         </div>
       </div>
 
+      {live&&<RunLab file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")}/>}
       {results && <div className="border-b border-white/10 bg-slate-900 p-3">
-        <div className="text-xs font-bold text-cyan-200 mb-2">Expression tests · {results.filter(r=>r.value===r.expected).length} / {results.length} passed</div>
+        <div className="text-xs font-bold text-cyan-200 mb-2">Function tests · {results.filter(r=>r.value===r.expected).length} / {results.length} passed</div>
         <div className="flex flex-wrap gap-2">
-          {results.map(r=><span key={r.label} className={'rounded-md px-2 py-1 font-mono text-[11px] '+(r.value===r.expected?'bg-emerald-950 text-emerald-200':'bg-slate-800 text-slate-200')}>
+          {results[0]?.feedback&&<p role="status" className="w-full text-xs text-amber-200">{results[0].feedback}</p>}
+          {results.map((r,i)=><span key={i} className={'rounded-md px-2 py-1 font-mono text-[11px] '+(r.value===r.expected?'bg-emerald-950 text-emerald-200':'bg-slate-800 text-slate-200')}>
             {r.label} → {Number.isFinite(r.value)?r.value:'?'} / expected {r.expected}
           </span>)}
         </div>
@@ -301,7 +307,8 @@ export default function CodingSandbox({
             cursorBlinking: 'smooth',
             cursorSmoothCaretAnimation: 'on',
             smoothScrolling: true,
-            tabSize: 2,
+            tabSize: file.language==='python'?4:2,
+            detectIndentation:false,
           }}
         />
       </div>
@@ -322,7 +329,7 @@ export default function CodingSandbox({
               Last: {lastKeyBadge}
             </span>
           )}
-          <span className="text-slate-400">Spaces: 2 • UTF-8</span>
+          <span className="text-slate-400">Spaces: {file.language==="python"?4:2} • UTF-8</span>
         </div>
       </div>
     </div>

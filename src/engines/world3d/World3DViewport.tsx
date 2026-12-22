@@ -1,6 +1,6 @@
 'use client';
 
-import {Landscape,Equipment,Rift} from './QuestArt';
+import {Landscape,Equipment,Rift,Scout} from './QuestArt';
 import React, { memo, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { RoundedBox, OrbitControls, Stars, Sparkles } from '@react-three/drei';
@@ -20,7 +20,7 @@ interface World3DViewportProps {
   won?: boolean;
   collectedSig: string;
   trailSig?: string;
-  bump?:boolean;scanning?: boolean;
+  fast?:boolean;bump?:boolean;scanning?: boolean;
   cameraMode?: CameraMode;
   heroSkin?: string;
   atmosphereMood?: AtmosphereMood;
@@ -32,7 +32,7 @@ function tintHex(hex: string, factor: number): string {
   return `#${c.getHexString()}`;
 }
 
-function HeroCharacter({bump,
+export function HeroCharacter({fast=false,bump,
   targetX,
   targetZ,
   dir,
@@ -47,7 +47,7 @@ function HeroCharacter({bump,
   dir: Direction;
   jumping: boolean;
   won?: boolean;
-  bump?:boolean;scanning?: boolean;
+  fast?:boolean;bump?:boolean;scanning?: boolean;
   offset: number;
   heroSkin?: string;
 }) {
@@ -64,7 +64,15 @@ function HeroCharacter({bump,
   const orb2Ref = useRef<THREE.Mesh>(null);
   const tailRef = useRef<THREE.Group>(null);
   const recoil=useRef(0);React.useEffect(()=>{if(bump)recoil.current=1},[bump]);
-  const jumpPhaseRef = useRef(0);
+  const motion=useRef({x:spawn.current[0],z:spawn.current[2],dx:0,dz:0,p:1,air:false});
+  const feet=useRef<{mesh:THREE.Object3D;y:number;z:number;side:number}[]>([]);
+  React.useLayoutEffect(()=>{
+    feet.current=[];
+    for(const side of [-1,1]){
+      const mesh=body.current?.getObjectByName('foot'+side);
+      if(mesh)feet.current.push({mesh,side,y:mesh.position.y,z:mesh.position.z});
+    }
+  },[heroSkin]);
 
   const targetRotY =
     dir === 0 ? Math.PI : dir === 1 ? Math.PI / 2 : dir === 2 ? 0 : -Math.PI / 2;
@@ -77,20 +85,32 @@ function HeroCharacter({bump,
     recoil.current=Math.max(0,recoil.current-delta*2);g.rotation.x=recoil.current*Math.sin(t*26)*.5;
     const wx = targetX - offset;
     const wz = targetZ - offset;
-    const travelDist = Math.hypot(wx - g.position.x, wz - g.position.z);
-    g.position.x = THREE.MathUtils.lerp(g.position.x, wx, speed);
-    g.position.z = THREE.MathUtils.lerp(g.position.z, wz, speed);
-
-    jumpPhaseRef.current=jumping?Math.min(1,jumpPhaseRef.current+delta*4.4):0;
-    const hopY = Math.sin(jumpPhaseRef.current * Math.PI) * 1.0;
-    const walkHop = !jumping ? Math.min(0.18, travelDist * 0.25) : 0;
-    const idleBob = Math.sin(t * (won ? 8 : 3.5)) * (won ? 0.12 : 0.03);
+    const m=motion.current;
+    if(wx!==m.x||wz!==m.z){
+      m.dx=wx-g.position.x;m.dz=wz-g.position.z;
+      m.x=wx;m.z=wz;m.air=jumping;
+      m.p=Math.hypot(m.dx,m.dz)>2.4?1:0;
+    }
+    m.p=Math.min(1,m.p+delta/(fast?.145:.29));
+    const p=m.p,ease=p*p*(3-2*p);
+    g.position.x=m.x-m.dx*(1-ease);
+    g.position.z=m.z-m.dz*(1-ease);
+    const travelDist=4*p*(1-p);
+    const stride=Math.sin(p*Math.PI*2)*travelDist;
+    const land=m.air&&p>.8?Math.sin((p-.8)*5*Math.PI):0;
+    for(const {mesh,y,z,side} of feet.current){
+      const swing=side*stride;
+      mesh.position.y=y+(m.air?.09*travelDist:.09*Math.max(0,swing));
+      mesh.position.z=z+(m.air?.08*side*travelDist:.13*swing);
+      mesh.rotation.x=m.air?side*.45*travelDist:-swing*.62;
+    }
     if(body.current){
-      const lift=hopY+walkHop+idleBob;
-      body.current.position.y=lift;
-      body.current.rotation.z=.07*Math.sin(t*16)*Math.min(1,travelDist*2);
-      body.current.rotation.x=THREE.MathUtils.lerp(body.current.rotation.x,scanning?.19:Math.min(.24,travelDist*.16),speed);
-      body.current.scale.setScalar(1.09);
+      const b=body.current;
+      b.position.y=(m.air?.98*travelDist:.085*Math.abs(stride))+(won?.28*Math.abs(Math.sin(t*6)):.022*Math.sin(t*3));
+      b.rotation.z=-.12*stride;
+      b.rotation.x=THREE.MathUtils.lerp(b.rotation.x,scanning?.22:m.air?.44*stride:.18*travelDist,speed);
+      const stretch=.11*(m.air?travelDist:0)-.18*land+.013*Math.sin(t*3);
+      b.scale.set(1.09-stretch*.5,1.09+stretch,1.09-stretch*.5);
     }
 
     if (won) {
@@ -103,7 +123,7 @@ function HeroCharacter({bump,
     }
 
     if (leftWingRef.current && rightWingRef.current) {
-      const flap = Math.sin(t * (jumping ? 14 : 5)) * 0.35;
+      const flap = Math.sin(t * 5)*.22+stride*(m.air?.83:.32)+(won?.5*Math.sin(t*15):0);
       leftWingRef.current.rotation.z = heroSkin==='🐉'?flap:.35+flap;
       rightWingRef.current.rotation.z = heroSkin==='🐉'?flap:-.35-flap;
     }
@@ -155,6 +175,7 @@ function HeroCharacter({bump,
         <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={0.8} />
       </mesh>
       {/* 3D Forward Scan Laser & Radar Ring when scan() / sensor runs */}
+      {scanning && <Scout/>}
       {scanning && (
         <group position={[0, -0.05, 0.85]}>
           <mesh rotation={[Math.PI / 2, 0, 0]}>
@@ -181,7 +202,7 @@ function HeroCharacter({bump,
             <meshStandardMaterial color="#fef9c3" roughness={0.5} />
           </mesh>
           {[-1,1].map(side => <group key={side}>
-            <mesh position={[side*0.105,-0.125,0.08]} scale={[1,0.55,1.4]}>
+            <mesh name={"foot"+side} position={[side*0.105,-0.125,0.08]} scale={[1,0.55,1.4]}>
               <sphereGeometry args={[0.09,16,10]}/>
               <meshStandardMaterial color="#ffb535"/>
             </mesh>
@@ -257,11 +278,11 @@ function HeroCharacter({bump,
       {/* 2. CyberBot X */}
       {heroSkin === '🤖' && (
         <group>
-          <mesh position={[-0.12, -0.09, 0]}>
+          <mesh name="foot-1" position={[-0.12, -0.09, 0]}>
             <boxGeometry args={[0.15, 0.14, 0.2]} />
             <meshStandardMaterial color="#1e293b" metalness={0.5} />
           </mesh>
-          <mesh position={[0.12, -0.09, 0]}>
+          <mesh name="foot1" position={[0.12, -0.09, 0]}>
             <boxGeometry args={[0.15, 0.14, 0.2]} />
             <meshStandardMaterial color="#1e293b" metalness={0.5} />
           </mesh>
@@ -406,7 +427,7 @@ function HeroCharacter({bump,
             </mesh>
           ))}
           {[-1, 1].map((side) => (
-            <mesh key={`claw-${side}`} position={[side * 0.12, -0.1, 0.08]} scale={[1, 0.55, 1.35]}>
+            <mesh name={"foot"+side} key={`claw-${side}`} position={[side * 0.12, -0.1, 0.08]} scale={[1, 0.55, 1.35]}>
               <sphereGeometry args={[0.08, 10, 8]} />
               <meshStandardMaterial color="#991b1b" />
             </mesh>
@@ -438,7 +459,7 @@ function HeroCharacter({bump,
             <mesh position={[side*0.099,0.478,0.137]} scale={[1,0.5,0.5]}>
               <sphereGeometry args={[0.029,12,8]}/><meshStandardMaterial color="#fb7185"/>
             </mesh>
-            <mesh position={[side*0.103,-0.075,0.035]}>
+            <mesh name={"foot"+side} position={[side*0.103,-0.075,0.035]}>
               <capsuleGeometry args={[0.075,0.065,5,12]}/><meshStandardMaterial color="#cbd5e1"/>
             </mesh>
           </group>)}
@@ -653,7 +674,7 @@ function BiomeObstacle({
   );
 }
 
-function SpinningGem({
+export function SpinningGem({
   x,
   z,
   offset,
@@ -672,6 +693,8 @@ function SpinningGem({
   });
   return (
     <mesh ref={ref} position={[x - offset, 0.72, z - offset]}>
+      <mesh rotation={[.5,0,.26]}><torusGeometry args={[.235,.009,5,32]}/><meshStandardMaterial color="#fff6bb" metalness={.54} roughness={.2}/></mesh>
+      <mesh position={[.235,0,0]}><octahedronGeometry args={[.035]}/><meshBasicMaterial color="#fff6bb"/></mesh>
       <cylinderGeometry args={[0.095,0.185,0.105,8,1,true]} />
       <meshStandardMaterial flatShading color={color} emissive={color} emissiveIntensity={0.35} roughness={0.18}/>
       <mesh position={[0,-.052,0]} rotation={[Math.PI/2,0,0]}><torusGeometry args={[.184,.01,5,8]}/><meshBasicMaterial color="#e6fdff"/></mesh><Sparkles count={7} size={2.5} scale={.53} color="#fff9da"/><mesh position={[0,-0.168,0]}>
@@ -686,7 +709,7 @@ function SpinningGem({
   );
 }
 
-function GoalBeacon({
+export function GoalBeacon({
   x,
   z,
   offset,
@@ -704,6 +727,13 @@ function GoalBeacon({
   const glowColor = isBoss ? '#f43f5e' : '#10b981';
   return (
     <group position={[x - offset, 0.2, z - offset]}>
+      <mesh position={[0,.027,0]}><cylinderGeometry args={[.42,.49,.065,12]}/><meshStandardMaterial color="#1b3248" metalness={.62}/></mesh>
+      <mesh rotation={[-Math.PI/2,0,0]} position={[0,.067,0]}><ringGeometry args={[.26,.29,32]}/><meshBasicMaterial color={glowColor}/></mesh>
+      {[-1,1].map(d=><group key={d} position={[d*.36,.52,.11]}>
+        <mesh><boxGeometry args={[.075,.58,.055]}/><meshStandardMaterial color="#18263c" metalness={.5}/></mesh>
+        {[-1,0,1].map(i=><mesh key={i} position={[0,i*.16,.033]}><boxGeometry args={[.034,.105,.016]}/><meshBasicMaterial color={glowColor}/></mesh>)}
+        <mesh position={[0,.58,-.11]}><octahedronGeometry args={[.097]}/><meshStandardMaterial color="#fff1ac" emissive={glowColor} emissiveIntensity={.65}/></mesh>
+      </group>)}
       <mesh position={[-0.36, 0.46, 0]}>
         <boxGeometry args={[0.14, 0.9, 0.18]} />
         <meshStandardMaterial color="#f59e0b" metalness={0.4} roughness={0.3} />
@@ -997,7 +1027,7 @@ function CameraController({
   );
 }
 
-export const World3DViewport = memo(function World3DViewport({bump,
+export const World3DViewport = memo(function World3DViewport({fast=false,bump,
   level,
   heroX,
   heroZ,
@@ -1034,7 +1064,7 @@ export const World3DViewport = memo(function World3DViewport({bump,
 
   const skyGradient =
     atmosphereMood === 'sunny'
-      ? 'radial-gradient(ellipse at 26% 12%, #fff5cf 0%, transparent 34%),linear-gradient(165deg,#80d8ec,#528dc7 56%,#244786)'
+      ? [5,8,10,11,12,16,17,19,20].includes(level.worldNumber) ? 'radial-gradient(ellipse at 35% 5%, '+level.world.sideColor+', '+level.world.skyBg+' 74%)' : 'radial-gradient(ellipse at 26% 12%, #fff5cf 0%, transparent 34%),linear-gradient(165deg,#80d8ec,#528dc7 56%,#244786)'
       : atmosphereMood === 'sunset'
       ? 'linear-gradient(180deg, #1e1b4b 0%, #701a75 45%, #fb7185 82%, #fdba74 100%)'
       : atmosphereMood === 'neon'
@@ -1123,7 +1153,7 @@ export const World3DViewport = memo(function World3DViewport({bump,
         ))}
 
         {/* Stylized 3D Hero Character */}
-        <HeroCharacter key={level.levelNumber} bump={bump}
+        <HeroCharacter fast={fast} key={level.levelNumber} bump={bump}
           targetX={heroX}
           targetZ={heroZ}
           dir={heroDir}

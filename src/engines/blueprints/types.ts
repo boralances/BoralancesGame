@@ -4,7 +4,7 @@ export type PinType = 'exec' | 'bool' | 'float' | 'string' | 'vector';
 export type NodeCategory = 'event' | 'function' | 'flow' | 'pure';
 
 export type BlueprintNodeKind =
-  | 'runner_step' | 'runner_jump' | 'runner_take'
+  | 'input_dash'|'runner_dash'|'input_back'|'runner_back'|'input_lane'|'runner_lane'|'input_right'|'input_collect'|'runner_step' | 'runner_jump' | 'runner_take'
   | 'get_var'|'set_var'|'event_begin_play'
   | 'event_tick'
   | 'input_jump'
@@ -55,10 +55,11 @@ export interface BlueprintLogEntry {
 }
 
 export interface BlueprintTestSpec {
+  scratch?:boolean;comparison?:[number,number];
   id: string;
   label: string;
   kind:
-    | 'scenario'|'course'
+    | 'interactive'|'scenario'|'course'
     | 'compiled'
     | 'hasNode'
     | 'minEdges'

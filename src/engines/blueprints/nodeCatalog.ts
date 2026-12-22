@@ -16,6 +16,10 @@ export interface NodeTemplate {
 }
 
 export const NODE_CATALOG: NodeTemplate[] = [
+  ...(['input_right','input_collect','input_lane','input_dash','input_back'] as const).map<NodeTemplate>(kind=>{
+    const title=kind==='input_dash'?'Input Dash':kind==='input_back'?'Input Back':kind==='input_right'?'Input Right':kind==='input_lane'?'Input Lane':'Input Collect';
+    return {kind,title,category:'event',createData:()=>({kind,title,category:'event',values:{},inputs:[],outputs:[{id:'out:exec:exec',label:'',type:'exec',direction:'out'}]})};
+  }),
   ...runnerNodes.map<NodeTemplate>(([kind,title])=>({
     kind,title,category:'function',
     createData:overrides=>({

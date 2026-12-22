@@ -26,7 +26,7 @@ function load(name,file){
   });
 }
 load('@monaco-editor/react',require.resolve('@monaco-editor/react'));
-for(const [name,file] of Object.entries({'ide':'src/components/ide/KeyCraftIde.tsx','@/lib/codeRunner':'src/lib/codeRunner.ts'})){
+for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/lib/codeRunner':'src/lib/codeRunner.ts'})){
   modules[name]=ts.transpileModule(read(file),{fileName:file,compilerOptions:{
     target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true
   }}).outputText;
@@ -38,7 +38,7 @@ for(const name of ['ArrowLeft','Code2','Eye','FileCode2','Play','RotateCcw','Ter
 modules['lucide-react']='const h=require("react").createElement;for(const [name,paths] of Object.entries('+JSON.stringify(icons)+')) exports[name]=props=>h("svg",{width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round",...props},...paths.map(([tag,attrs])=>h(tag,attrs)));';
 const amd=['editor','typescript','javascript','css','html','python','go','cpp'].map(k=>asset(k)).join('\n');
 const worker=JSON.stringify(asset('editor.worker','assets/'));
-const engine=[
+const engine=[require('./pack-runtimes.cjs'),
   '(function(){const parts={};const workerURL=URL.createObjectURL(new Blob(['+worker+'],{type:"text/javascript"}));',
   'window.MonacoEnvironment={getWorker:()=>new Worker(workerURL)};',
   'function define(name,deps,make){const out={};const id=name.split("/").pop().split("-")[0]; const req=Object.assign(()=>{},{toUrl:()=>workerURL});make(...deps.map(d=>d==="exports"?out:d==="require"?req:parts[d.split("/").pop().split("-")[0]]));parts[id]=out}',
@@ -56,7 +56,7 @@ function script(s){
   new (require('vm').Script)(s);
   return '<script>'+s.replace(/<\/script/gi,'<\\/script')+'</script>';
 }
-const notes=['react/LICENSE','react-dom/LICENSE','scheduler/LICENSE','monaco-editor/LICENSE','monaco-editor/ThirdPartyNotices.txt','lucide-react/LICENSE','@monaco-editor/react/LICENSE','@monaco-editor/loader/LICENSE','state-local/LICENSE'].map(f=>'node_modules/'+f).filter(f=>fs.existsSync(f)).map(read).join('\n');
+const notes=['JSCPP/LICENSE','lodash/LICENSE','printf/LICENSE','pegjs-util/README.md','typescript/LICENSE.txt','typescript/ThirdPartyNoticeText.txt','react/LICENSE','react-dom/LICENSE','scheduler/LICENSE','monaco-editor/LICENSE','monaco-editor/ThirdPartyNotices.txt','lucide-react/LICENSE','@monaco-editor/react/LICENSE','@monaco-editor/loader/LICENSE','state-local/LICENSE'].map(f=>'node_modules/'+f).filter(f=>fs.existsSync(f)).concat(['go','yaegi','micropython'].map(n=>'src/offline/'+n+'-license.txt')).map(read).join('\n');
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft IDE</title><style>'+style+read(vs+'editor/editor.main.css')+':root{--jakarta:system-ui;--jetbrains:Consolas}body{margin:0;background:#070a14;color:white;font-family:system-ui}#app{height:100dvh}</style><body><div id="app">Opening KeyCraft IDE…</div>'+script(engine)+script(runtime)+'<template>'+notes.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
 fs.mkdirSync('public',{recursive:true});
 fs.writeFileSync('public/KeyCraft-IDE.html',html);

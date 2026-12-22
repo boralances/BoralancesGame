@@ -35,7 +35,7 @@ export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
  const batches=useMemo(()=>{
    const cap:Stamp[]=[],stone:Stamp[]=[],blade:Stamp[]=[],rock:Stamp[]=[],paver:Stamp[]=[];
    const random=seeded(level.levelNumber+11),o=(level.gridSize-1)/2,w=level.world;
-   const meadow=[1,7,13].includes(w.worldNumber),tech=[5,10,14,20].includes(w.worldNumber);
+   const meadow=[1,7,13].includes(w.worldNumber),tech=[5,10,12,16,20].includes(w.worldNumber);
    const tint=(color:string,f:number)=>'#'+new T.Color(color).multiplyScalar(f).getHexString();
    const turf=w.worldNumber===1?'#6cc95a':w.tileColor;
    const earth=meadow?'#8b5941':tint(w.sideColor,.68);
@@ -59,6 +59,13 @@ export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
          else rock.push([px,.196,pz,.095,.072,.13,tint(c,.62),random(5)]);
        }
      }
+     if(kind==='floor'&&meadow&&!random(5)){
+       for(let k=0;k<2;k++){
+         const u=x+.22-k*.13,v=z+.26,h=.13-k*.045;
+         stone.push([u,.19+h/2,v,.044,h,.044,'#ffecd2']);
+         rock.push([u,.19+h,v,h*1.53,h*.87,h*1.53,'#ed503d'],[u+.02,.19+h*1.42,v,.055,.026,.06,'#fffbe1']);
+       }
+     }
      if(kind==='wall'&&meadow){
        for(let k=0;k<6;k++){
          const a=k*2.4;
@@ -70,6 +77,10 @@ export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
        if(!['void','gap','water'].includes(level.tiles[j+dz]?.[i+dx]??'void'))continue;
        const h=.55+random(70)/100;
        rock.push([x+dx*.28,-.6,z+dz*.28,.65,h,.65,tint(earth,.73+random(30)/100),random(6)]);
+       if(tech){
+         for(const off of [-.31,.31])stone.push([x+dx*.46+dz*off,-.15,z+dz*.46+dx*off,.046,.32,.046,w.accentColor]);
+         stone.push([x+dx*.46,-.31,z+dz*.46,dx?.04:.65,.04,dz?.04:.65,w.accentColor]);
+       }
        if(meadow&&random(2))for(let k=0;k<3;k++)
          rock.push([x+dx*.47+k*.04,-.08-k*.16,z+dz*.47,.17,.29,.17,['#479e43','#2a8538','#73b644'][k],k]);
      }
@@ -78,7 +89,28 @@ export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
    for(let i=0;i<14;i++){
      const a=i*2.4,r=o+4+random(50)/10,x=Math.cos(a)*r,z=Math.sin(a)*r,y=-3-random(40)/10,s=.5+random(95)/100;
      rock.push([x,y-.56*s,z,s,1.75*s,s,tint(w.sideColor,.72),a],[x,y,z,1.2*s,.46*s,1.2*s,turf,a]);
-     for(let k=-1;k<2;k++)blade.push([x+k*.22*s,y+.48*s,z,.4*s,(k?.68:1.12)*s,.4*s,meadow?'#146a51':w.accentColor,a,k*.18]);
+     if(meadow||w.worldNumber===4){
+       for(let k=-1;k<=1;k++){
+         const u=x+k*s*.32,v=z+k*s*.12,h=s*(k?.68:1);
+         stone.push([u,y+.33*s,v,.1*s,.4*s,.1*s,'#724339']);
+         for(let j=0;j<3;j++){
+           const d=h*(.78-j*.15);
+           blade.push([u,y+s*.23+h*(.32+j*.24),v,d,h*.67,d,w.worldNumber===4&&j===2?'#fffaff':w.worldNumber===7?['#ba346d','#ee7a94','#ffcfdb'][j]:['#125542','#15815c','#62bb60'][j],a]);
+         }
+       }
+     }else if(tech||[3,9,14,18].includes(w.worldNumber)){
+       for(const side of [-1,1]){
+         const u=x+side*.33*s;
+         stone.push([u,y+.68*s,z,.24*s,s,.29*s,w.wallColor]);
+         for(let j=0;j<4;j++)stone.push([u,y+(.37+j*.24)*s,z,.28*s,.055*s,.32*s,w.accentColor]);
+         blade.push([u,y+1.47*s,z,.38*s,.62*s,.38*s,w.tileColor,.78]);
+       }
+       stone.push([x,y+1.17*s,z,1.13*s,.16*s,.38*s,w.tileColor]);
+       rock.push([x,y+1.3*s,z,.24*s,.39*s,.24*s,w.accentColor]);
+     }else for(let k=-2;k<=2;k++){
+       const h=(1.45-.35*Math.abs(k))*s;
+       blade.push([x+k*.17*s,y+h*.5,z,.41*s,h,.41*s,k?w.tileColor:w.accentColor,a,-k*.25]);
+     }
    }
    return {cap,stone,blade,rock,paver};
  },[level]);
@@ -135,3 +167,21 @@ export const Equipment=memo(function Equipment({skin}:{skin:string}){
  <mesh position={[0,.155,.213]}><torusGeometry args={[.063,.018,8,24]}/>{gold}</mesh>}
  </group>
 })
+
+export function Scout(){
+ const drone=useRef<T.Group>(null);
+ useFrame(({clock})=>{
+   const g=drone.current;if(!g)return;
+   const t=clock.elapsedTime;
+   g.position.set(.48,.78+.06*Math.sin(t*6),.14);
+   g.rotation.set(.28,.64*Math.sin(t*7),.13*Math.cos(t*6));
+ });
+ return <group ref={drone}>
+   <mesh scale={[1,.8,1]}><sphereGeometry args={[.145,16,12]}/><meshStandardMaterial color="#ebf7ff" metalness={.32}/></mesh>
+   <mesh position={[0,0,.101]}><sphereGeometry args={[.091,16,10]}/><meshStandardMaterial color="#0b1930"/></mesh>
+   <mesh position={[0,0,.18]}><sphereGeometry args={[.044,12,8]}/><meshBasicMaterial color="#36fbff"/></mesh>
+   {[-1,1].map(side=><mesh key={side} position={[side*.185,0,0]} rotation={[Math.PI/2,0,0]}>
+     <torusGeometry args={[.068,.017,6,20]}/><meshBasicMaterial color="#00ceff"/>
+   </mesh>)}
+ </group>
+}

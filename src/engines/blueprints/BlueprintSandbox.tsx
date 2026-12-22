@@ -3,6 +3,8 @@
 import {scenarios} from '@/data/lessons/workshops';
 import {arrangeGraph} from './arrange';
 import {playCourse} from './runner';
+import Playable from './Playable';
+import {controls} from './runner';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addEdge,
@@ -110,6 +112,14 @@ function BlueprintCanvasInner({
   const course = testSpecs?.find(t=>t.kind==='course')?.value;
   const map = typeof course==='string' ? course : '';
   const runner = playCourse(map,logs);
+  const task=testSpecs?.find(t=>t.scratch&&t.kind==='scenario');
+  const game=testSpecs?.find(t=>t.kind==='interactive');
+  const [bindings,bind]=useState<Record<string,string>|null>(null);
+  const expectedActions:string[]=task?JSON.parse(String(task.value)):[];
+  const playback=logs.filter(l=>l.type==='exec'||l.type==='print');
+  const mismatch=playback.findIndex((l,i)=>l.message!==expectedActions[i]);
+  const cursor=mismatch<0?playback.length:mismatch;
+  const [showCoach,setCoach]=useState(true);
   const [logOpen, setLogOpen] = useState(!map);
   const [testResults, setTestResults] = useState<BlueprintTestResult[] | null>(null);
   const [actorSim, setActorSim] = useState<BlueprintActorSim>({
@@ -481,13 +491,22 @@ function BlueprintCanvasInner({
     if(priorSignature.current===signature)return;
     priorSignature.current=signature;
     if(testSpecs?.some(t=>t.kind==='scenario')){
-      setTestResults(null);
+      setTestResults(null);if(testSpecs.some(t=>t.scratch))setLogs([]);
       emitState(nodesRef.current,edgesRef.current,false,[],'edited');
       if(isPlaying){runId.current++;resume.current?.();resume.current=null;pause(false);setWire('');setIsPlaying(false)}
     }
   },[signature,emitState,testSpecs,isPlaying]);
   const handlePlay = useCallback(async () => {
     if (isPlaying) return;
+    if(game){
+      const advanced=String(game.value).includes('#');
+      const input=controls(nodesRef.current,edgesRef.current,advanced);
+      if(String(game.value).includes('~~')&&!input?.KeyD){showToast('Wire Input Dash to Dash three tiles for this course.','error');return}
+      if(!input||input.ArrowRight!=='runner_step'||input.Space!=='runner_jump'||input.KeyE!=='runner_take'||(advanced&&input.KeyQ!=='runner_lane')){
+        showToast('Connect Right → Step, Jump (Pressed) → Leap and Collect → Pick up. Optional pairs: Dash → Dash three tiles, Back → Step backward.'+(advanced?' Lane → Switch lane.':''),'error');return;
+      }
+      setLogOpen(false);bind(input);return;
+    }
     const comp = compileBlueprintGraph(nodesRef.current, edgesRef.current);
     if (!comp.ok) {
       playError(soundEnabled);
@@ -551,7 +570,7 @@ function BlueprintCanvasInner({
       evaluated.results,
       evaluated.passed
     );
-  }, [emitState, isPlaying, setNodes, showToast, soundEnabled, testSpecs, map]);
+  }, [emitState, isPlaying, setNodes, showToast, soundEnabled, testSpecs, map,game]);
 
   const handleStop = useCallback(() => {
     runId.current++;resume.current?.();resume.current=null;pause(false);step.current=false;setWire("");stopPlayRef.current = true;
@@ -658,7 +677,7 @@ function BlueprintCanvasInner({
 
         <div className="flex items-center gap-1.5 pointer-events-auto">
           <select
-            aria-label="Blueprint Templates"
+            disabled={testSpecs?.some(s=>s.scratch)} aria-label="Blueprint Templates"
             defaultValue=""
             onChange={(e) => {
               const tpl = e.target.value;
@@ -900,6 +919,24 @@ function BlueprintCanvasInner({
         </div>
       )}
 
+      {game&&bindings&&<Playable map={String(game.value)} bindings={bindings} close={()=>bind(null)} win={entries=>{
+        bind(null);emitState(nodesRef.current,edgesRef.current,true,entries,'course-won',[],true);
+      }}/>}
+      {task&&!testResults&&!contextMenu&&<aside className="absolute right-3 bottom-4 z-10 w-60 rounded-xl bg-slate-950/95 border border-slate-700 text-xs p-3">
+        <button className="w-full flex justify-between items-center font-semibold text-cyan-200" aria-expanded={showCoach} onClick={()=>setCoach(v=>!v)}>
+          <span>Graph coach</span><span>{showCoach?'Hide':'Show'}</span>
+        </button>
+        {showCoach&&<div className="mt-2 text-slate-200 space-y-1">
+          {!nodes.length?<p>Right-click the grid and add Event BeginPlay. Connect its white output to the first action.</p>:
+            !playback.length?<p>{!nodes.some(n=>n.data.kind==='event_begin_play')?'Add BeginPlay as the entry point.':!edges.length?'Add your next node and drag between matching pins.':'Play the graph to compare its execution with the brief.'}</p>:
+            <>
+              <div>{cursor} of {expectedActions.length} events matched</div>
+              <progress className="w-full accent-cyan-300" max={expectedActions.length} value={cursor}/>
+              <div className="break-words">{expectedActions[cursor]?'Next · '+expectedActions[cursor]:'End of sequence'}</div>
+              {mismatch>=0&&<div className="text-amber-200 break-words">Received · {playback[cursor].message}</div>}
+            </>}
+        </div>}
+      </aside>}
       {/* Live Test & Check Assertions + Mini PIE Actor Preview */}
       {map && <section className="absolute left-3 top-24 z-10 rounded-xl bg-slate-950/95 p-3 border border-cyan-300/25 pointer-events-none">
         <div className="text-xs font-bold text-cyan-200 mb-2">Game preview · {runner.detail}</div>

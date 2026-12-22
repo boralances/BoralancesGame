@@ -26,7 +26,7 @@ function navigate(){
  const path=usePathname();
  const [,section,id]=path.split('/');
  let Page=({'/':Home,'/jobs':Jobs,'/portfolio':Portfolio,'/compute-it':Compute,'/world3d':Hub,'/world3d/create':Builder,'/shop':Shop,'/customize':Profile,'/ide':Ide,'/blitz':Blitz,'/cps':CPS})[path];
- const content=Page===Ide?<><a className="fixed bottom-8 right-4 z-50 studio-tool" href="#/">← Studio</a><Ide/></>:Page?<Page/>:section==='lesson'?<LessonArena lessonId={id}/>:section==='writing'?<WritingChapterArena chapterId={id}/>:section==='sandbox'?<FreeSandboxArena track={id}/>:section==='world3d'?<World3DArena levelNumber={+id||1}/>:<Home/>;
+ const content=Page?<Page/>:section==='lesson'?<LessonArena lessonId={id}/>:section==='writing'?<WritingChapterArena chapterId={id}/>:section==='sandbox'?<FreeSandboxArena track={id}/>:section==='world3d'?<World3DArena levelNumber={+id||1}/>:<Home/>;
  root.render(<><ThemeApplier/><AmbientBackdrop/><CommandPalette key={'palette'+path}/><React.Fragment key={location.hash}>{content}</React.Fragment></>);
  window.scrollTo(0,0);
 }

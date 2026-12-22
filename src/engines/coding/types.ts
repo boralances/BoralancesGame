@@ -16,7 +16,8 @@ export interface CodingEditorState {
 }
 
 export interface CodingInitialFile {
-  test?: (code:string) => {label:string; expected:number; value:number}[];
+  guide?:string;example?:string;output?:string;site?:number;runCases?:{label:string;expected:number}[];
+  test?: (code:string) => {feedback?:string; label:string; expected:number; value:number}[];
   filename: string;
   language: 'typescript' | 'javascript' | 'python' | 'go' | 'html' | 'css' | 'cpp';
   code: string;

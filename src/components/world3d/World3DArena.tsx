@@ -12,10 +12,9 @@ import {
   ChevronRight,
   Code2,
   Cpu,
-  Gem,
-  Lightbulb,
   Play,
   Puzzle,
+  Gem,
   RotateCcw,
   Skull,
   Sparkles,
@@ -86,23 +85,23 @@ const BLOCK_PALETTE: Array<{
   { type: 'collect', label: 'Collect Gem 💎', color: 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100' },
 ];
 
+import {exercises,exerciseLevel,exerciseError} from '@/engines/world3d/exercises';
 export function World3DArena({ levelNumber }: { levelNumber: number }) {
-  const level = useMemo(() => getWorld3DLevel(levelNumber), [levelNumber]);
+  const [exercise,setExercise]=useState(0);
+  const level = useMemo(() => exerciseLevel(getWorld3DLevel(levelNumber),exercise), [levelNumber,exercise]);
   const hydrated = useHydrated();
 
   const world3dMode = useGameStore((s) => s.world3dMode);
   const setWorld3dMode = useGameStore((s) => s.setWorld3dMode);
   const recordWorld3dWin = useGameStore((s) => s.recordWorld3dWin);
   const recordMistake = useGameStore((s) => s.recordMistake);
-  const spendGems = useGameStore((s) => s.spendGems);
-  const gems = useGameStore((s) => s.gems);
+
   const hearts = useGameStore((s) => s.hearts);
   const zenMode = useGameStore((s) => s.zenMode);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const mascotSkin = useGameStore((s) => s.mascotSkin);
 
   const mode: World3DMode = hydrated ? world3dMode ?? 'blocks' : 'blocks';
-  const safeGems = hydrated ? gems ?? 150 : 150;
   const safeHearts = hydrated ? hearts : 5;
   const safeZen = hydrated ? zenMode : false;
   const safeSound = hydrated ? soundEnabled : true;
@@ -117,11 +116,23 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
 
   const [highlight,highlightAt]=useState(-1);
   // Editor states
-  const [blocks, setBlocks] = useState<BlockInstruction[]>([]);
+  const [history,changeHistory]=useState<{past:BlockInstruction[][];now:BlockInstruction[];future:BlockInstruction[][]}>({past:[],now:[],future:[]});
+  const blocks=history.now;
+  const setBlocks=(update:(prev:BlockInstruction[])=>BlockInstruction[])=>changeHistory(h=>({
+    past:[...h.past.slice(-49),h.now],now:update(h.now),future:[]
+  }));
+  const [filter,setFilter]=useState('');
+  const [records,setRecords]=useState<number[]>([]);
+  const recordKey='quest.records.v1.'+levelNumber;
+  useEffect(()=>{
+    try{
+      const data=JSON.parse(localStorage.getItem(recordKey)??'[]');
+      setRecords(Array.isArray(data)?data:[]);
+    }catch{setRecords([]);}
+  },[recordKey]);
   const [pythonCode, setPythonCode] = useState(level.starterPython);
   const [jsCode, setJsCode] = useState(level.starterJs);
   const [bpActions, setBpActions] = useState<WorldAction[]>([]);
-  const [bpSolutionSeed, setBpSolutionSeed] = useState<WorldAction[] | null>(null);
 
   // Simulation playback states
   const [heroX, setHeroX] = useState(level.start.x);
@@ -132,6 +143,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   const [collectedKeys, setCollectedKeys] = useState<string[]>([]);
   const [logs, setLogs] = useState<string[]>(['Hero ready! Build your program and click RUN.']);
   const [running, setRunning] = useState(false);
+  const [searchSkill,findSkill]=useState('');
   const [fastMode, setFastMode] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [victory, setVictory] = useState<{
@@ -180,11 +192,10 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   }, [level.start.dir, level.start.x, level.start.z]);
 
   useEffect(() => {
-    highlightAt(-1);setBlocks([]);
+    highlightAt(-1);changeHistory({past:[],now:[],future:[]});setFilter('');
     setPythonCode(level.starterPython);
     setJsCode(level.starterJs);
     setBpActions([]);
-    setBpSolutionSeed(null);
     resetHero();
     return () => { advance.current=null; };
   }, [level, resetHero]);
@@ -209,6 +220,8 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
       return;
     }
 
+    const violation=exerciseError(exercise,level.optimalSteps,compiled.actions);
+    if(violation){setErrorBanner(violation);return;}
     const sim = simulateRun(level, compiled.actions);
     setRunning(true);
     setLogs(['▶ Running program...']);
@@ -248,6 +261,10 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           setRunning(false);
           if (!sim.won)setReview({frames:sim.frames,sources:compiled.sources??compiled.actions.map((_,i)=>i)});
           if (sim.won) {
+            const scores=records.slice();
+            scores[exercise]=Math.min(scores[exercise]||Infinity,total);
+            setRecords(scores);
+            try{localStorage.setItem(recordKey,JSON.stringify(scores));}catch{/* session only */}
             playLessonComplete(safeSound);
             const reward = recordWorld3dWin(level.levelNumber, sim.stars, level.isBoss);
             setVictory({ stars: sim.stars, ...reward });
@@ -281,30 +298,6 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const handleLoadSolution = () => {
-    if (!spendGems(15)) {
-      setErrorBanner('Need 15 💎 to load the verified solution!');
-      return;
-    }
-    playStepSuccess(safeSound, 3);
-    setErrorBanner(null);
-    if (mode === 'blocks') {
-      setBlocks(
-        level.solution.map((act, idx) => ({
-          id: `sol-${idx}-${Date.now()}`,
-          type: act,
-          count: 1,
-        }))
-      );
-    } else if (mode === 'python') {
-      setPythonCode(level.solutionPython);
-    } else if (mode === 'js') {
-      setJsCode(level.solutionJs);
-    } else {
-      setBpSolutionSeed([...level.solution]);
-    }
-  };
-
   const addBlock = (type: BlockInstruction['type']) => {
     playKeyClick(safeSound, false, 'thock');
     setBlocks((prev) => [
@@ -327,7 +320,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           </Link>
           <div className="flex items-center gap-2.5 truncate">
             <span className="text-sm sm:text-base font-extrabold text-white truncate">
-              {level.title}
+              <span className="block uppercase tracking-widest text-[10px] text-teal-300">{level.world.name} · Quest Studio</span>{level.title}
             </span>
             <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/[0.06] text-[11px] font-mono text-slate-300 shrink-0">
               {level.levelNumber} / {WORLD3D_TOTAL_LEVELS}
@@ -577,11 +570,18 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
         </div>
 
         {/* Right: Clean 4-Mode Coding Panel */}
-        <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#0b1120] p-4 gap-3 overflow-y-auto">
+        <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#101826] p-3 gap-2 overflow-y-auto min-w-0">
           {/* Calm Objective Strip */}
-          <div className="rounded-xl bg-white/[0.04] border border-white/10 px-4 py-2.5 flex items-center justify-between gap-3">
-            <div className="text-sm font-medium text-slate-100 leading-snug">
-              {level.conceptTip}
+          <div className="rounded-2xl bg-gradient-to-br from-teal-950 to-slate-900 border border-teal-300/20 px-3 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-medium text-slate-100 leading-snug flex-1 min-w-[220px]">
+              <span className="flex flex-wrap gap-1 mb-2">{exercises.map((label,i)=><button key={label} disabled={running} aria-pressed={exercise===i}
+                className={'rounded-lg px-2 py-1 text-xs font-bold '+(exercise===i?'bg-cyan-300 text-slate-950':'bg-slate-800 text-slate-100')}
+                onClick={()=>{
+                  if(i===exercise)return;
+                  if((blocks.length||pythonCode.trim()||jsCode.trim()||bpActions.length)&&!window.confirm('Switch exercise and clear the current programs?'))return;
+                  setExercise(i);
+                }} title={records[i]?"Best run · "+records[i]+" actions":"No completed run yet"}>{label}{records[i]?" ✓":""}</button>)}</span>
+              {level.conceptTip}{!!records[exercise]&&<div className="mt-1 text-xs text-teal-200">Personal best · {records[exercise]} actions</div>}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <span
@@ -615,7 +615,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
               ] as Array<{ id: World3DMode; label: string; icon: React.ReactNode }>
             ).map((tab) => (
               <button
-                key={tab.id}
+                key={tab.id} disabled={running}
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -635,8 +635,9 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           </div>
 
           <details className="rounded-xl border border-teal-300/25 bg-teal-950/40 text-sm p-2.5">
-            <summary className="cursor-pointer text-teal-200 font-semibold">Navigation tools · 8 commands</summary>
-            <div className="grid gap-2 max-h-48 overflow-auto mt-2">{skills.map(([js,py,label,help])=><button key={js} className="text-left p-2 bg-slate-900 rounded-lg hover:bg-slate-800" disabled={running||mode==='blueprints'} onClick={()=>{
+            <summary className="cursor-pointer text-teal-200 font-semibold">Navigation tools · {skills.length} commands</summary>
+            <input className="mt-2 w-full rounded-lg bg-slate-950 p-2 text-slate-100" placeholder="Find a command or action" aria-label="Search navigation tools" value={searchSkill} onChange={e=>findSkill(e.target.value)}/>
+            <div className="grid gap-2 max-h-48 overflow-auto mt-2">{skills.filter(row=>row.join(" ").toLowerCase().includes(searchSkill.trim().toLowerCase())).map(([js,py,label,help])=><button key={js} className="text-left p-2 bg-slate-900 rounded-lg hover:bg-slate-800" disabled={running||mode==='blueprints'} onClick={()=>{
               if(mode==='blocks')addBlock(js);
               if(mode==='python')setPythonCode(s=>s.trimEnd()+'\nhero.'+py+'()\n');
               if(mode==='js')setJsCode(s=>s.trimEnd()+'\nhero.'+js+'();\n');
@@ -658,11 +659,18 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
           )}
 
           {/* Mode Body */}
-          <div className="flex-1 min-h-[240px] flex flex-col gap-3">
+          <div className="flex-1 min-h-[320px] flex flex-col gap-2">
             {mode === 'blocks' && (
               <>
-                <div className="flex flex-wrap gap-1.5">
-                  {BLOCK_PALETTE.map((b) => (
+                <div className="flex gap-2 items-center text-xs">
+                  <input aria-label="Find a command" placeholder="Find a command…" value={filter} onChange={e=>setFilter(e.target.value)}
+                    className="flex-1 min-w-0 rounded-lg px-3 py-2 border border-white/15 bg-slate-950 text-white placeholder:text-slate-400"/>
+                  <button disabled={!history.past.length||running} className="text-cyan-200 disabled:text-slate-500" onClick={()=>changeHistory(h=>({now:h.past.at(-1)!,past:h.past.slice(0,-1),future:[h.now,...h.future]}))}>Undo</button>
+                  <button disabled={!history.future.length||running} className="text-cyan-200 disabled:text-slate-500" onClick={()=>changeHistory(h=>({now:h.future[0],past:[...h.past,h.now],future:h.future.slice(1)}))}>Redo</button>
+                  <button disabled={!blocks.length||running} className="text-rose-200 disabled:text-slate-500" onClick={()=>setBlocks(()=>[])}>Clear</button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-auto shrink-0">
+                  {BLOCK_PALETTE.filter(b=>(b.label+' '+b.type).toLowerCase().includes(filter.trim().toLowerCase())).map((b) => (
                     <button
                       key={b.type} title={skillInfo.get(b.type)?.[3]}
                       type="button"
@@ -677,10 +685,10 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                   ))}
                 </div>
 
-                <div className="flex-1 rounded-2xl bg-black/35 border border-white/10 p-3 space-y-1.5 overflow-y-auto min-h-[180px]">
+                <div className="flex-1 rounded-2xl bg-black/35 border border-white/10 p-3 space-y-1.5 overflow-y-auto min-h-[122px]">
                   {blocks.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-xs text-slate-500 text-center px-4">
-                      Click command blocks above to build your 3D hero&apos;s program!
+                    <div className="h-full flex items-center justify-center text-sm text-slate-300 text-center px-4">
+                      Choose a command above to begin. Use Step to try one action at a time.
                     </div>
                   ) : (
                     blocks.map((blk, idx) => {
@@ -864,15 +872,14 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             )}
 
             {mode === 'blueprints' && (
-              <World3DBlueprintEditor activeIndex={highlight}
-                externalActions={bpSolutionSeed}
+              <World3DBlueprintEditor key={levelNumber+"-"+exercise} activeIndex={highlight}
                 onActionsChange={setBpActions}
               />
             )}
           </div>
 
           {/* Action Bar */}
-          <div className="shrink-0 flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+          <div className="sticky bottom-0 z-20 bg-[#101826] shrink-0 flex flex-wrap items-center gap-2 py-2 border-t border-white/10">
             <button
               type="button"
               onClick={(e) => {
@@ -898,22 +905,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             >
               <RotateCcw className="w-4 h-4" /> Reset
             </button>
-            <button
-              type="button"
-              disabled={running || safeGems < 15}
-              onClick={(e) => {
-                blurOnClick(e);
-                handleLoadSolution();
-              }}
-              title="Spend 15 Gems to load the verified solution"
-              className={`px-3 py-2.5 rounded-2xl text-xs font-extrabold flex items-center gap-1 border transition ${
-                safeGems >= 15
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
-                  : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              <Lightbulb className="w-3.5 h-3.5" /> Solution (15 <Gem className="w-3 h-3 inline text-sky-300" />)
-            </button>
+
           </div>
         </div>
       </div>
@@ -955,6 +947,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                 </div>
               </div>
             </div>
+            {exercise<2&&<button className="w-full py-3 rounded-xl bg-teal-300 text-slate-950 font-bold" onClick={()=>setExercise(exercise+1)}>Try {exercises[exercise+1]} on this map</button>}
             <div className="flex gap-3">
               {level.levelNumber < WORLD3D_TOTAL_LEVELS && (
                 <Link

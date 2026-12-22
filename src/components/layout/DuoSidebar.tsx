@@ -92,8 +92,8 @@ export function DuoSidebar() {
     .filter((t): t is (typeof TRACKS)[number] => Boolean(t));
 
   const navItems = [
-    { href: '/', label: 'Learn', icon: <Home className="w-5 h-5 text-[#58CC02]" />, active: pathname === '/' },
-    { href: '/world3d', label: '3D Quest 2K', icon: <Box className="w-5 h-5 text-emerald-400" />, active: pathname.startsWith('/world3d') },
+    { href: '/', label: 'Dashboard', icon: <Home className="w-5 h-5 text-[#58CC02]" />, active: pathname === '/' },
+    { href: '/world3d', label: '3D Quest 2K', icon: <Box className="w-5 h-5 text-emerald-400" />, active: pathname.startsWith('/world3d')&&pathname!=='/world3d/create' },
     { href:'/portfolio',label:'Portfolio',icon:<StudioIcon name="trophy"/>,active:pathname==='/portfolio'},
     { href:'/jobs', label:'Studio Jobs', icon:<StudioIcon name="job"/>, active: pathname === '/jobs' },
     { href:'/world3d/create', label:'Level Builder', icon:<StudioIcon name="portal"/>, active: pathname === '/world3d/create' },
@@ -108,8 +108,8 @@ export function DuoSidebar() {
   ];
 
   return (
-    <aside className="hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-screen border-r border-white/[0.08] bg-[#090d18]/95 px-4 py-5 justify-between">
-      <div className="space-y-5 overflow-y-auto pr-1">
+    <aside className="kc-rail hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-screen border-r border-white/[0.08] bg-[#090d18]/95 px-4 py-5 justify-between">
+      <div className="kc-rail-scroll">
         {/* Iconic Duolingo-Style Brand + Secret 5x Mascot Click */}
         <div className="space-y-1.5">
           <div className="flex items-center gap-2.5 px-2 py-1">
@@ -123,10 +123,10 @@ export function DuoSidebar() {
             </button>
             <Link href="/" className="group">
               <div className="text-lg font-extrabold tracking-tight text-white leading-none group-hover:brightness-110">
-                keycraft
+                KeyCraft
               </div>
               <div className="text-[11px] font-mono uppercase tracking-widest text-slate-300 mt-0.5">
-                creator academy
+                Studio
               </div>
             </Link>
           </div>
@@ -155,35 +155,17 @@ export function DuoSidebar() {
           </kbd>
         </button>
 
-        {/* Primary Duolingo Nav */}
-        <nav className="space-y-1.5">
-          {navItems.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href} aria-current={item.active ? "page" : undefined}
-              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition ${
-                item.active
-                  ? 'bg-cyan-400/10 border-cyan-300/25 text-cyan-100'
-                  : 'border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </Link>
-          ))}
-        </nav>
-
         {/* Ordered Courses Switcher */}
-        <div className="pt-3 border-t border-white/10 space-y-2">
+        <div className="kc-courses">
           <div className="px-2 text-[11px] font-mono font-extrabold uppercase tracking-wider text-slate-300">
-            My courses
+            Courses
           </div>
           <div className="space-y-1">
-            {orderedTracks.map((t, idx) => {
+            {orderedTracks.map((t) => {
               const active = safeTrack === t.id;
               return (
                 <button
-                  key={t.id}
+                  key={t.id} aria-pressed={active}
                   type="button"
                   onClick={(e) => {
                     blurOnClick(e);
@@ -198,14 +180,34 @@ export function DuoSidebar() {
                 >
                   <span className="flex items-center gap-2">
                     {TRACK_ICONS[t.id]}
-                    <span>{t.shortName}</span>
+                    <span>{{blender:"Blender",blueprints:"Unreal Blueprints",coding:"VS Code",writing:"Typing"}[t.id]}</span>
                   </span>
-                  <span className="text-[10px] font-mono opacity-70">#{idx + 1}</span>
+                  {active&&<span className="kc-dot"/>}
                 </button>
               );
             })}
           </div>
         </div>
+        <nav aria-label="Studio navigation">
+          {[['/','/portfolio','/jobs'],['/ide','/sandbox','/world3d/create'],['/world3d','/compute-it','/writing','/cps','/blitz'],['/shop','/customize']].map((group,i)=><details key={i} open={i<2||group.some(path=>pathname===path||pathname.startsWith(path+'/'))}>
+            <summary>{['Workspace','Create','Practice','Personal'][i]}</summary>
+            {group.map(path=>navItems.find(item=>item.href===path||item.href.startsWith(path+'/'))!).map((item) => (
+            <Link
+              key={item.label}
+              href={item.href} aria-current={item.active ? "page" : undefined}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition ${
+                item.active
+                  ? 'bg-cyan-400/10 border-cyan-300/25 text-cyan-100'
+                  : 'border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </Link>
+          ))}</details>)}
+        </nav>
+
+
       </div>
 
       <div className="space-y-2 pt-2 border-t border-white/10">
@@ -223,15 +225,13 @@ export function DuoSidebar() {
         >
           <span className="flex items-center gap-2">
             <Music className="w-4 h-4 text-violet-300" />
-            Focus Synth
+            Focus audio
           </span>
           <span className="text-[10px] font-mono uppercase">
             {safeAmbient ? 'ON' : 'OFF'}
           </span>
         </button>
-        <div className="px-2 text-[10px] font-mono text-slate-500">
-          KeyCraft Studio
-        </div>
+
       </div>
     </aside>
   );

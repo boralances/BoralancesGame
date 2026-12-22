@@ -151,7 +151,7 @@ export async function executeBlueprintGraph(
         await runNode(findNextByHandle(node.id,'exec'));break;
       case 'runner_step':
       case 'runner_jump':
-      case 'runner_take':
+      case 'runner_dash': case 'runner_back': case 'runner_lane': case 'runner_take':
         pushLog('exec',data.kind);
         await runNode(findNextByHandle(node.id,'exec'));
         break;
@@ -250,8 +250,18 @@ export function evaluateBlueprintTests(
       case 'scenario':{
         const actual=logs.filter(l=>l.type==='exec'||l.type==='print').map(l=>l.message);
         const expected=JSON.parse(String(spec.value)) as string[];
-        const compare=nodes.find(n=>n.id===spec.id+'-compare');
-        const wired=!expected.includes('Visit branch')||!!compare&&edges.some(e=>e.source===compare.id&&e.targetHandle==='in:bool:condition'&&e.target===spec.id+'-1');
+        const wired=!expected.includes('Visit branch')||edges.some(e=>{
+          const source=nodes.find(n=>n.id===e.source)?.data as BlueprintNodeData|undefined;
+          return source?.kind==='float_gt'&&e.targetHandle==='in:bool:condition'&&
+            nodes.some(n=>n.id===e.target&&n.data.kind==='branch')&&
+            (!spec.comparison||source.values.a===spec.comparison[0]&&source.values.b===spec.comparison[1]);
+        });
+        if(spec.scratch&&expected.includes('Visit set_var')){
+          const linked=edges.some(e=>nodes.some(n=>n.id===e.source&&n.data.kind==='get_var'&&(n.data as BlueprintNodeData).values.name==='Zone')&&
+            nodes.some(n=>n.id===e.target&&n.data.kind==='print_string')&&e.targetHandle==='in:string:message');
+          if(!linked||!nodes.some(n=>n.data.kind==='set_var'&&(n.data as BlueprintNodeData).values.name==='Zone'))
+            return {id:spec.id,label:spec.label,passed:false,detail:'Set Zone, then wire Get Zone into Print String.'};
+        }
         const passed=compiled&&wired&&JSON.stringify(actual)===spec.value;
         const index=expected.findIndex((v,i)=>v!==actual[i]);
         return {id:spec.id,label:spec.label,passed,detail:passed?'Execution matches brief':!wired?'Connect Float > Float to Condition':index<0?'Check extra actions':'Expected '+expected[index]};

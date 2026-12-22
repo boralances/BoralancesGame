@@ -35,7 +35,29 @@ assert.deepEqual(compileBlocks(actions.map(type=>({type}))).actions,actions);
 const level={...getWorld3DLevel(1),gridSize:4,tiles:[['floor','floor','gap','goal']],start:{x:0,z:0,dir:1},goal:{x:3,z:0},gems:[]};
 assert(simulateRun(level,actions).won);
 assert(!simulateRun(level,['turnAround','safeMove']).crashed);
-console.log('Quest commands passed');
+const {skills}=require('./engines/world3d/skills');
+const keys=skills.map(([key])=>key);
+assert.deepEqual(compilePython(skills.map(([,py])=>'hero.'+py+'()').join('\n')).actions,keys);
+assert.deepEqual(compileJavaScript(keys.map(key=>'hero.'+key+'();').join('')).actions,keys);
+assert.deepEqual(compileBlocks(keys.map(type=>({type}))).actions,keys);
+assert(simulateRun(level,['faceWest','faceEast','rangeFinder','navigate','traverse']).won);
+assert(simulateRun(level,['followLeft','traverse']).won);
+assert(simulateRun(level,['survey','faceGoal','traverse','traverse']).won);
+assert(simulateRun(level,['turnLeft','strafeRight','turnRight','traverse']).won);
+assert(simulateRun(level,['move','reverse','move','traverse']).won);
+assert.equal(simulateRun(level,['move','avoid']).frames[2].dir,3);
+const {exerciseLevel,exerciseError}=require('./engines/world3d/exercises');
+for(let n=1;n<=2000;n++){
+ const base=getWorld3DLevel(n);
+ for(const i of [0,1,2]){
+  const q=exerciseLevel(base,i);
+  const plan=i===2?['survey','turnAround',...base.solution.map(a=>a==='move'?'traverse':a)]:
+    i===1?base.solution.map(a=>a==='turnLeft'?'turnRight':a==='turnRight'?'turnLeft':a):base.solution;
+  assert(!exerciseError(i,q.optimalSteps,plan)&&simulateRun(q,plan).won,'exercise '+n+'/'+i);
+  if(i)assert(exerciseError(i,q.optimalSteps,[...plan,'scan']));
+ }
+}
+console.log('6,000 Quest exercises passed');
 const {createBlueprintNode}=require('./engines/blueprints/nodeCatalog');
 const {executeBlueprintGraph,evaluateBlueprintTests}=require('./engines/blueprints/blueprintEvaluator');
 (async()=>{
@@ -199,3 +221,110 @@ async function checkGraph(c,edges){
  }
  console.log('500 additional Blender labs, 500 additional Blueprint labs, 1536 client contracts passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+(async()=>{
+ const {ALL_LESSONS}=require('./data/lessons/index');
+ const {practiceLesson,graph}=require('./data/lessons/practice');
+ const counts={blender:0,blueprints:0,coding:0};
+ for(const base of ALL_LESSONS){
+  if(base.track==='writing')continue;
+  const lesson=practiceLesson(base);
+  assert.equal(lesson.challenges.length,3);
+  const seed=Array.from(base.id).reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7);
+  for(const [i,c] of lesson.challenges.entries()){
+   const n=seed+i*107;
+   counts[c.track]++;
+   if(c.track==='blender'){
+    const s=c.initialScene;
+    assert(!s.meshes.length&&!c.validate(s));
+    const meshes=s.guide.map((m,k)=>({...m,id:'user-'+k})).reverse();
+    assert(c.validate({...s,meshes}),base.id);
+    assert(!c.validate({...s,meshes:meshes.slice(1)}));
+   }else if(c.track==='blueprints'){
+    assert(!c.initialNodes.length&&!c.initialEdges.length);
+    const {nodes,edges}=graph(n,i);
+    const ids=new Map(nodes.map((node,k)=>[node.id,'custom-'+k]));
+    await checkGraph({...c,initialNodes:nodes.map(v=>({...v,id:ids.get(v.id)}))},
+      edges.map(e=>({...e,source:ids.get(e.source),target:ids.get(e.target)})));
+   }else{
+    const f=c.initialFile;
+    assert(f.runCases?.length);
+    assert(!c.validate({code:'',lastShortcut:null}));
+    const verifies=code=>f.test(code).every(r=>r.expected===r.value);
+    assert.equal(f.code,'');
+    assert(!c.validate({code:''}));
+    const head=c.instruction.split('\n')[0],lang=f.language;
+    const [,,a,b]=require('./data/lessons/programs').theme(seed);
+    const py=lang==='python',go=lang==='go',cpp=lang==='cpp',end=py||go?'':';';
+    const bonus=2+seed%9,limit=3+Math.floor(seed/9)%7;
+    const decl=py?'total = ':go?'total := ':cpp?'int total = ':'let total = ';
+    const loop=py?'for i in range('+a+'):':go?'for i := 0; i < '+a+'; i++ {':'for ('+(cpp?'int':'let')+' i = 0; i < '+a+'; i++) {';
+    const cond=a+' >= '+limit;
+    const branch=py?'if '+cond+':':go?'if '+cond+' {':'if ('+cond+') {';
+    const variant=Math.floor(seed/72)%3;
+    const add=[bonus,'total',a+' * '+bonus][variant];
+    const increment=[b+' + i * '+bonus,b+' + i * i',b+' * (i + 1)'][variant];
+    const lines=[head,'    '+decl+(i===2?'0':a+' * '+b)+end];
+    if(i){
+      lines.push('    '+(i===1?branch:loop),'        total += '+(i===1?add:increment)+end);
+      if(!py)lines.push('    }');
+    }
+    lines.push('    return total'+(i?'':' + '+add)+end);
+    if(!py)lines.push('}');
+    const code=lines.join('\n');
+    if(i===1)assert(!verifies(code.replace('>=','>')));
+    if(i===2)assert(!verifies(code.replace(/\bi (?=[*+])/,'1 ')));
+    assert(verifies(code),base.id+' '+code);
+    assert(!verifies(code.replace('return ','return 1+')));
+   }
+  }
+ }
+ console.log('From-scratch exercises passed',counts);
+})().catch(err=>{console.error(err);process.exitCode=1});
+
+{
+ const {labs,sculptures,games,tracks}=require('./data/lessons/studioProjects');
+ const {getLessonById}=require('./data/lessons');
+ const {controls,playCourse}=require('./engines/blueprints/runner');
+ const {createBlueprintNode}=require('./engines/blueprints/nodeCatalog');
+ assert.equal(labs.length,142);
+ for(const lab of labs)assert.equal(getLessonById(lab.id),lab);
+ for(const lab of sculptures){
+  const c=lab.challenges[0],s=c.initialScene;
+  assert(!c.validate(s));
+  const meshes=s.guide.map((m,i)=>({...m,id:'user-'+i}));
+  assert(c.validate({...s,meshes}));
+  assert(!c.validate({...s,meshes:meshes.slice(1)}));
+ }
+ const nodes=['input_right','input_jump','input_collect','runner_step','runner_jump','runner_take'].map((kind,i)=>createBlueprintNode(kind,{x:0,y:0},String(i)));
+ const wires=[0,1,2].map(i=>({source:String(i),sourceHandle:'out:exec:'+(i===1?'pressed':'exec'),target:String(i+3),targetHandle:'in:exec:exec'}));
+ assert(!controls(nodes,wires.slice(1)));
+ assert(!controls(nodes,wires,true));
+ nodes.push(createBlueprintNode('input_lane',{x:0,y:0},'6'),createBlueprintNode('runner_lane',{x:0,y:0},'7'));
+ wires.push({source:'6',sourceHandle:'out:exec:exec',target:'7',targetHandle:'in:exec:exec'});
+ const binding=controls(nodes,wires,true);
+ assert.equal(binding.KeyQ,'runner_lane');
+ const play=(...moves)=>playCourse('S..*F',moves.map(message=>({type:'exec',message})));
+ assert(play('runner_dash','runner_back','runner_step','runner_take','runner_step').won);
+ assert(!play('runner_back').won);
+ for(const game of games){
+   const map=game.challenges[0].testSpecs[0].value,logs=[];
+   for(let i=1;i<map.length;i++){
+    if(map.slice(i,i+2)==='~~'){i+=2;logs.push({type:'exec',message:'runner_dash'})}
+    else if(map[i]==='~'){i++;logs.push({type:'exec',message:binding.Space})}
+    else logs.push({type:'exec',message:binding.ArrowRight});
+    if(map[i]==='>')i++;
+    if(map[i]==='*')logs.push({type:'exec',message:binding.KeyE});
+   }
+   const lanes=Array.from(map,t=>t==='#'?1:0);
+   assert(playCourse(map,logs,lanes).won);
+   if(map.includes('#'))assert(!playCourse(map,logs).won);
+   assert(!playCourse(map,logs.slice(1)).won);
+ }
+ for(const lang of ['web','cpp','go','python'])for(const l of tracks[lang]){
+  const c=l.challenges[0];
+  assert(!c.validate({code:''}));
+  assert(c.initialFile.output!==undefined&&c.initialFile.example||c.initialFile.site!==undefined||c.initialFile.runCases.length>=9);
+ }
+ console.log('142 project entries, model assembly and interactive input graphs passed');
+}

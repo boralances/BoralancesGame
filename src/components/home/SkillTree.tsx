@@ -1,6 +1,9 @@
 'use client';
 
 import { WRITING_PARTS } from '@/data/writingCurriculum';
+import {LanguageLogo} from '@/components/icons/LanguageLogo';
+import {tracks as projectTracks} from '@/data/lessons/studioProjects';
+import {projectTitle} from '@/data/lessons/practice';
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -128,6 +131,17 @@ export function SkillTree() {
   const chapter = writing && (chapters.find(c => pageCount(c.id) < 10) ?? chapters[0]);
   const total = writing ? chapters.length * 10 : lessons.length;
   const completedInTrack = writing ? completedPages : lessons.filter((l) => safeCompleted.includes(l.id)).length;
+  const projects=safeTrack==='writing'?[]:projectTracks[safeTrack==='coding'?safeCodingLang:safeTrack];
+  const nextProject=projects.find(p=>!completedIds.has(p.id));
+  const stages=new Map<string,typeof projects>();
+  projects.forEach((p,i)=>{
+    const stage=safeTrack!=='coding'?(i<3?'Foundations':i<6?'Advanced builds':'Master projects'):
+      p.id.includes('-start-')?'First programs':p.id.includes('-library-')?'Library workshop':
+      p.id.includes('-text-')?'Text processing':p.id.startsWith('lab-site-')?'Website capstones':
+      i<11?'Functions and logic':'Advanced challenges';
+    stages.set(stage,[...(stages.get(stage)??[]),p]);
+  });
+  const passed=projects.filter(p=>completedIds.has(p.id)).length;
   const nextLesson =
     lessons.find((l) => !safeCompleted.includes(l.id)) ?? lessons[0];
 
@@ -157,7 +171,7 @@ export function SkillTree() {
     if (q) {
       return lessons.filter(
         (l, idx) =>
-          l.title.toLowerCase().includes(q) ||
+          projectTitle(l).toLowerCase().includes(q) || l.title.toLowerCase().includes(q) ||
           l.unitTitle.toLowerCase().includes(q) ||
           String(idx + 1) === q
       );
@@ -299,10 +313,10 @@ export function SkillTree() {
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight">{track.name}</h1>
           <p className="mt-2 text-sm leading-6 text-slate-300">{track.tagline}</p>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link href={chapter ? '/writing/'+chapter.id : '/lesson/'+nextLesson.id}
+            <Link href={chapter ? '/writing/'+chapter.id : '/lesson/'+(nextProject??nextLesson).id}
               className={'duo-btn px-4 py-3 text-sm '+track.btnClass}>
               <Play size={15} fill="currentColor"/>
-              {completedInTrack === total ? 'Review course' : completedInTrack ? 'Resume course' : 'Start course'}
+              {nextProject ? (passed?'Continue path':'Start guided path') : completedInTrack === total ? 'Review course' : completedInTrack ? 'Resume course' : 'Start course'}
             </Link>
             <Link href={safeTrack === 'coding' ? '/ide' : '/sandbox/'+safeTrack}
               className="duo-btn duo-btn-slate px-4 py-3 text-sm">
@@ -335,7 +349,7 @@ export function SkillTree() {
                     : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                {lt.label}
+                <LanguageLogo lang={lt.id}/>{lt.label}
               </button>
             ))}
           </div>
@@ -346,17 +360,42 @@ export function SkillTree() {
         <WritingAcademyView />
       ) : (
         <>
+<section className="learn-route" aria-label="Guided project path">
+            <div className="route-head">
+              <div><small>GUIDED PATH</small><h2>{safeTrack==='coding'?'Write and run code':safeTrack==='blender'?'Build detailed models':'Create playable games'}</h2></div>
+              <div className="route-meter" aria-label={passed+' of '+projects.length+' complete'}>
+                <svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="25" fill="none" stroke="#294158" strokeWidth="6"/><circle cx="30" cy="30" r="25" fill="none" stroke="#a5e859" strokeWidth="6" strokeLinecap="round" pathLength="100" strokeDasharray={100*passed/projects.length+' 100'} transform="rotate(-90 30 30)"/></svg>
+                <strong>{passed}/{projects.length}</strong>
+              </div>
+            </div>
+            <div className="route-milestones">{Array.from(stages,([stage,items])=><span key={stage} title={stage} className={items.every(p=>completedIds.has(p.id))?'earned':nextProject&&items.includes(nextProject)?'active':''}/>)}</div>
+            {Array.from(stages,([stage,items],n)=>{
+              const count=items.filter(p=>completedIds.has(p.id)).length;
+              return <details key={safeTrack+safeCodingLang+stage} open={nextProject?items.includes(nextProject):n===0}>
+                <summary><span>Unit {n+1} · {stage}</span><b>{count===items.length?'Complete':count+' / '+items.length}</b></summary>
+                <div className="route-stops">{items.map((p,i)=>{
+                  const done=completedIds.has(p.id),current=nextProject===p;
+                  const Icon=done?Check:current?Play:i===items.length-1?Crown:Star;
+                  return <Link key={p.id} href={'/lesson/'+p.id} className="route-stop" data-state={done?'done':current?'now':'new'} aria-current={current?'step':undefined}>
+                    <span className="route-button"><Icon size={24} fill={done?'none':'currentColor'} strokeWidth={3}/></span>
+                    <span><small>{current?'UP NEXT':done?'REPLAY':'LESSON '+(projects.indexOf(p)+1)} · {p.estimatedMinutes} MIN</small><strong>{p.title}</strong></span>
+                  </Link>
+                })}</div>
+              </details>
+            })}
+            {safeTrack==='coding'&&<p className="text-sm text-slate-300">Practice goal · Complete {Math.ceil(projects.length*.8)} projects to reach 80% of this path.</p>}
+          </section>
 <div className="flex gap-2"><Link href="/jobs" className="studio-tool">Studio jobs</Link><Link href="/world3d/create" className="studio-tool">Level builder</Link></div>
           {(safeTrack==="blender"||safeTrack==="blueprints")&&<ProjectLibrary key={safeTrack} lessons={lessons} done={completedIds}/>}
-          {[...new Set(lessons.filter(l=>/^(modeling|gameplay)-/.test(l.id)).map(l=>l.unitTitle))].map(unit=><details key={unit} className="liquid-glass p-3"><summary className="cursor-pointer font-bold text-sky-200">{unit}</summary><div className="grid sm:grid-cols-2 gap-2 mt-2">{lessons.filter(l=>l.unitTitle===unit).map(l=><Link className="studio-tool" key={l.id} href={'/lesson/'+l.id}>{completedIds.has(l.id)?'✓ ':''}{l.title}</Link>)}</div></details>)}
+          {[...new Set(lessons.filter(l=>/^(modeling|gameplay)-/.test(l.id)).map(l=>l.unitTitle))].map(unit=><details key={unit} className="liquid-glass p-3"><summary className="cursor-pointer font-bold text-sky-200">{unit}</summary><div className="grid sm:grid-cols-2 gap-2 mt-2">{lessons.filter(l=>l.unitTitle===unit).map(l=><Link className="studio-tool" key={l.id} href={'/lesson/'+l.id}>{completedIds.has(l.id)?'✓ ':''}{projectTitle(l)}</Link>)}</div></details>)}
           <details className="liquid-glass p-4">
             <summary className="cursor-pointer text-sm font-bold text-cyan-200">
-              Project workshop · {safeTrack==='coding' ? 'Write game functions' : safeTrack==='blender' ? 'Design 3D props' : 'Build a platform game'} · 10 levels
+              Project workshop · {safeTrack==='coding' ? 'Write game functions' : safeTrack==='blender' ? 'Design 3D props' : 'Build gameplay systems'} · 10 levels
             </summary>
             <div className="grid sm:grid-cols-2 mt-3 gap-2">
               {lessons.filter(l=>l.id.startsWith('project-')).map((l,i)=>
                 <Link key={l.id} href={'/lesson/'+l.id} className="studio-tool flex items-center justify-between">
-                  <span>{i+1}. {l.title}</span>
+                  <span>{i+1}. {projectTitle(l)}</span>
                   {completedIds.has(l.id)?<Check size={16} color="#34d399"/>:<ArrowUpRight size={15}/>}
                 </Link>)}
             </div>
@@ -472,7 +511,7 @@ export function SkillTree() {
                         Unit {lesson.unitNumber} • {lesson.tier ?? 'Foundations'}
                       </div>
                       <h2 className="text-lg font-extrabold text-white mt-0.5 drop-shadow-sm">
-                        {lesson.unitTitle}
+                        {lesson.track==='coding'?'Functions, decisions & loops':lesson.track==='blueprints'?'Gameplay systems':'Prop modeling'}
                       </h2>
                     </div>
                     <Link
@@ -480,7 +519,7 @@ export function SkillTree() {
                       className="px-3.5 py-2 rounded-2xl bg-black/20 hover:bg-black/30 border-2 border-white/25 text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5 transition"
                     >
                       <BookOpen className="w-4 h-4" />
-                      Guidebook
+                      Project brief
                     </Link>
                   </div>
                 )}
@@ -555,7 +594,7 @@ export function SkillTree() {
 
                     <div className="mt-2 text-center max-w-[240px]">
                       <div className="text-xs sm:text-sm font-extrabold text-white truncate">
-                        {lesson.title}
+                        {projectTitle(lesson)}
                       </div>
                       <div className="text-[11px] text-slate-400">
                         {best
@@ -579,10 +618,10 @@ export function SkillTree() {
 function ProjectLibrary({lessons,done}:{lessons:ReturnType<typeof getLessonsByTrack>;done:Set<string>}){
  const [query,search]=useState(''),[unit,pick]=useState(''),[page,go]=useState(0);
  const all=useMemo(()=>lessons.filter(l=>l.id.startsWith('studio-')),[lessons]);
- const matches=all.filter((l,i)=>(!unit||l.unitTitle===unit)&&(!query.trim()||(/^\d+$/.test(query.trim())?i+1===+query:l.title.toLowerCase().includes(query.toLowerCase()))));
+ const matches=all.filter((l,i)=>(!unit||l.unitTitle===unit)&&(!query.trim()||(/^\d+$/.test(query.trim())?i+1===+query:projectTitle(l).toLowerCase().includes(query.toLowerCase()))));
  return <details className="studio-panel p-4 bg-slate-900"><summary className="cursor-pointer font-bold text-cyan-200">Studio labs · 500 levels · Search & jump</summary>
  <div className="catalog-bar my-4"><input placeholder="Number, subject or boss" aria-label="Find lab" value={query} onChange={e=>{search(e.target.value);go(0)}}/>
  <select aria-label="Unit" value={unit} onChange={e=>{pick(e.target.value);go(0)}}><option value="">All units</option>{[...new Set(all.map(l=>l.unitTitle))].map(t=><option key={t}>{t}</option>)}</select>
  <button disabled={!page} onClick={()=>go(page-1)}>Previous</button>{page+1} / {Math.max(1,Math.ceil(matches.length/10))}<button disabled={(page+1)*10>=matches.length} onClick={()=>go(page+1)}>Next</button></div>
- <div className="grid gap-2">{matches.slice(page*10,page*10+10).map(l=><Link className="rounded-lg p-3 text-sm bg-slate-800 hover:bg-sky-900" href={'/lesson/'+l.id} key={l.id}>{done.has(l.id)?'✓ ':''}{l.title}</Link>)}{!matches.length&&'No matching labs'}</div></details>
+ <div className="grid gap-2">{matches.slice(page*10,page*10+10).map(l=><Link className="rounded-lg p-3 text-sm bg-slate-800 hover:bg-sky-900" href={'/lesson/'+l.id} key={l.id}>{done.has(l.id)?'✓ ':''}{projectTitle(l)}</Link>)}{!matches.length&&'No matching labs'}</div></details>
 }

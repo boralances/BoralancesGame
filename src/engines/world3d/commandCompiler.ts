@@ -242,10 +242,34 @@ export function simulateRun(level: World3DLevel, actions: WorldAction[]): SimRes
 
 
   for (let act of actions) {
-    let movement=dir;
+    let movement:Direction=dir;
     const read=(offset:number,distance=1)=>sense(level,x,z,heading(dir,offset),bridgeActive,distance);
     const report=(log:string)=>frames.push({x,z,dir,bridgeActive,jumping:false,collectedKeys:[...collected],status:'moving',log});
     const compass=['North','East','South','West'];
+    const cardinal=['faceNorth','faceEast','faceSouth','faceWest'].indexOf(act);
+    if(cardinal>=0){dir=cardinal as Direction;report('Heading · '+compass[dir]);continue}
+    if(act==='rangeFinder'){
+      let d=1;while(read(0,d).open)d++;
+      report(compass[dir]+' · '+(d-1)+' clear · '+read(0,d).tile);continue;
+    }
+    if(act==='followLeft'||act==='followRight'){
+      const hand=act==='followLeft'?-1:1;
+      const side=[hand,0,-hand,2].find(i=>read(i).open);
+      if(side===undefined){report('No open neighbor');continue}
+      movement=dir=heading(dir,side);act='move';
+    }
+    if(act==='navigate'){
+      const dist=(p:{x:number;z:number})=>Math.abs(p.x-x)+Math.abs(p.z-z);
+      const target=level.gems.filter(g=>!collected.has(g.x+','+g.z)).sort((a,b)=>dist(a)-dist(b))[0]??level.goal;
+      if(!dist(target)){
+        if(collected.size===gemSet.size){report('At exit');continue}
+        act='collect';
+      }else{
+        movement=dir=aim(x,z,target,dir);
+        if(!read(0).open){report('Route blocked · '+read(0).tile);continue}
+        act='move';
+      }
+    }
     if(act==='survey'){
       const sides=compass.map((name,i)=>name[0]+' '+read(i-dir).tile);
       report(sides.join(' · ')+' | Exit '+(Math.abs(level.goal.x-x)+Math.abs(level.goal.z-z)));continue;

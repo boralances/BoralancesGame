@@ -91,7 +91,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                         {inPin.label} <small className="rounded bg-black/40 px-1 uppercase">{inPin.type}</small>
                       </span>
                     )}
-                    {inPin.fieldKey && inPin.type === 'string' && (
+                    {inPin.fieldKey && (inPin.type === 'string'||inPin.type==='vector') && (
                       <input
                         type="text"
                         value={String(nodeData.values[inPin.fieldKey] ?? '')}

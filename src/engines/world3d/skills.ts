@@ -2,6 +2,14 @@ import type {Direction,World3DLevel} from '@/data/world3dLevels';
 import {DIR_DELTAS} from '@/data/world3dLevels';
 
 export const skills=[
+ ['navigate','navigate','Next objective','Collect here or take one safe step toward the nearest crystal, then the exit. Stops at walls and hazards.'],
+ ['followLeft','follow_left','Follow left wall','Try left, ahead, right, then reverse. Turn and step onto open ground.'],
+ ['followRight','follow_right','Follow right wall','Try right, ahead, left, then reverse. Turn and step onto open ground.'],
+ ['rangeFinder','range_finder','Range finder','Measure clear ground ahead and identify the first obstacle.'],
+ ['faceNorth','face_north','North','Set an absolute heading toward decreasing Z.'],
+ ['faceEast','face_east','East','Set an absolute heading toward increasing X.'],
+ ['faceSouth','face_south','South','Set an absolute heading toward increasing Z.'],
+ ['faceWest','face_west','West','Set an absolute heading toward decreasing X.'],
  ['strafeLeft','strafe_left','Strafe left','Move one tile left without turning. Stop before hazards.'],
  ['strafeRight','strafe_right','Strafe right','Move one tile right without turning. Stop before hazards.'],
  ['reverse','reverse','Reverse','Back up safely while keeping your heading.'],
@@ -14,7 +22,7 @@ export const skills=[
 export type Skill=typeof skills[number][0];
 export const skillInfo=new Map<string,typeof skills[number]>(skills.map(row=>[row[0],row]));
 export function sense(level:World3DLevel,x:number,z:number,dir:Direction,bridge:boolean,distance=1){
- const [dx,dz]=DIR_DELTAS[dir],tile=level.tiles[z+dz*distance]?.[x+dx*distance]??'edge';
+ const [dx,dz]=DIR_DELTAS[dir],tile:string=level.tiles[z+dz*distance]?.[x+dx*distance]??'edge';
  const hazard=['water','void','gap'].includes(tile)||(tile==='bridge'&&!bridge);
  return {tile,hazard,open:!hazard&&tile!=='edge'&&tile!=='wall'};
 }

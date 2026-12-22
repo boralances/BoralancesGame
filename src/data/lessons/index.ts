@@ -1,3 +1,4 @@
+import {labs} from './studioProjects';
 import {season} from '../season';
 import {modeling,scenarios} from './workshops';
 import { designLabs } from './designLabs';
@@ -22,7 +23,7 @@ export const TRACKS: TrackMeta[] = [
     id: 'blender',
     name: 'Blender 3D',
     shortName: 'Blender 3D',
-    tagline: 'Model in 3D with axis locks, extrusion and shading tools.',
+    tagline: 'Build props from primitives, refine their edges and finish each surface.',
     accentHex: '#fb923c',
     badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-400/40',
     btnClass: 'duo-btn-orange',
@@ -31,7 +32,7 @@ export const TRACKS: TrackMeta[] = [
     id: 'blueprints',
     name: 'Unreal Engine 5 Blueprints',
     shortName: 'UE5 Blueprints',
-    tagline: 'Wire events and actions together, then test your Blueprint.',
+    tagline: 'Create movement, decision gates and wave systems in a working graph.',
     accentHex: '#38bdf8',
     badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40',
     btnClass: 'duo-btn-cyan',
@@ -40,7 +41,7 @@ export const TRACKS: TrackMeta[] = [
     id: 'coding',
     name: 'Coding (VS Code)',
     shortName: 'VS Code',
-    tagline: 'Practice Python, Go, web development and C++ in the editor.',
+    tagline: 'Write functions from scratch, handle edge cases and test loops against real inputs.',
     accentHex: '#34d399',
     badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
     btnClass: 'duo-btn-emerald',
@@ -85,7 +86,7 @@ export function getLessonsByTrack(track: TrackId): Lesson[] {
 }
 
 export function getLessonById(lessonId: string): Lesson | undefined {
-  return LESSON_MAP.get(lessonId);
+  return LESSON_MAP.get(lessonId)??labs.find(l=>l.id===lessonId);
 }
 
 export const TOTAL_LEVELS_COUNT = ALL_LESSONS.length;

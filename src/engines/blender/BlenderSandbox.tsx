@@ -1,5 +1,6 @@
 'use client';
 
+import {modelChecks} from '@/data/lessons/workshops';
 import {grouped,selection,selectMesh,finishes} from './groups';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed } from 'lucide-react';
@@ -991,6 +992,24 @@ export default function BlenderSandbox({
           )}
         </div>
         <button className="studio-tool w-full my-1" disabled={!scene.meshes.length || !!modalTransform || exportStatus==='Exporting...'} onClick={exportModel}>{exportStatus}</button>
+        {scene.guide&&initialScene?.meshes.length===0&&<div className="rounded-xl p-2 bg-slate-950/70 text-xs space-y-1">
+          <strong className="text-slate-100">Build checklist</strong>
+          {scene.guide.map((target,index)=>{
+            const candidates=scene.meshes.filter(m=>!m.hidden&&m.type===target.type).map(m=>{
+              const checks=modelChecks({...scene,meshes:[{...m,id:target.id}]},[target]);
+              const distance=m.position.reduce((sum,v,j)=>sum+Math.abs(v-target.position[j]),0);
+              return {checks,distance,complete:checks.every(([,ok])=>ok)};
+            });
+            const match=candidates.sort((a,b)=>Number(b.complete)-Number(a.complete)||a.distance-b.distance)[0];
+            const next=match?.checks.find(([,ok])=>!ok)?.[0];
+            return <div key={target.id} className={match?.complete?'text-teal-300':'text-slate-300'}>
+              {match?.complete?'✓ ':'○ '}{index+1}. {target.name} · {target.type}
+              {!match?.complete&&<div className="pl-3 text-sky-200 leading-relaxed">XYZ {[target.position[0],target.position[2],target.position[1]].join(' / ')}<br/>Scale {[target.scale[0],target.scale[2],target.scale[1]].join(' / ')}<br/>{target.finish}{target.bevel?' · Bevel':''}{target.mirrorX?' · Mirror X':''}</div>}
+              {next&&match.distance<.12&&<div className="pl-3 text-amber-200">Check {next.toLowerCase()}</div>}
+            </div>;
+          })}
+          {scene.meshes.length===0&&<p className="text-orange-200">Press Shift + A to add your first shape.</p>}
+        </div>}
         {activeObject && <div className="border-t border-white/10 mt-2 pt-2 space-y-2 px-1">
           <input key={activeObject.id+activeObject.name} aria-label="Object name" className="rounded-lg bg-black/30 px-2 py-2 text-white font-bold w-full" defaultValue={activeObject.name}
             maxLength={60} onKeyDown={e=>{

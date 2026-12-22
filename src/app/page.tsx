@@ -7,7 +7,7 @@ import { SecretUnlockListener } from '@/components/secret/SecretUnlockListener';
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="kc-dashboard min-h-screen flex flex-col">
       {/* Compact TopHud on mobile/tablet; desktop uses iconic Duolingo 3-column layout */}
       <div className="lg:hidden">
         <TopHud />

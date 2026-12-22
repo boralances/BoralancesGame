@@ -1,179 +1,84 @@
-export interface CodeRunResult {
-  logs: string[];
-  error?: string;
-  durationMs: number;
+export type Runtime='python'|'go'|'cpp'|'typescript'|'javascript';
+type Assets=Record<Runtime,string[]>;
+declare global {interface Window{keycraftWorkers?:Assets}}
+let loading:Promise<void>|undefined;
+async function assets(lang:Runtime){
+ if(!window.keycraftWorkers&&window.location?.protocol==='file:')throw Error('Missing embedded runtimes. Open the complete KeyCraft Studio HTML.');
+ if(!window.keycraftWorkers)await (loading??=new Promise<void>((resolve,reject)=>{
+   const s=document.createElement('script');s.src='/keycraft-runtimes.js';
+   s.onload=()=>resolve();s.onerror=()=>{loading=undefined;reject(Error('Runtime assets unavailable. Rebuild Studio.'))};
+   document.head.append(s);
+ }));
+ return window.keycraftWorkers![lang];
 }
-
-function evalSimpleExpr(expr: string, vars: Record<string, string | number>): string {
-  const trimmed = expr.trim();
-  // f-string: f"hello {name}"
-  const fMatch = trimmed.match(/^f["']([\s\S]*)["']$/);
-  if (fMatch) {
-    return fMatch[1].replace(/\{([^}]+)\}/g, (_, inner) => evalSimpleExpr(inner, vars));
-  }
-  // quoted string
-  const strMatch = trimmed.match(/^["'`]([\s\S]*)["'`]$/);
-  if (strMatch) return strMatch[1];
-
-  // variable lookup
-  if (Object.prototype.hasOwnProperty.call(vars, trimmed)) {
-    return String(vars[trimmed]);
-  }
-
-  // simple numeric arithmetic with known vars
-  const replaced = trimmed.replace(/\b[a-zA-Z_]\w*\b/g, (tok) =>
-    Object.prototype.hasOwnProperty.call(vars, tok) ? String(vars[tok]) : tok
-  );
-  if (/^[\d\s+\-*/().%]+$/.test(replaced)) {
-    try {
-      const val = Function(`"use strict"; return (${replaced});`)();
-      if (typeof val === 'number' && !Number.isNaN(val)) return String(val);
-    } catch {
-      // fall through
-    }
-  }
-  return trimmed;
-}
-
-export function runCodeSnippet(
-  language: 'python' | 'go' | 'javascript' | 'typescript' | 'cpp' | 'web' | 'html' | 'css',
-  code: string
-): CodeRunResult {
-  const start = performance.now();
-  const logs: string[] = [];
-
-  try {
-    if (language === 'javascript' || language === 'typescript' || language === 'web') {
-      const fakeConsole = {
-        log: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(' ')),
-        warn: (...args: unknown[]) => logs.push(`[warn] ${args.map((a) => String(a)).join(' ')}`),
-        error: (...args: unknown[]) => logs.push(`[error] ${args.map((a) => String(a)).join(' ')}`),
-      };
-      // Strip simple TS type annotations for quick execution
-      const jsCode = code
-        .replace(/:\s*(number|string|boolean|void|any)\b/g, '')
-        .replace(/\bexport\s+/g, '');
-      const fn = new Function('console', jsCode);
-      fn(fakeConsole);
-      if (logs.length === 0) logs.push('(Program finished with no console output)');
-    } else if (language === 'python') {
-      const vars: Record<string, string | number> = {};
-      const lines = code.split(/\r?\n/);
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line || line.startsWith('#')) continue;
-
-        const rangeMatch = line.match(/^for\s+(\w+)\s+in\s+range\((\d+)(?:,\s*(\d+))?\):$/);
-        if (rangeMatch) {
-          const iterVar = rangeMatch[1];
-          const lo = rangeMatch[3] ? Number(rangeMatch[2]) : 0;
-          const hi = rangeMatch[3] ? Number(rangeMatch[3]) : Number(rangeMatch[2]);
-          const bodyLines: string[] = [];
-          while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) {
-            i++;
-            bodyLines.push(lines[i].trim());
-          }
-          for (let n = lo; n < Math.min(hi, lo + 20); n++) {
-            vars[iterVar] = n;
-            for (const b of bodyLines) {
-              const pm = b.match(/^print\(([\s\S]+)\)$/);
-              if (pm) {
-                logs.push(
-                  pm[1]
-                    .split(',')
-                    .map((p) => evalSimpleExpr(p, vars))
-                    .join(' ')
-                );
-              }
-            }
-          }
-          continue;
-        }
-
-        const assignMatch = line.match(/^([a-zA-Z_]\w*)\s*=\s*(.+)$/);
-        if (assignMatch && !line.startsWith('print(')) {
-          const val = evalSimpleExpr(assignMatch[2], vars);
-          vars[assignMatch[1]] = /^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val;
-          continue;
-        }
-
-        const printMatch = line.match(/^print\(([\s\S]+)\)$/);
-        if (printMatch) {
-          const out = printMatch[1]
-            .split(',')
-            .map((p) => evalSimpleExpr(p, vars))
-            .join(' ');
-          logs.push(out);
-        }
-      }
-      if (logs.length === 0) logs.push('No supported print statements found. This simulator supports basic assignments and output.');
-    } else if (language === 'go') {
-      const vars: Record<string, string | number> = {};
-      const lines = code.split(/\r?\n/);
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line || line.startsWith('//')) continue;
-        const assign = line.match(/^(?:var\s+)?([a-zA-Z_]\w*)\s*:?=\s*(.+)$/);
-        if (assign) {
-          const val = evalSimpleExpr(assign[2], vars);
-          vars[assign[1]] = /^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val;
-          continue;
-        }
-        const pr = line.match(/^fmt\.Print(?:ln|f)?\(([\s\S]+)\)$/);
-        if (pr) {
-          logs.push(
-            pr[1]
-              .split(',')
-              .map((p) => evalSimpleExpr(p, vars))
-              .join(' ')
-          );
-        }
-      }
-      if (logs.length === 0) logs.push('No supported print statements found. This simulator supports basic assignments and output.');
-    } else if (language === 'cpp') {
-      const vars: Record<string, string | number> = {};
-      const lines = code.split(/\r?\n/);
-      for (const raw of lines) {
-        const line = raw.trim().replace(/;$/, '');
-        if (!line || line.startsWith('//') || line.startsWith('#')) continue;
-        const assign = line.match(
-          /^(?:const\s+)?(?:int|int32|float|double|auto|std::string)\s+([a-zA-Z_]\w*)\s*=\s*(.+)$/
-        );
-        if (assign) {
-          const cleaned = assign[2].replace(/f$/, '');
-          const val = evalSimpleExpr(cleaned, vars);
-          vars[assign[1]] = /^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val;
-          continue;
-        }
-        const coutMatch = line.match(/^std::cout\s*<<\s*([\s\S]+)$/);
-        if (coutMatch) {
-          const parts = coutMatch[1]
-            .split('<<')
-            .map((p) => p.trim())
-            .filter((p) => p !== 'std::endl' && p !== '"\\n"')
-            .map((p) => evalSimpleExpr(p, vars));
-          logs.push(parts.join(''));
-          continue;
-        }
-        const ueLog = line.match(/UE_LOG\([^,]+,\s*[^,]+,\s*TEXT\("([^"]+)"\)/);
-        if (ueLog) {
-          logs.push(`[UE_LOG] ${ueLog[1]}`);
-        }
-      }
-      if (logs.length === 0) logs.push('No supported print statements found. This simulator supports basic assignments and output.');
-    } else {
-      logs.push('HTML/CSS preview updated live.');
-    }
-
-    return {
-      logs,
-      durationMs: Math.max(1, Math.round(performance.now() - start)),
-    };
-  } catch (err) {
-    return {
-      logs,
-      error: err instanceof Error ? err.message : String(err),
-      durationMs: Math.max(1, Math.round(performance.now() - start)),
-    };
-  }
+const bodies:Record<Runtime,string>={
+ python:"const input=new TextEncoder().encode(stdin.endsWith('\\n')?stdin:stdin+'\\n');let i=0;const compiled=await WebAssembly.compile(wasm);const mp=await loadMicroPython({instantiateWasm:(imports,ready)=>ready(new WebAssembly.Instance(compiled,imports)),heapsize:4194304,stdin:()=>input[i++]??null,stdout:s=>write(s+'\\n'),stderr:s=>write(s+'\\n')});mp.runPython(code);",
+ go:"const go=new Go();const r=await WebAssembly.instantiate(wasm,go.importObject);go.run(r.instance);setStdin(stdin);globalThis.fs.writeSync=(fd,b)=>{write(new TextDecoder().decode(b));return b.length};const res=yaegi.eval(code);if(!res.success)throw Error(res.error);if(res.output)write(res.output);",
+ cpp:"const clean=code.replace(/\\bstd::(?=cout|cin|endl|cerr|fixed|setprecision)/g,'');const result=require(0).run(clean,stdin,{stdio:{write}});if(result)throw Error('Exit status '+result);",
+ javascript:"await execJS(code);",
+ typescript:"const r=ts.transpileModule(code,{reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.None}});if(r.diagnostics.length)throw Error(ts.flattenDiagnosticMessageText(r.diagnostics[0].messageText,' '));await execJS(r.outputText);"
+};
+const harness=String.raw`
+;globalThis.onmessage=async ({data:{code,stdin,binary}})=>{
+ let text='';
+ function write(v){if(text.length<64000)text+=String(v).slice(0,64000-text.length)}
+ function execJS(src){
+  const log=(...args)=>write(args.map(v=>typeof v==='object'?JSON.stringify(v):String(v)).join(' ')+'\n');
+  const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+  return AsyncFunction('console','stdin','"use strict";\n'+src)({log,info:log,warn:log,error:log},stdin);
+ }
+ try{
+  const wasm=binary?await new Response(new Blob([Uint8Array.from(atob(binary),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():null;
+  /*RUN*/
+  postMessage({channel:'kc-exit',text});
+ }catch(e){postMessage({channel:'kc-exit',error:text+String(e?.stack||e).slice(0,2000)})}
+};`;
+export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSignal):Promise<string>{
+ const [script,binary]=await assets(lang);
+ const source=script?await new Response(new Blob([Uint8Array.from(atob(script),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text():'';
+ if(signal?.aborted)throw Error('Stopped');
+ // A tiny classic worker can start on file:// without a module fetch.
+ const bootstrap=`onmessage=({data})=>{
+   try{Function(data.program)();globalThis.onmessage({data})}
+   catch(e){postMessage({channel:'kc-exit',error:'Runtime initialization: '+String(e)})}
+ };postMessage({channel:'ready'});`;
+ const program=source+'\n'+harness.replace('/*RUN*/',()=>bodies[lang]);
+ const disk=window.location?.protocol==='file:';
+ const portable='data:text/javascript;charset=utf-8,'+encodeURIComponent(bootstrap);
+ let url='';
+ const blobURL=()=>url ||=URL.createObjectURL(new Blob([bootstrap],{type:'text/javascript'}));
+ try{
+  return await new Promise<string>((resolve,reject)=>{
+   let worker:Worker|undefined,started=false,closed=false;
+   let startup:ReturnType<typeof setTimeout>|undefined;
+   const stop=()=>finish('Stopped');
+   const timer=setTimeout(()=>finish('Time limit reached (12 seconds).'),12000);
+   function finish(error?:string,text=''){
+     if(closed)return;
+     closed=true;clearTimeout(startup);clearTimeout(timer);worker?.terminate();signal?.removeEventListener('abort',stop);
+     if(error)reject(Error(error));else resolve(text);
+   }
+   function launch(fallback=false){
+     function failed(message:string){
+       clearTimeout(startup);worker?.terminate();
+       if(!fallback&&!started&&!closed){launch(true);return}
+       finish(lang+' '+(started?'execution':'worker startup')+' failed. '+(message||'This browser blocked local workers. Open Studio in a current Chrome or Edge window.'));
+     }
+     try{
+       const w=new Worker(disk!==fallback?portable:blobURL());
+       worker=w;
+       startup=setTimeout(()=>failed('No startup response.'),2400);
+       w.onmessage=({data})=>{
+         if(w!==worker||closed)return;
+         if(data?.channel==='ready'&&!started){
+           clearTimeout(startup);started=true;w.postMessage({program,code,stdin,binary});
+         }else if(data?.channel==='kc-exit')finish(data.error,data.text);
+       };
+       w.onerror=e=>{e.preventDefault();if(w===worker)failed(e.message)};
+     }catch(e){failed(String(e))}
+   }
+   signal?.addEventListener('abort',stop);
+   launch();
+  });
+ }finally{if(url)URL.revokeObjectURL(url)}
 }
