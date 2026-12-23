@@ -1,4 +1,6 @@
 'use client';
+import {useReport} from "@/components/lesson/liveFeed";
+import {modelAdvice} from "@/data/lessons/liveCoach";
 
 import {modelChecks} from '@/data/lessons/workshops';
 import {grouped,selection,selectMesh,finishes} from './groups';
@@ -124,6 +126,7 @@ export default function BlenderSandbox({
     setDeleteMenuOpen(false);
   },[onStateChange]);
   const [inspector,setInspector] = useState(true);
+  useReport('blender',c=>modelAdvice(scene,inspector,addMenuOpen,activeObject?.id,c),[scene,inspector,addMenuOpen]);
   const [showGrid, setShowGrid] = useState(true);
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('studio');
 
@@ -814,7 +817,7 @@ export default function BlenderSandbox({
       {/* Blender 4.x Top Viewport Header */}
       <div inert={!!modalTransform} className="model-header z-20 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center max-w-full overflow-x-auto whitespace-nowrap gap-1.5 pointer-events-auto">
-          <button disabled={!!modalTransform || !activeObject} onClick={toggleMode} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 text-orange-300 border-orange-400/30">
+          <button disabled={!!modalTransform || !activeObject} data-guide="mode" onClick={toggleMode} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 text-orange-300 border-orange-400/30">
             <Box className="w-3.5 h-3.5" />
             {scene.mode === 'edit' ? 'Edit Mode' : 'Object Mode'}
             <kbd className="ml-1 px-1 py-0.5 text-[10px] rounded bg-white/10 text-slate-200 font-mono">
@@ -829,12 +832,12 @@ export default function BlenderSandbox({
               Z
             </kbd>
           </button>
-          <button disabled={!!modalTransform} className="studio-tool" onClick={() => {
+          <button data-guide="add" disabled={!!modalTransform} className="studio-tool" onClick={() => {
             setDeleteMenuOpen(false);
             setShadingPieOpen(false);
             setAddMenuOpen(v => !v);
           }}>+ Mesh</button>
-          <button className="studio-tool" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}>Inspector</button>
+          <button className="studio-tool" data-guide="inspector" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}>Inspector</button>
           <button className="studio-tool" aria-pressed={showGrid} onClick={() => setShowGrid(v => !v)}>Grid</button>
           <button
             className="studio-tool"
@@ -908,7 +911,7 @@ export default function BlenderSandbox({
 
       <div inert={!!modalTransform} role="toolbar" aria-label="Modeling tools" className="model-tools overflow-auto z-10 gap-1 p-1.5">
         <div className="flex gap-1">
-          <button className="studio-tool !px-2 disabled:opacity-40" disabled={!!modalTransform||!history.current.past.length} title="Undo (Ctrl+Z)" aria-label="Undo" onClick={()=>restore(false)}>↶</button>
+          <button className="studio-tool !px-2 disabled:opacity-40" disabled={!!modalTransform||!history.current.past.length} title="Undo (Ctrl+Z)" data-guide="undo" aria-label="Undo" onClick={()=>restore(false)}>↶</button>
           <button className="studio-tool !px-2 disabled:opacity-40" disabled={!!modalTransform||!history.current.future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" onClick={()=>restore(true)}>↷</button>
         </div>
         <button className="studio-tool" aria-pressed={!tool} onClick={()=>setTool(null)}>Select</button>
@@ -917,7 +920,7 @@ export default function BlenderSandbox({
           ['grab','Move','G',Move3D],['rotate','Rotate','R',Rotate3D],
           ['scale','Scale','S',Scaling],['extrude','Extrude','E',Box],['inset','Inset','I',SquareDashed]
         ] as const).map(([kind,label,key,Icon])=>
-          <button key={kind} type="button" title={label+' ('+key+')'} aria-label={label}
+          <button data-guide={kind} key={kind} type="button" title={label+' ('+key+')'} aria-label={label}
             aria-pressed={modalTransform ? modalTransform.kind===kind : scene.mode==='object' && tool===kind}
             disabled={!activeObject || !!modalTransform || ((kind==='extrude'||kind==='inset') && scene.mode!=='edit')}
             className="p-2 flex items-center gap-2 text-xs rounded-lg text-slate-200 hover:bg-white/10 aria-pressed:bg-orange-500/30 disabled:opacity-40"
@@ -956,7 +959,7 @@ export default function BlenderSandbox({
             scene.meshes.filter(m=>m.name.toLowerCase().includes(query.trim().toLowerCase())).map((m) => (
               <div key={m.id} className="flex items-center gap-1">
                 <button
-                  title="Double-click to focus"
+                  data-guide={"obj-"+m.id} title="Double-click to focus"
                   aria-pressed={selection(scene).includes(m.id)}
                   onDoubleClick={()=>setRequest({action:'selection'})}
                   type="button"
@@ -974,7 +977,7 @@ export default function BlenderSandbox({
                 </button>
                 <button
                   type="button"
-                  title={m.hidden ? 'Show object' : 'Hide object (H)'}
+                  data-guide={"eye-"+m.id} title={m.hidden ? 'Show object' : 'Hide object (H)'}
                   onClick={(e) => {
                     blurOnClick(e);
                     commitScene((prev) => ({
@@ -1022,7 +1025,7 @@ export default function BlenderSandbox({
             }}/>
           <div className="flex gap-1">
             <button className="studio-tool flex-1" onClick={()=>setRequest({action:'selection'})}>Focus</button>
-            <button className="studio-tool flex-1" onClick={()=>setDeleteMenuOpen(true)}>Delete</button>
+            <button className="studio-tool flex-1" data-guide="delete" onClick={()=>setDeleteMenuOpen(true)}>Delete</button>
           </div>
           <div className="text-xs font-bold text-white">Transform</div>
           <div className="grid grid-cols-4 gap-1 text-right font-mono text-[10px] text-slate-300">
@@ -1034,7 +1037,7 @@ export default function BlenderSandbox({
                   const factor = field==='rotation' ? 180/Math.PI : 1;
                   const value = Number((activeObject[field][axis]*factor).toFixed(3));
                   return <input type="number" key={activeObject.id+field+axis+value}
-                    aria-label={field+' '+['X','Z','Y'][axis]} step={field==='rotation'?5:0.1}
+                    data-guide={field+axis} aria-label={field+' '+['X','Z','Y'][axis]} step={field==='rotation'?5:0.1}
                     className="min-w-0 rounded bg-black/35 text-center py-1 text-xs focus:bg-orange-950"
                     defaultValue={value} disabled={!!modalTransform}
                     onFocus={e=>e.currentTarget.select()}
@@ -1059,7 +1062,7 @@ export default function BlenderSandbox({
           <div className="text-[11px] text-slate-300">Material · {activeObject.color}</div>
           <div className="flex justify-between">
             {['#dbeafe','#64748b','#f97316','#facc15','#34d399','#38bdf8','#a78bfa'].map(color =>
-              <button key={color} title={color} aria-label={'Material '+color} disabled={!!modalTransform}
+              <button data-guide={"finish-"+color} key={color} title={color} aria-label={'Material '+color} disabled={!!modalTransform}
                 className="size-4 rounded-full aria-pressed:ring-2 ring-white ring-offset-2 ring-offset-slate-900"
                 aria-pressed={activeObject.color === color && scene.shading === 'material'} style={{background:color}}
                 onClick={() => commitScene(prev => ({...prev, shading:'material', lastAction:'material-color',
@@ -1144,16 +1147,16 @@ export default function BlenderSandbox({
           </div>
           <div className="text-xs text-slate-300">{selection(scene).length} selected · Shift + click to group</div>
           {scene.guide&&<button className="studio-tool" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</button>}
-          <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
+          <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button data-guide={"finish-"+finish} key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
           <div className="border-t border-white/10 pt-2 space-y-1.5">
             <div className="text-xs font-bold text-white">Modifier stack</div>
-            <div className="grid grid-cols-2 gap-1">{(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><button key={k} aria-pressed={!!activeObject[k]} className="studio-tool capitalize aria-pressed:text-cyan-300" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</button>)}</div>
+            <div className="grid grid-cols-2 gap-1">{(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><button key={k} data-guide={k} aria-pressed={!!activeObject[k]} className="studio-tool capitalize aria-pressed:text-cyan-300" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</button>)}</div>
             <div className="flex gap-1">{[0,2,1].map((axis,i)=><label key={axis} className="min-w-0 text-xs">Δ{'XYZ'[i]}<input className="w-full bg-slate-800 rounded p-1" type="number" step=".1" key={activeObject.id+':'+activeObject.arrayOffset?.[axis]} defaultValue={(activeObject.arrayOffset??[1.35,0,0])[axis]} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const a:BlenderMesh['arrayOffset']=[...(activeObject.arrayOffset??[1.35,0,0])];if(!Number.isFinite(e.target.valueAsNumber))return;a[axis]=e.target.valueAsNumber;commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,arrayOffset:a}:m)}))}}/></label>)}</div>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 className="studio-tool flex-1 !py-1 text-[11px]"
-                aria-pressed={Boolean(activeObject.mirrorX)}
+                data-guide="mirrorX" aria-pressed={Boolean(activeObject.mirrorX)}
                 onClick={() =>
                   commitScene((prev) => ({
                     ...prev,
@@ -1169,7 +1172,7 @@ export default function BlenderSandbox({
               <button
                 type="button"
                 className="studio-tool flex-1 !py-1 text-[11px]"
-                aria-pressed={(activeObject.arrayCount ?? 1) > 1}
+                data-guide="array" aria-pressed={(activeObject.arrayCount ?? 1) > 1}
                 onClick={() =>
                   commitScene((prev) => ({
                     ...prev,
@@ -1211,7 +1214,7 @@ export default function BlenderSandbox({
           <div className="space-y-0.5">
             {PRIMITIVE_MENU.map((item) => (
               <button
-                key={item.type}
+                data-guide={"shape-"+item.type} key={item.type}
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);

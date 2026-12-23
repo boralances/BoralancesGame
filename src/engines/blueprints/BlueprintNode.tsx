@@ -74,7 +74,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                       title={inPin.label + " · " + inPin.type}
                       type="target"
                       position={Position.Left}
-                      id={inPin.id}
+                      data-guide={"pin-"+id+inPin.id} id={inPin.id}
                       style={{
                         left: -10,
                         width: 24,
@@ -94,7 +94,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                     {inPin.fieldKey && (inPin.type === 'string'||inPin.type==='vector') && (
                       <input
                         type="text"
-                        value={String(nodeData.values[inPin.fieldKey] ?? '')}
+                        data-guide={"field-"+id+inPin.fieldKey} value={String(nodeData.values[inPin.fieldKey] ?? '')}
                         onKeyDown={(e) => e.stopPropagation()}
                         onChange={(e) =>
                           nodeData.onValueChange?.(id, inPin.fieldKey!, e.target.value)
@@ -106,7 +106,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                       <input
                         type="number"
                         step="0.1"
-                        value={Number(nodeData.values[inPin.fieldKey] ?? 0)}
+                        data-guide={"field-"+id+inPin.fieldKey} value={Number(nodeData.values[inPin.fieldKey] ?? 0)}
                         onKeyDown={(e) => e.stopPropagation()}
                         onChange={(e) =>
                           nodeData.onValueChange?.(id, inPin.fieldKey!, Number(e.target.value))
@@ -117,7 +117,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                     {inPin.fieldKey && inPin.type === 'bool' && (
                       <input
                         type="checkbox"
-                        checked={Boolean(nodeData.values[inPin.fieldKey])}
+                        data-guide={"field-"+id+inPin.fieldKey} checked={Boolean(nodeData.values[inPin.fieldKey])}
                         onChange={(e) =>
                           nodeData.onValueChange?.(id, inPin.fieldKey!, e.target.checked)
                         }
@@ -135,7 +135,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                     {outPin.fieldKey && outPin.type === 'bool' && (
                       <input
                         type="checkbox"
-                        checked={Boolean(nodeData.values[outPin.fieldKey])}
+                        data-guide={"field-"+id+outPin.fieldKey} checked={Boolean(nodeData.values[outPin.fieldKey])}
                         onChange={(e) =>
                           nodeData.onValueChange?.(id, outPin.fieldKey!, e.target.checked)
                         }
@@ -152,7 +152,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                       title={outPin.label + " · " + outPin.type}
                       type="source"
                       position={Position.Right}
-                      id={outPin.id}
+                      data-guide={"pin-"+id+outPin.id} id={outPin.id}
                       style={{
                         right: -10,
                         width: 24,

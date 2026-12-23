@@ -1,4 +1,6 @@
 'use client';
+import {StepCoach} from '@/components/lesson/StepCoach';
+import {lessonCues} from '@/data/lessons/coachSteps';
 import Link from 'next/link';
 import {useState,useCallback,useMemo} from 'react';
 import {StudioIcon} from '@/components/icons/StudioIcons';
@@ -33,7 +35,7 @@ export default function Jobs(){
  <aside className="lg:w-80 p-5 space-y-4 lg:overflow-auto border-r border-slate-700">
  <button className="studio-tool" onClick={()=>select(-1)}>← Contracts</button>
  <p className="text-xs text-cyan-300 font-mono">{board[index].client} / {tiers[level-1]}</p>
- <h1 className="font-bold text-2xl">{job.title}</h1><p className="text-sm text-slate-200">{job.instruction}</p>
+ <h1 className="font-bold text-2xl">{job.title}</h1><StepCoach challenge={job} key={job.id} compact track={job.track} steps={lessonCues(job)} brief={job.instruction}/>
  <div className="text-xs text-slate-300">{job.hint}</div>
  <h2 className="font-bold">Client QA · {ms}</h2>
  <div aria-live="polite" className="space-y-2 text-sm">{qa.length?qa.map(([label,ok],i)=><p className={ok?'text-emerald-300':'text-rose-200'} key={i}>{ok?'✓':'×'} {label}</p>):job.track==='blueprints'?'Compile & Play to test the ticket.':'Edit the project to run checks.'}</div>

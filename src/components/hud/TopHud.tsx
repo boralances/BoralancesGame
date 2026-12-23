@@ -101,7 +101,7 @@ export function TopHud() {
               </span>
             </div>
             <div className="text-[10px] font-mono text-slate-400 mt-0.5">
-              1,000-Level Creator Academy
+              Learn by making
             </div>
           </div>
         </Link>
@@ -236,7 +236,7 @@ export function TopHud() {
               setStatsOpen((v) => !v);
             }}
             className="liquid-glass p-2 rounded-xl text-slate-300 hover:text-cyan-200 transition"
-            title="Training Telemetry"
+            title="Your progress"
           >
             <BarChart3 className="w-4 h-4" />
           </button>
@@ -244,7 +244,7 @@ export function TopHud() {
           {statsOpen && (
             <div className="absolute right-0 top-12 w-64 liquid-glass-strong rounded-2xl p-3.5 shadow-2xl border-white/15 z-50">
               <div className="text-xs font-extrabold uppercase tracking-wider text-cyan-300 mb-2.5">
-                Performance Telemetry
+                Your practice so far
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="p-2 rounded-xl bg-white/5 border border-white/10">

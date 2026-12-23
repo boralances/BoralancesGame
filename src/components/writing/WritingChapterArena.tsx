@@ -1,5 +1,6 @@
 'use client';
 
+import Sprout from '@/components/icons/Sprout';
 import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -74,6 +75,8 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const [shieldErrors, setShieldErrors] = useState(0);
   const [heartLostToast, setHeartLostToast] = useState(false);
   const [keyStreak, setKeyStreak] = useState(0);
+  const [quiet,setQuiet]=useState(false);
+  const [race,setRace]=useState(false);
   const [lastWasError, setLastWasError] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ghostPct, setGhostPct] = useState(0);
@@ -150,20 +153,10 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
     [nextChar]
   );
 
-  // Mascot Coach reactive speech
-  const mascotLine = useMemo(() => {
-    if (pageDone) {
-      return pageDone.beatGhost
-        ? 'AMAZING! You outran the Ghost Pacer! ★★★'
-        : 'Awesome finish! Press Enter for the next page!';
-    }
-    if (lastWasError) return 'No worries! Relax your wrists and tap cleanly.';
-    if (keyStreak >= 20) return `UNSTOPPABLE! ${keyStreak}x combo — pure flow state! ⚡`;
-    if (keyStreak >= 10) return `You're ON FIRE! ${keyStreak}x streak! 🔥`;
-    if (running && wpm >= (currentPage?.targetWpm ?? 30)) return 'Blazing past target WPM! Keep going!';
-    return 'Rest index fingers on F & J — type the glowing key!';
-  }, [currentPage?.targetWpm, keyStreak, lastWasError, pageDone, running, wpm]);
-
+  const nextKey=nextChar===' '?'Space':nextChar;
+  const coachTitle=pageDone? (pageDone.accuracy===100?'Every key was right.':'You finished the page.'):
+    lastWasError&&safeStopOnError?'Take a breath and try that key again.':
+    !running?'Start when you’re ready.':keyStreak>=12?'That’s a steady rhythm.':lastWasError?'Keep going at your own pace.':'One key at a time.';
   const speakTarget = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !targetText) return;
     window.speechSynthesis.cancel();
@@ -316,25 +309,25 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#070a14] text-slate-100">
+    <div className="typing-room min-h-screen flex flex-col text-slate-100" data-quiet={quiet}>
       {/* Iconic Duolingo Top Lesson Header */}
       <header className="shrink-0 px-4 py-3 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
           <Link
             href="/"
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition"
-            title="Exit to Writing Path"
+            aria-label="Back to typing lessons" title="Back to typing lessons"
           >
             <X className="w-5 h-5" />
           </Link>
 
-          {/* Glossy Duolingo Feather Green Progress Bar */}
-          <div className="flex-1 max-w-xl duo-progress-bar">
+          <span className="typing-location">Typing · {pageIdx+1} of {data.pages.length}</span>
+          <div className="flex-1 max-w-xl duo-progress-bar" role="progressbar" aria-label="Page progress" aria-valuenow={progressPct}>
             <div className="duo-progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
 
           <div className="flex items-center gap-2.5">
-            {keyStreak >= 3 && (
+            {!quiet && keyStreak >= 3 && (
               <span className="px-2.5 py-1 rounded-xl bg-orange-500/25 border border-orange-400/50 text-orange-200 text-xs font-extrabold flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
                 {keyStreak}x
@@ -399,53 +392,35 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       )}
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-4 space-y-3.5">
-        {/* Mascot Coach + Telemetry Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-b from-[#58CC02] to-[#46A302] border-b-4 border-[#2f6f00] flex items-center justify-center text-2xl shadow-lg">
-              <StudioIcon name="🦉"/>
-            </div>
-            <div className="liquid-glass rounded-2xl px-3.5 py-2 text-xs font-bold text-slate-100 border-white/15">
-              {mascotLine}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
-            <span className="px-2.5 py-1.5 rounded-xl bg-white/6 border border-white/10 font-extrabold text-cyan-300">
-              {wpm} WPM
-            </span>
-            <span className="px-2.5 py-1.5 rounded-xl bg-white/6 border border-white/10 font-extrabold text-emerald-300">
-              {accuracy}%
-            </span>
-            <span className="px-2.5 py-1.5 rounded-xl bg-white/6 border border-white/10 font-extrabold">
-              <span className="text-emerald-400">{correctHits}</span>/
-              <span className="text-rose-400">{errorHits}</span>
-            </span>
-            <span className="px-3 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/50 font-extrabold text-sky-100">
-              {formatTimer(elapsedSec)}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                resetPage();
-              }}
-              className="p-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-slate-200"
-              title="Restart Page"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+        <div className="practice-heading">
+          <div><small>Part {data.part.partNumber} · Chapter {data.chapter.chapterNumber}</small><h1>{currentPage.title}</h1></div>
+          <div className="practice-modes">
+            <button aria-pressed={quiet} onClick={e=>{blurOnClick(e);setQuiet(v=>!v)}}>Quiet view</button>
+            {!quiet&&<button aria-pressed={race} onClick={e=>{blurOnClick(e);setRace(v=>!v)}}>Pace race</button>}
+            <button aria-label="Restart this page" title="Restart this page" onClick={e=>{blurOnClick(e);resetPage()}}><RotateCcw size={16}/></button>
           </div>
         </div>
-
-        {/* Live Ghost Pace Race Bar (You vs Target WPM Ghost!) */}
+        <section className="practice-coach">
+          <Sprout happy={!!pageDone||keyStreak>=12}/>
+          <div className="coach-words">
+            <h2>{coachTitle}</h2>
+            {pageDone?<p>{pageDone.accuracy}% accuracy · {pageDone.wpm} words per minute</p>:
+              <p>{!running?'Rest your index fingers on F and J. ':''}{nextMapping?.label} <span aria-hidden="true">·</span> <kbd>{nextKey}</kbd></p>}
+          </div>
+          {!quiet&&<dl className="practice-stats">
+            <div><dt>WPM</dt><dd>{totalHits?wpm:'–'}</dd></div>
+            <div><dt>Accuracy</dt><dd>{totalHits?accuracy+'%':'–'}</dd></div>
+            <div><dt>Time</dt><dd>{formatTimer(elapsedSec)}</dd></div>
+          </dl>}
+        </section>
+        {race&&!quiet&&<>
         <div className="duo-card px-4 py-2.5 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono">
             <span className="font-bold text-slate-300">
-              <StudioIcon name="⚡"/> Ghost Pace Race — Target {currentPage.targetWpm} WPM
+              <StudioIcon name="⚡"/> Your target · {currentPage.targetWpm} WPM
             </span>
             <span className="text-emerald-300 font-bold">
-              <StudioText text={String(progressPct >= ghostPct ? `${safeMascot} Leading!` : '👻 Ghost Ahead!')}/>
+              <StudioText text={String(progressPct >= ghostPct ? 'On pace' : 'A little behind pace')}/>
             </span>
           </div>
           <div className="relative h-4 rounded-full bg-slate-900/90 border border-white/10 overflow-hidden">
@@ -470,9 +445,10 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
           </div>
         </div>
 
+        </>}
         {/* Character-Tape Typing Card (ON FIRE Aura at 12+ Combo!) */}
         <div
-          className={`duo-card p-6 sm:p-7 min-h-[128px] flex flex-col justify-center gap-3 transition-shadow ${
+          className={`duo-card typing-sheet p-5 min-h-[128px] flex flex-col justify-center gap-3 transition-shadow ${
             isOnFire
               ? 'border-amber-400/80 shadow-[0_0_36px_rgba(251,191,36,0.35)]'
               : 'border-cyan-400/30'
@@ -480,7 +456,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-mono font-bold text-slate-400">
-              Part {data.part.partNumber} • Ch {data.chapter.chapterNumber} • {currentPage.title}
+              {typed.length} of {targetText.length} characters
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -495,7 +471,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
                     : 'bg-white/5 border-white/10 text-slate-400'
                 }`}
               >
-                <Delete className="w-3 h-3" /> Backspace: {safeBackspace ? 'On' : 'Off'}
+                <Delete className="w-3 h-3" /> Backspace · {safeBackspace ? 'On' : 'Off'}
               </button>
               <button
                 type="button"
@@ -509,22 +485,22 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
                     : 'bg-white/5 border-white/10 text-slate-400'
                 }`}
               >
-                <Hand className="w-3 h-3" /> Stop on Error: {safeStopOnError ? 'On' : 'Off'}
+                <Hand className="w-3 h-3" /> Retry mistakes · {safeStopOnError ? 'On' : 'Off'}
               </button>
             </div>
           </div>
 
-          <div className="font-mono text-2xl sm:text-3xl leading-relaxed tracking-wider break-words select-none">
+          <div className="typing-tape font-mono select-none">
             {targetText.split('').map((ch, idx) => {
-              let cls = 'text-slate-300';
+              let cls = 'waiting';
               if (idx < typed.length) {
                 cls =
                   typed[idx] === ch
-                    ? 'text-[#58CC02]'
-                    : 'text-rose-100 bg-rose-500/55 rounded px-0.5';
+                    ? 'typed-ok'
+                    : 'typed-miss';
               } else if (idx === typed.length) {
                 cls =
-                  'bg-[#1CB0F6] text-slate-950 font-extrabold rounded px-1 shadow-[0_0_16px_rgba(28,176,246,0.85)]';
+                  'typing-current';
               }
               return (
                 <span key={idx} className={cls}>
@@ -536,10 +512,10 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         </div>
 
         {/* 10-Page Selector Strip with Stars */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="typing-pages flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            disabled={pageIdx === 0}
+            aria-label="Previous page" disabled={pageIdx === 0}
             onClick={(e) => {
               blurOnClick(e);
               setPageIdx((i) => Math.max(0, i - 1));
@@ -553,7 +529,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
             const active = idx === pageIdx;
             return (
               <button
-                key={p.pageNumber}
+                key={p.pageNumber} aria-current={active?"step":undefined} aria-label={"Page "+p.pageNumber+", "+stars+" stars"}
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -576,7 +552,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
           })}
           <button
             type="button"
-            disabled={pageIdx >= data.pages.length - 1}
+            aria-label="Next page" disabled={pageIdx >= data.pages.length - 1}
             onClick={(e) => {
               blurOnClick(e);
               setPageIdx((i) => Math.min(data.pages.length - 1, i + 1));
@@ -604,13 +580,13 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
               <CheckCircle2 className="w-9 h-9 text-[#58CC02]" />
               <div>
                 <div className="text-base font-extrabold text-white flex items-center gap-2">
-                  Page {currentPage.pageNumber} Complete!
+                  Page {currentPage.pageNumber} done
                   <span className="text-[#FFC800] tracking-widest">
                     <StudioText text={String('★'.repeat(pageDone.stars))}/>
                   </span>
                   {pageDone.beatGhost && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-[10px] font-mono text-amber-300 flex items-center gap-1">
-                      <Zap className="w-3 h-3 fill-amber-300" /> BEAT THE GHOST!
+                      <Zap className="w-3 h-3 fill-amber-300" /> Above target
                     </span>
                   )}
                 </div>
@@ -633,7 +609,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
               </button>
             ) : (
               <Link href="/" className="duo-btn duo-btn-gold px-6 py-3 text-xs uppercase tracking-wider">
-                Chapter Complete! Back to Path
+                {pagesCompletedInChapter===data.pages.length?'Chapter complete · Back to path':'Back to your path'}
               </Link>
             )}
           </div>
@@ -641,7 +617,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       )}
       {heartLostToast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-rose-600/95 border border-rose-300/60 text-white text-xs font-extrabold shadow-xl">
-          <StudioIcon name="💔"/> -1 Heart! Accuracy Shield broke — watch your typos!
+          <StudioIcon name="💔"/> One heart used. Slow down and follow the highlighted key.
         </div>
       )}
 

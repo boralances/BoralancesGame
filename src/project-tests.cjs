@@ -5,6 +5,28 @@ require('module')._resolveFilename=function(name,...args){
 };
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 const {functionLabs}=require('./data/lessons/functionLabs');
+{
+ const saved=new Map();
+ const file=require.resolve('./store/useGameStore');
+ global.window={localStorage:{
+   getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)
+ }};
+ const reload=()=>{delete require.cache[file];return require(file).useGameStore.getState()};
+ const id='code-python-1',lab='lab-python-start-0',score={accuracy:100,xpEarned:90,avgMs:800};
+ const times=[800];
+ reload().saveCodingStep(id,times,30);
+ times.push(750);
+ assert.deepEqual(reload().codingProgress[id],{times:[800],step:1,xp:30});
+ reload().saveCodingStep(id,times,60);
+ assert.equal(reload().codingProgress[id].step,2);
+ for(const key of [id,lab,lab])reload().completeLesson(key,score);
+ assert.equal(reload().codingProgress[id],undefined);
+ assert.deepEqual(reload().completedLessonIds,[id,lab]);
+ delete require.cache[file];
+ delete global.window;
+ console.log('VS Code checkpoints, reload and replay counts passed');
+}
+
 for(const lang of ['web','go','python','cpp']){
   for(const {challenges:[c]} of functionLabs(lang)){
     const code=c.initialFile.code;
@@ -46,6 +68,8 @@ assert(simulateRun(level,['survey','faceGoal','traverse','traverse']).won);
 assert(simulateRun(level,['turnLeft','strafeRight','turnRight','traverse']).won);
 assert(simulateRun(level,['move','reverse','move','traverse']).won);
 assert.equal(simulateRun(level,['move','avoid']).frames[2].dir,3);
+const {modelAdvice,graphAdvice,codeAdvice,questAdvice}=require('./data/lessons/liveCoach');
+const {routePlan,routeCues,lessonCues}=require('./data/lessons/coachSteps');
 const {exerciseLevel,exerciseError}=require('./engines/world3d/exercises');
 for(let n=1;n<=2000;n++){
  const base=getWorld3DLevel(n);
@@ -53,6 +77,19 @@ for(let n=1;n<=2000;n++){
   const q=exerciseLevel(base,i);
   const plan=i===2?['survey','turnAround',...base.solution.map(a=>a==='move'?'traverse':a)]:
     i===1?base.solution.map(a=>a==='turnLeft'?'turnRight':a==='turnRight'?'turnLeft':a):base.solution;
+  assert.deepEqual(routePlan(q,i),plan);
+  const cues=routeCues(q,i,'blocks');
+  if(n===1&&i===0){
+    const wrongTurn=questAdvice(q,i,'blocks',compileBlocks([{type:'move'},{type:'turnLeft'}]),cues);
+    assert.equal(wrongTurn.target,'block-1');
+    assert.match(wrongTurn.note,/1 left/);
+  }
+  assert.equal(questAdvice(q,i,'blocks',{actions:plan},cues).target,'quest-run');
+  if(i===2)assert(questAdvice(q,i,'blocks',compileBlocks([{type:'move'}]),cues).wrong);
+  for(const mode of ['blocks','blueprints','js','python']){
+    const steps=routeCues(q,i,mode);
+    assert(steps.length>3&&steps.every(s=>s.body&&!s.body.includes('undefined')));
+  }
   assert(!exerciseError(i,q.optimalSteps,plan)&&simulateRun(q,plan).won,'exercise '+n+'/'+i);
   if(i)assert(exerciseError(i,q.optimalSteps,[...plan,'scan']));
  }
@@ -232,6 +269,7 @@ async function checkGraph(c,edges){
   assert.equal(lesson.challenges.length,3);
   const seed=Array.from(base.id).reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7);
   for(const [i,c] of lesson.challenges.entries()){
+   assert(lessonCues(c).every(s=>s.title&&s.body),base.id);
    const n=seed+i*107;
    counts[c.track]++;
    if(c.track==='blender'){
@@ -239,16 +277,28 @@ async function checkGraph(c,edges){
     assert(!s.meshes.length&&!c.validate(s));
     const meshes=s.guide.map((m,k)=>({...m,id:'user-'+k})).reverse();
     assert(c.validate({...s,meshes}),base.id);
+    assert.equal(modelAdvice(s,true,false,null,c).target,'add');
+    assert.equal(modelAdvice({...s,meshes},true,false,null,c).target,'');
+    const changed=structuredClone(meshes);
+    changed.at(-1).position[2]+=2;
+    assert.equal(modelAdvice({...s,meshes:changed},true,false,changed.at(-1).id,c).target,'position2');
     assert(!c.validate({...s,meshes:meshes.slice(1)}));
    }else if(c.track==='blueprints'){
     assert(!c.initialNodes.length&&!c.initialEdges.length);
     const {nodes,edges}=graph(n,i);
+    const advise=links=>graphAdvice(nodes,links,false,'',null,c,lessonCues(c));
+    assert.equal(advise(edges).target,'test');
+    assert(advise(edges.slice(1)).target.startsWith('pin-'));
     const ids=new Map(nodes.map((node,k)=>[node.id,'custom-'+k]));
     await checkGraph({...c,initialNodes:nodes.map(v=>({...v,id:ids.get(v.id)}))},
       edges.map(e=>({...e,source:ids.get(e.source),target:ids.get(e.target)})));
    }else{
     const f=c.initialFile;
     assert(f.runCases?.length);
+    const cues=lessonCues(c);
+    assert(codeAdvice('def incorrect_name(x):','',false,false,c,cues).wrong);
+    assert(codeAdvice('x','Syntax error',false,false,c,cues).wrong);
+    assert.equal(codeAdvice('','',false,false,c,cues).index,0);
     assert(!c.validate({code:'',lastShortcut:null}));
     const verifies=code=>f.test(code).every(r=>r.expected===r.value);
     assert.equal(f.code,'');
@@ -288,6 +338,11 @@ async function checkGraph(c,edges){
  const {controls,playCourse}=require('./engines/blueprints/runner');
  const {createBlueprintNode}=require('./engines/blueprints/nodeCatalog');
  assert.equal(labs.length,142);
+ for(const entry of labs)for(const c of entry.challenges){
+   const steps=lessonCues(c);
+   assert(steps.length>=3&&steps.every(s=>s.title&&s.body),entry.id);
+ }
+ console.log('Coach guides verified for 142 projects and all Quest modes');
  for(const lab of labs)assert.equal(getLessonById(lab.id),lab);
  for(const lab of sculptures){
   const c=lab.challenges[0],s=c.initialScene;

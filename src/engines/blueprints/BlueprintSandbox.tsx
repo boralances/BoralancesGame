@@ -1,4 +1,6 @@
 'use client';
+import {useReport} from "@/components/lesson/liveFeed";
+import {graphAdvice} from "@/data/lessons/liveCoach";
 
 import {scenarios} from '@/data/lessons/workshops';
 import {arrangeGraph} from './arrange';
@@ -486,6 +488,7 @@ function BlueprintCanvasInner({
   }, [emitState, showToast, soundEnabled]);
 
   const signature=JSON.stringify([nodes.map(n=>[n.id,n.data.kind,n.data.values]),edges.map(e=>[e.source,e.sourceHandle,e.target,e.targetHandle])]);
+  useReport('blueprints',(c,steps)=>graphAdvice(nodes,edges,!!contextMenu,searchQuery,testResults?.find(r=>!r.passed)?.detail,c,steps),[signature,contextMenu,searchQuery,testResults]);
   const priorSignature=useRef(signature);
   useEffect(()=>{
     if(priorSignature.current===signature)return;
@@ -593,7 +596,7 @@ function BlueprintCanvasInner({
   }, [searchQuery]);
 
   return (
-    <div ref={containerRef} className="relative w-full h-full bg-[#111521] select-none">
+    <div ref={containerRef} className="graph-room relative w-full h-full bg-[#111521] select-none">
       {/* UE5 Blueprint Top Toolbar */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
@@ -624,7 +627,7 @@ function BlueprintCanvasInner({
                 blurOnClick(e);
                 handlePlay();
               }}
-              className="duo-btn duo-btn-emerald px-3.5 py-1.5 text-xs rounded-xl"
+              data-guide="play" className="duo-btn duo-btn-emerald px-3.5 py-1.5 text-xs rounded-xl"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               Play
@@ -649,7 +652,7 @@ function BlueprintCanvasInner({
               blurOnClick(e);
               handlePlay();
             }}
-            className="duo-btn duo-btn-cyan px-3 py-1.5 text-xs rounded-xl"
+            data-guide="test" className="duo-btn duo-btn-cyan px-3 py-1.5 text-xs rounded-xl"
           >
             <FlaskConical className="w-3.5 h-3.5" />
             Test &amp; Check
@@ -784,10 +787,10 @@ function BlueprintCanvasInner({
       </div>
 
       <details className="absolute left-3 bottom-16 z-30 rounded-xl bg-slate-950 border border-slate-600 p-2 text-xs text-slate-100 max-h-[55%] overflow-auto">
-        <summary className="cursor-pointer">Variables & graph</summary>
+        <summary data-guide="variables" className="cursor-pointer">Variables & graph</summary>
         <select className="bg-slate-800 p-2" value={varType} onChange={e=>changeType(e.target.value as typeof varType)}><option value="float">Float</option><option value="bool">Boolean</option><option value="string">String</option></select>
         <button className="studio-tool" onClick={()=>{const name=prompt('Variable name');if(name&&/^[A-Za-z]\w{0,30}$/.test(name)&&!(name in variables))updateVariables({...variables,[name]:varType})}}>+ Variable</button>
-        {Object.entries(variables).map(([name,type])=><div key={name}>{name} · {type} {[false,true].map(setter=><button key={String(setter)} className="studio-tool" onClick={()=>setNodes(prev=>[...prev,...hydrateNodeCallbacks([variableNode(name,type,setter,{x:setter?340:40,y:160+prev.length*38})])])}>{setter?'Set':'Get'}</button>)}</div>)}
+        {Object.entries(variables).map(([name,type])=><div key={name}>{name} · {type} {[false,true].map(setter=><button data-guide={setter?"set_var":"get_var"} key={String(setter)} className="studio-tool" onClick={()=>setNodes(prev=>[...prev,...hydrateNodeCallbacks([variableNode(name,type,setter,{x:setter?340:40,y:160+prev.length*38})])])}>{setter?'Set':'Get'}</button>)}</div>)}
         <div><button disabled={isPlaying} className="studio-tool" onClick={()=>{
           const raw=prompt('Paste copied graph JSON');if(!raw)return;
           try{
@@ -887,7 +890,7 @@ function BlueprintCanvasInner({
               type="text"
               autoFocus
               placeholder="Search Blueprint Actions..."
-              value={searchQuery}
+              data-guide="search" value={searchQuery}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 if (e.key === 'Escape') setContextMenu(null);
@@ -900,7 +903,7 @@ function BlueprintCanvasInner({
             {!filteredCatalog.length && <p className="p-3 text-xs text-slate-400">No matching actions</p>}
             {filteredCatalog.map((item) => (
               <button
-                key={item.kind}
+                data-guide={"node-"+item.kind} key={item.kind}
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);

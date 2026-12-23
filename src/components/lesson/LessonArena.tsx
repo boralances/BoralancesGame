@@ -1,5 +1,7 @@
 'use client';
 
+import {StepCoach} from '@/components/lesson/StepCoach';
+import {lessonCues} from '@/data/lessons/coachSteps';
 import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -75,6 +77,14 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   const skipLearnBriefing = useGameStore((s) => s.skipLearnBriefing);
   const autoShowHints = useGameStore((s) => s.autoShowHints);
 
+  useEffect(()=>{
+    if(lesson?.track!=='coding')return;
+    const store=useGameStore.getState();
+    const language=(['python','go','web','cpp'] as const).find(l=>tracks[l].some(p=>p.id===lessonId)||getCodingLessonsByLanguage(l).some(p=>p.id===lessonId));
+    if(language&&store.codingLanguage!==language)store.setCodingLanguage(language);
+    if(store.activeTrack!=='coding')store.setActiveTrack('coding');
+  },[lesson,lessonId]);
+
   const safeOsMode = hydrated ? osMode : 'windows';
   const safeCombo = hydrated ? combo : 0;
   const safeHearts = hydrated ? hearts : 5;
@@ -83,7 +93,13 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   const safeGems = hydrated ? gems ?? 150 : 150;
 
   const [phase, setPhase] = useState<'learn' | 'practice'>('learn');
-  const [stepIdx, setStepIdx] = useState(0);
+  const progressKey=(guided?'legacy:':'')+lessonId;
+  const [resume]=useState(()=>{
+    if(lesson?.track!=='coding')return;
+    const saved=useGameStore.getState().codingProgress[progressKey];
+    if(saved&&saved.step<lesson.challenges.length&&saved.times.length===saved.step)return saved;
+  });
+  const [stepIdx, setStepIdx] = useState(resume?.step??0);
   const [showHint, setShowHint] = useState(false);
   const [stepClearedToast, setStepClearedToast] = useState<{
     xp: number;
@@ -110,12 +126,12 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
 
   useEffect(() => {
     setPhase(skipLearnBriefing ? 'practice' : 'learn');
-    setStepIdx(0);
+    setStepIdx(resume?.step??0);
     setFinished(false);
     setBossTimeLeft(lesson?.bossMeta?.timeLimitSec ?? 90);
-    sessionXpRef.current = 0;
-    sessionTimesRef.current = [];
-  }, [lessonId, skipLearnBriefing, lesson?.bossMeta?.timeLimitSec]);
+    sessionXpRef.current = resume?.xp??0;
+    sessionTimesRef.current = [...(resume?.times??[])];
+  }, [lessonId, skipLearnBriefing, lesson?.bossMeta?.timeLimitSec,resume]);
 
   useEffect(() => {
     if (!lesson?.isBoss || phase !== 'practice' || finished) return;
@@ -176,12 +192,11 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
     sessionXpRef.current += earnedXp;
     sessionTimesRef.current.push(elapsedMs);
 
-    playStepSuccess(safeSound, safeCombo + 1);
-    setStepClearedToast({ xp: earnedXp, multiplier: mult });
-
-    setTimeout(() => {
-      setStepClearedToast(null);
-      if (stepIdx + 1 >= lesson.challenges.length) {
+    const last=stepIdx+1>=lesson.challenges.length;
+    if(!last&&lesson.track==='coding'){
+      useGameStore.getState().saveCodingStep(progressKey,sessionTimesRef.current,sessionXpRef.current);
+    }
+    if(last){
         const avgMs = Math.round(
           sessionTimesRef.current.reduce((a, b) => a + b, 0) /
             Math.max(1, sessionTimesRef.current.length)
@@ -195,14 +210,20 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
           recordBossDefeat(lesson.id, lesson.bossMeta.bonusXp);
           sessionXpRef.current += lesson.bossMeta.bonusXp;
         }
-        playLessonComplete(safeSound);
+    }
+    setStepClearedToast({ xp: earnedXp, multiplier: mult });
+    setTimeout(() => {
+      setStepClearedToast(null);
+      if(last){
         setFinished(true);
       } else {
         setStepIdx((i) => i + 1);
       }
     }, 850);
+    if(last)playLessonComplete(safeSound);else playStepSuccess(safeSound,safeCombo+1);
   }, [
     challenge,
+    progressKey,
     completeLesson,
     finished,
     lesson,
@@ -233,7 +254,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
 
   const handleCodingState = useCallback(
     (state: CodingEditorState) => {
-      if (challenge?.track === 'coding' && challenge.validate(state)) {
+      if (challenge?.track === 'coding' && (state.lastShortcut==='runtime-pass'||challenge.validate(state))) {
         advanceStep();
       }
     },
@@ -267,7 +288,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   const nextLesson=series[series.findIndex(l=>l.id===lesson.id)+1];
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#070a14]">
+    <div className="studio-session h-screen w-screen flex flex-col overflow-hidden bg-[#070a14]" data-course={lesson.track}>
       {/* Compact Lesson Top Bar */}
       <header className="shrink-0 h-13 px-3 sm:px-4 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -421,7 +442,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
           )}
 
           {/* PHASE 2: PRACTICE — Floating Liquid-Glass Challenge Banner */}
-          <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#0a0f1e]/95 border-b border-white/10">
+          <div className="session-brief shrink-0 px-3 sm:px-4 py-2 border-b border-white/10">
             <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[11px] font-mono font-extrabold shrink-0">
@@ -431,7 +452,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   <div className="text-sm font-extrabold text-white leading-tight">
                     {challenge.title}
                   </div>
-                  <div className="text-xs leading-5 text-slate-200 whitespace-pre-line max-h-24 overflow-auto">{challenge.instruction}</div>
+                  {challenge.track==='writing'&&<div className="text-xs leading-5 text-slate-200 whitespace-pre-line max-h-24 overflow-auto">{challenge.instruction}</div>}
                 </div>
               </div>
 
@@ -456,7 +477,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-cyan-200 hover:bg-cyan-500/15 flex items-center gap-1 transition"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  Concept Guide
+                  Lesson guide
                 </button>
 
                 <button
@@ -493,6 +514,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
               </div>
             </div>
 
+            {challenge.track!=='writing'&&<div className="max-w-5xl mx-auto mt-1"><StepCoach challenge={challenge} key={challenge.id} track={challenge.track} steps={lessonCues(challenge)} brief={challenge.instruction}/></div>}
             {showHint && (
               <div className="max-w-5xl mx-auto mt-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100">
                 <StudioIcon name="💡"/> {challenge.hint}
@@ -534,7 +556,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
             >
               <CheckCircle2 className="w-8 h-8 text-emerald-400" />
               <div>
-                <div className="text-lg font-extrabold text-white">Nice Move!</div>
+                <div className="text-lg font-extrabold text-white">You got it!</div>
                 <div className="text-xs font-mono font-bold text-amber-300 flex items-center gap-1">
                   <Zap className="w-3.5 h-3.5 fill-amber-300" />+{stepClearedToast.xp} XP
                   {stepClearedToast.multiplier > 1 && ` (${stepClearedToast.multiplier}x Combo)`}
@@ -578,7 +600,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" />
-                      Lesson Mastered
+                      Lesson complete
                     </>
                   )}
                 </div>

@@ -177,7 +177,7 @@ export default function CodingSandbox({
   };
 
   return (
-    <div className="flex flex-col w-full h-full bg-[#0b1020]">
+    <div className="code-room flex flex-col w-full h-full bg-[#0b1020]">
       {/* VS Code Studio Tab Bar */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#0f1629] border-b border-white/10 select-none">
         <div className="flex items-center gap-2">
@@ -287,8 +287,8 @@ export default function CodingSandbox({
           </span>)}
         </div>
       </div>}
-      {/* Real Monaco Editor */}
-      <div className="flex-1 min-h-0">
+       {/* Real Monaco Editor */}
+      <div data-guide="editor" className="flex-1 min-h-0">
         <Editor
           height="100%"
           language={file.language}

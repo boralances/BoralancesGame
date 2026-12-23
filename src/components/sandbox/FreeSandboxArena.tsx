@@ -1,5 +1,6 @@
 'use client';
 
+import {StepCoach} from '@/components/lesson/StepCoach';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, FlaskConical, Volume2, VolumeX } from 'lucide-react';
@@ -10,7 +11,7 @@ import { SandboxHost } from '@/components/lesson/SandboxHost';
 import { MechanicalKeyboard } from '@/components/keyboard/MechanicalKeyboard';
 
 export function FreeSandboxArena({ track }: { track: TrackId }) {
-  const [keyboard,setKeyboard]=useState(track!=='blender');
+  const [keyboard,setKeyboard]=useState(false);
   const hydrated = useHydrated();
   const osMode = useGameStore((s) => s.osMode);
   const setOsMode = useGameStore((s) => s.setOsMode);
@@ -49,7 +50,7 @@ export function FreeSandboxArena({ track }: { track: TrackId }) {
         </div>
 
         <div className="flex items-center gap-2">
-          {track==='blender' && <button className="studio-tool" aria-pressed={keyboard} onClick={()=>setKeyboard(v=>!v)}>Keyboard</button>}
+          {track!=='writing' && <button className="studio-tool" aria-pressed={keyboard} onClick={()=>setKeyboard(v=>!v)}>Keyboard</button>}
           <button
             type="button"
             onClick={(e) => {
@@ -78,11 +79,24 @@ export function FreeSandboxArena({ track }: { track: TrackId }) {
         </div>
       </header>
 
+      {track!=='writing'&&<div className="free-guide"><StepCoach track={track} key={track} steps={track==='blender'?[
+       {title:'Make a little table',body:'Select the cube. Widen X and Y and reduce Z in the inspector to make a thin tabletop.'},
+       {title:'Add legs',body:'Lift the tabletop along Z. Press Shift + A to add a cylinder. Make it narrow and place it under one corner.'},
+       {title:'Finish the shape',body:'Duplicate the leg with Shift + D and move a copy to each remaining corner. Choose a finish and orbit to check the feet.'}
+      ]:track==='blueprints'?[
+       {title:'Say hello',body:'Right-click the graph to add Event BeginPlay if it is missing. This is where your actions start.'},
+       {title:'Make a connection',body:'Add Print String. Drag from the white output of BeginPlay to its white input. Type your own greeting.'},
+       {title:'Test the event',body:'Use Compile & Play. Look for your message in the output log, then try inserting a Delay between the nodes.'}
+      ]:[
+       {title:'Predict the output',body:'Find the speed and time in the starter function. Multiply them on paper. What should appear in the console?'},
+       {title:'Check your answer',body:'Select Run code. Compare the printed velocity with your prediction.'},
+       {title:'Try another input',body:'Change the number in the function call and run again. Double the time and see what happens to the result.'}
+      ]}/></div>}
       <div className="flex-1 min-h-0">
         <SandboxHost track={track} />
       </div>
 
-      {(keyboard||track!=='blender') && <MechanicalKeyboard targetCodes={[]} modifierCodes={[]} />}
+      {(keyboard||track==='writing') && <MechanicalKeyboard targetCodes={[]} modifierCodes={[]} />}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import Sprout from '@/components/icons/Sprout';
 import { WRITING_PARTS } from '@/data/writingCurriculum';
 import {LanguageLogo} from '@/components/icons/LanguageLogo';
 import {tracks as projectTracks} from '@/data/lessons/studioProjects';
@@ -129,8 +130,11 @@ export function SkillTree() {
   const completedPages = useMemo(() => chapters.reduce((n,c) => n + pageCount(c.id),0), [stars, hydrated]);
   const completedIds = useMemo(() => new Set(safeCompleted), [safeCompleted]);
   const chapter = writing && (chapters.find(c => pageCount(c.id) < 10) ?? chapters[0]);
-  const total = writing ? chapters.length * 10 : lessons.length;
-  const completedInTrack = writing ? completedPages : lessons.filter((l) => safeCompleted.includes(l.id)).length;
+  const checkpoints=useGameStore(s=>s.codingProgress);
+  const labs=safeTrack==='coding'?projectTracks[safeCodingLang]:[];
+  const partial=hydrated&&safeTrack==='coding'?lessons.find(l=>checkpoints[l.id]&&!completedIds.has(l.id)):undefined;
+  const total = writing ? chapters.length * 10 : lessons.length+labs.length;
+  const completedInTrack = writing ? completedPages : [...lessons,...labs].filter((l) => safeCompleted.includes(l.id)).length;
   const projects=safeTrack==='writing'?[]:projectTracks[safeTrack==='coding'?safeCodingLang:safeTrack];
   const nextProject=projects.find(p=>!completedIds.has(p.id));
   const stages=new Map<string,typeof projects>();
@@ -210,7 +214,7 @@ export function SkillTree() {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-extrabold tracking-tight text-2xl">Studio dashboard</h2>
+        <div className="welcome-note"><Sprout size={56} happy={passed>0}/><div><h2>{passed||completedPages?'Welcome back':'What would you like to learn?'}</h2><p>{safeTrack==='writing'?'Find a comfortable pace. Accuracy comes first.':nextProject?'Up next · '+nextProject.title:'Pick a project to revisit or try a new skill.'}</p></div></div>
         <div className="flex gap-2"><Link href="/cps" className="studio-tool">CPS tester</Link>
         <Link href="/world3d" className="studio-tool inline-flex gap-2 items-center"><Layers size={15}/>3D Quest 2K<ArrowUpRight size={14}/></Link></div>
       </header>
@@ -218,7 +222,7 @@ export function SkillTree() {
         {safeOrder.filter(id => safeEnabled.includes(id)).map(id => {
           const meta = getTrackMeta(id);
           const Icon = {blender:Box,blueprints:Workflow,coding:Code2,writing:Keyboard}[id];
-          const list = id === 'coding' ? getCodingLessonsByLanguage(safeCodingLang) : getLessonsByTrack(id);
+          const list = id === 'coding' ? [...getCodingLessonsByLanguage(safeCodingLang),...projectTracks[safeCodingLang]] : getLessonsByTrack(id);
           const done = id === 'writing' ? completedPages : list.filter(l => completedIds.has(l.id)).length;
           const count = id === 'writing' ? chapters.length*10 : list.length;
           return <button key={id} className="course-tile" aria-pressed={id === safeTrack}
@@ -313,10 +317,10 @@ export function SkillTree() {
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight">{track.name}</h1>
           <p className="mt-2 text-sm leading-6 text-slate-300">{track.tagline}</p>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Link href={chapter ? '/writing/'+chapter.id : '/lesson/'+(nextProject??nextLesson).id}
+            <Link href={chapter ? '/writing/'+chapter.id : '/lesson/'+(partial??nextProject??nextLesson).id}
               className={'duo-btn px-4 py-3 text-sm '+track.btnClass}>
               <Play size={15} fill="currentColor"/>
-              {nextProject ? (passed?'Continue path':'Start guided path') : completedInTrack === total ? 'Review course' : completedInTrack ? 'Resume course' : 'Start course'}
+              {partial?'Resume exercise '+(checkpoints[partial.id].step+1):nextProject ? (passed?'Continue path':'Start guided path') : completedInTrack === total ? 'Review course' : completedInTrack ? 'Resume course' : 'Start course'}
             </Link>
             <Link href={safeTrack === 'coding' ? '/ide' : '/sandbox/'+safeTrack}
               className="duo-btn duo-btn-slate px-4 py-3 text-sm">
@@ -597,7 +601,7 @@ export function SkillTree() {
                         {projectTitle(lesson)}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {best
+                        {hydrated&&checkpoints[lesson.id]?'Resume · '+checkpoints[lesson.id].step+' / 3 exercises complete':best
                           ? `Mastered • ${best.accuracy}% • ${best.avgMs}ms`
                           : `Learn + ${lesson.challenges.length} live steps`}
                       </div>

@@ -28,7 +28,7 @@ interface BpNodeData extends Record<string, unknown> {
   isStart?: boolean;
 }
 
-function WorldBpNode({ data }: NodeProps<Node<BpNodeData>>) {
+function WorldBpNode({ id,data }: NodeProps<Node<BpNodeData>>) {
   return (
     <div className="min-w-[140px] rounded-xl border border-white/20 bg-[#0f1629]/95 shadow-xl text-white">
       <div
@@ -43,7 +43,7 @@ function WorldBpNode({ data }: NodeProps<Node<BpNodeData>>) {
             <Handle
               type="target"
               position={Position.Left}
-              id="exec-in"
+              data-guide={"into-"+id} id="exec-in"
               style={{ width: 20, height: 20, left: -16, background: '#ffffff', border: '2px solid #0f172a' }}
             />
             <span>In</span>
@@ -56,7 +56,7 @@ function WorldBpNode({ data }: NodeProps<Node<BpNodeData>>) {
           <Handle
             type="source"
             position={Position.Right}
-            id="exec-out"
+            data-guide={"from-"+id} id="exec-out"
             style={{ width: 20, height: 20, right: -16, background: '#ffffff', border: '2px solid #0f172a' }}
           />
         </div>
@@ -102,6 +102,7 @@ function extractChain(nodes: Node<BpNodeData>[], edges: Edge[], ids:string[]=[])
 
 interface World3DBlueprintEditorProps {activeIndex?:number;
   externalActions?: WorldAction[] | null;
+  onGap:(pins:string)=>void;
   onActionsChange: (actions: WorldAction[]) => void;
 }
 
@@ -118,7 +119,7 @@ const START_NODE: Node<BpNodeData> = {
 
 export function World3DBlueprintEditor({
   externalActions,
-  activeIndex=-1,onActionsChange,
+  activeIndex=-1,onGap,onActionsChange,
 }: World3DBlueprintEditorProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<BpNodeData>>([START_NODE]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -156,9 +157,12 @@ export function World3DBlueprintEditor({
   }, [externalActions, setNodes, setEdges]);
 
   useEffect(() => {
-    const acts = extractChain(nodes, edges);
+    const ids:string[]=[];
+    const acts = extractChain(nodes, edges,ids);
+    const loose=nodes.find(n=>n.data.action&&!ids.includes(n.id)&&!edges.some(e=>e.target===n.id));
+    onGap(loose?'from-'+(ids.at(-1)??'bp-start')+'|into-'+loose.id:'');
     queueMicrotask(() => onActionsChange(acts));
-  }, [nodes, edges, onActionsChange]);
+  }, [nodes, edges, onActionsChange,onGap]);
 
   const onConnect = useCallback(
     (conn: Connection) => {
@@ -206,7 +210,7 @@ export function World3DBlueprintEditor({
       <div className="flex flex-wrap items-center gap-1.5">
         {(['move', 'turnLeft', 'turnRight', 'jump', 'collect', 'turnAround', 'safeMove', 'jumpGap', 'scan',...skills.map(row=>row[0])] as WorldAction[]).map((act) => (
           <button
-            key={act} title={skillInfo.get(act)?.[3]}
+            data-guide={"cmd-"+act} key={act} title={skillInfo.get(act)?.[3]}
             type="button"
             onClick={(e) => {
               blurOnClick(e);

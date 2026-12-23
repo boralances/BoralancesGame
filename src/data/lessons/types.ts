@@ -29,6 +29,7 @@ export interface BlueprintChallenge extends BaseChallenge {
   track: 'blueprints';
   initialNodes?: BlueprintFlowNode[];
   initialEdges?: Edge[];
+  coachGraph?:{nodes:BlueprintFlowNode[];edges:Edge[]};
   testSpecs?: BlueprintTestSpec[];
   validate: (state: BlueprintGraphState) => boolean;
 }

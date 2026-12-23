@@ -119,7 +119,7 @@ export function gameplay(n:number,client=false){
  }
  const msg=(u===5?'Patrol':u===1?'Damage':'Ready')+' '+(client?'C':'L')+n;
  print(msg);steps.push('Print '+msg+'.');
- const challenge:BlueprintChallenge={id,title,track:'blueprints',instruction:'BeginPlay. '+steps.join(' '),hint:'Wire execution in order. Match typed pins by color. Keep supplied values and use Compile & Play.',xp:100+u*10,shortcutTokens:[],initialNodes:nodes,initialEdges:[],testSpecs:[{kind:'scenario',id,label:title,value:JSON.stringify(trace)}],validate:s=>!!s.allTestsPassed};
+ const challenge:BlueprintChallenge={id,title,track:'blueprints',instruction:'BeginPlay. '+steps.join(' '),hint:'Wire execution in order. Match typed pins by color. Keep supplied values and use Compile & Play.',xp:100+u*10,shortcutTokens:[],initialNodes:nodes,initialEdges:[],coachGraph:{nodes,edges},testSpecs:[{kind:'scenario',id,label:title,value:JSON.stringify(trace)}],validate:s=>!!s.allTestsPassed};
  return {challenge,edges};
 }
 export function season(track:Discipline):Lesson[]{

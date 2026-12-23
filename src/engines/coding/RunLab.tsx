@@ -1,3 +1,5 @@
+import {useReport} from "@/components/lesson/liveFeed";
+import {codeAdvice} from "@/data/lessons/liveCoach";
 import Coach from './Coach';
 import React,{useEffect,useRef,useState} from 'react';
 import {execute,type Runtime} from '@/lib/codeRunner';
@@ -103,7 +105,11 @@ export default function RunLab({file,code,pass}:{file:CodingInitialFile;code:str
   window.addEventListener('message',receive);
   return ()=>window.removeEventListener('message',receive);
  },[pass,preview,code]);
+ const [submitted,submit]=useState<string>();
+ useEffect(()=>submit(undefined),[code]);
+ useReport('coding',(c,steps)=>codeAdvice(code,submitted===code?message:'',solved,busy,c,steps),[code,submitted,message,solved,busy]);
  const run=async(check:boolean)=>{
+   submit(check?code:undefined);
    if(website){show({source:code,check:check&&file.site!==undefined,id:performance.now()});setMessage(check?'Checking your page…':'Preview refreshed.');return;}
    const cases=file.runCases??file.test?.('').map(({label,expected})=>({label,expected}));
    const ctrl=new AbortController();job.current=ctrl;setBusy(true);setMessage('Running…');
@@ -134,7 +140,7 @@ export default function RunLab({file,code,pass}:{file:CodingInitialFile;code:str
  };
  return <div className="shrink-0 bg-slate-900 border-b border-white/10 p-2 flex flex-wrap items-start gap-2">
   <Coach file={file} code={code}/>
-  <button className="kc-run-lesson" onClick={()=>busy?job.current?.abort():run(!website||file.site!==undefined)}>{solved?'Passed':busy?'Stop':website?file.site===undefined?'Preview':'Check website':'Run code'}</button>
+  <button data-guide="run" className="kc-run-lesson" onClick={()=>busy?job.current?.abort():run(!website||file.site!==undefined)}>{solved?'Passed':busy?'Stop':website?file.site===undefined?'Preview':'Check website':'Run code'}</button>
   {website&&file.site!==undefined&&<button className="studio-tool" onClick={()=>run(false)}>Preview</button>}
   <button className="studio-tool" disabled={!code} onClick={()=>{
     const a=document.createElement('a');a.download=file.filename;

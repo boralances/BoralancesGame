@@ -54,21 +54,21 @@ export function World3DHub() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-6 pb-16">
       {/* Hero Banner */}
-      <div className="duo-card p-6 bg-[#10182b]/90 space-y-4">
+      <div className="quest-welcome duo-card p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <StylizedMascot skin={safeMascot} size="lg" floating />
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono font-extrabold text-emerald-200">
                 <Sparkles className="w-3.5 h-3.5" />
-                Interactive coding
+                20 worlds to explore
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2">
                 <Box className="w-7 h-7 text-emerald-400" />
                 3D Quest 2K
               </h1>
               <p className="text-sm text-slate-200 leading-relaxed">
-                Guide your 3D Hero across 20 atmospheric biomes using <strong>Blocks</strong>, <strong>Python</strong>, <strong>JavaScript</strong>, or <strong>UE5 Blueprints</strong>!
+                Pick a map and guide your hero to the exit. Start with blocks, or write your own commands. Your coach can walk you through each turn.
               </p>
             </div>
           </div>
@@ -77,7 +77,7 @@ export function World3DHub() {
             href={`/world3d/${nextUnfinished}`}
             className="duo-btn duo-btn-green px-5 py-3 text-sm inline-flex items-center gap-2 shrink-0"
           >
-            Play Level #{nextUnfinished} <ArrowRight className="w-4 h-4" />
+            Play level {nextUnfinished} <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 

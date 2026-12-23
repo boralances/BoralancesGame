@@ -1,5 +1,6 @@
 'use client';
 
+import Sprout from '@/components/icons/Sprout';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
@@ -83,7 +84,7 @@ export function ConceptBriefing({
         )}
 
         {/* Briefing Header Card */}
-        <div className="liquid-glass-strong rounded-3xl p-6 border-white/15 space-y-3">
+        <div className="welcome-brief liquid-glass-strong rounded-3xl p-6 border-white/15 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${track.badgeClass}`}
@@ -95,14 +96,14 @@ export function ConceptBriefing({
             </span>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 flex items-center gap-1">
               <BookOpen className="w-3 h-3" />
-              Phase 1: Learn First
+              Before you start
             </span>
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+          <div className="welcome-note"><Sprout size={58}/><div><h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             {briefing.headline}
           </h1>
-          <p className="text-sm text-slate-300 leading-relaxed">{briefing.whyItMatters}</p>
+          <p className="text-sm text-slate-300 leading-relaxed">{briefing.whyItMatters}</p></div></div>
 
           <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
             <Lightbulb className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
@@ -160,7 +161,7 @@ export function ConceptBriefing({
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
                   <Target className="w-3.5 h-3.5" />
-                  Hands-On Mission ({briefing.stepsSummary.length} Steps)
+                  Your plan · {briefing.stepsSummary.length} steps
                 </div>
               </div>
 
@@ -235,7 +236,7 @@ export function ConceptBriefing({
         <div className="liquid-glass-strong rounded-3xl p-5 border-white/15 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-              Quick Knowledge Check (Optional Warm-Up)
+              Want to try a warm-up?
             </span>
             {isQuizCorrect && (
               <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
@@ -300,7 +301,7 @@ export function ConceptBriefing({
             }}
             className={`duo-btn ${track.btnClass} px-7 py-3.5 text-sm`}
           >
-            Start Hands-On Practice
+            Start practicing
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

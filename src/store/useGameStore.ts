@@ -35,6 +35,8 @@ interface GameState {
   totalAttempts: number;
   correctAttempts: number;
   reactionTimesMs: number[];
+  codingProgress: Record<string,{step:number;times:number[];xp:number}>;
+  saveCodingStep:(key:string,times:number[],xp:number)=>void;
   completedLessonIds: string[];
   lessonBestScores: Record<string, LessonBestScore>;
   activeTrack: TrackId;
@@ -211,7 +213,8 @@ export const useGameStore = create<GameState>()(
       totalAttempts: 0,
       correctAttempts: 0,
       reactionTimesMs: [],
-      completedLessonIds: [],
+      codingProgress: {},
+          completedLessonIds: [],
       lessonBestScores: {},
       activeTrack: 'blender',
       learningOrder: DEFAULT_ORDER,
@@ -366,8 +369,15 @@ export const useGameStore = create<GameState>()(
 
       resetCombo: () => set({ combo: 0 }),
 
+      saveCodingStep:(key,times,xp)=>set(s=>{
+        if((s.codingProgress[key]?.step??0)>=times.length)return s;
+        return {codingProgress:{...s.codingProgress,[key]:{step:times.length,times:[...times],xp}}};
+      }),
       completeLesson: (lessonId, score) =>
         set((s) => {
+          const codingProgress={...s.codingProgress};
+          delete codingProgress[lessonId];
+          delete codingProgress['legacy:'+lessonId];
           const completedLessonIds = s.completedLessonIds.includes(lessonId)
             ? s.completedLessonIds
             : [...s.completedLessonIds, lessonId];
@@ -380,7 +390,7 @@ export const useGameStore = create<GameState>()(
               }
             : score;
           return {
-            completedLessonIds,
+            codingProgress,completedLessonIds,
             lessonBestScores: { ...s.lessonBestScores, [lessonId]: best },
           };
         }),
@@ -466,6 +476,7 @@ export const useGameStore = create<GameState>()(
             todayXp: s.todayXp,
             dailyXpGoal: s.dailyXpGoal,
             streak: s.streak,
+            codingProgress:s.codingProgress,
             completedLessonIds: s.completedLessonIds,
             lessonBestScores: s.lessonBestScores,
             writingPageStars: s.writingPageStars,
@@ -715,6 +726,7 @@ export const useGameStore = create<GameState>()(
           totalAttempts: 0,
           correctAttempts: 0,
           reactionTimesMs: [],
+          codingProgress: {},
           completedLessonIds: [],
           lessonBestScores: {},
           writingPageStars: {},
