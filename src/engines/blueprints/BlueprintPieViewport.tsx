@@ -1,0 +1,539 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas } from '@react-three/fiber';
+import { Maximize2, Minimize2, PanelBottom, PanelRight, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
+import { useGameStore } from '@/store/useGameStore';
+import type { BlueprintDocument } from './blueprintFile';
+import { createBlueprintVm, type BlueprintVm } from './blueprintVm';
+import { PieScene } from './PieScene';
+import { PieWorld } from './pieWorld';
+
+export type PieDock = 'right' | 'bottom';
+
+interface BlueprintPieViewportProps {
+  getDocument: () => BlueprintDocument;
+  /** Changes whenever the graph would run differently. */
+  graphKey: string;
+  /** Raised by the toolbar to start playing. */
+  startSignal: number;
+  /** True while the step-by-step test run owns the graph. */
+  suspended: boolean;
+  /** True in lessons, which this view never checks. */
+  graded: boolean;
+  /** The element holding the graph whose wires light up. */
+  graphRef: React.RefObject<HTMLElement | null>;
+  dock: PieDock;
+  expanded: boolean;
+  onDockChange: (dock: PieDock) => void;
+  onExpandedChange: (expanded: boolean) => void;
+  onClose: () => void;
+}
+
+type Status = 'stopped' | 'playing' | 'paused' | 'error';
+
+interface InputBinding {
+  kind: string;
+  label: string;
+  hint: string;
+  codes: string[];
+  /** Keys the graph editor also uses. They reach the game only while the 3D view has focus. */
+  sharedCodes?: string[];
+}
+
+const INPUTS: InputBinding[] = [
+  { kind: 'input_back', label: 'Back', hint: 'A', codes: ['KeyA', 'ArrowLeft'] },
+  { kind: 'input_right', label: 'Right', hint: 'D', codes: ['ArrowRight'], sharedCodes: ['KeyD'] },
+  { kind: 'input_jump', label: 'Jump', hint: 'Space', codes: ['Space'] },
+  { kind: 'input_collect', label: 'Collect', hint: 'E', codes: ['KeyE'] },
+  { kind: 'input_lane', label: 'Lane', hint: 'Q', codes: [], sharedCodes: ['KeyQ'] },
+  { kind: 'input_dash', label: 'Dash', hint: 'Shift', codes: [], sharedCodes: ['ShiftLeft', 'ShiftRight'] },
+];
+
+const MESSAGE_LIMIT = 8;
+const MESSAGE_SECONDS = 5;
+const PULSE_SECONDS = 0.3;
+const READOUT_SECONDS = 0.1;
+
+const STATUS_TEXT: Record<Status, string> = {
+  stopped: 'Stopped',
+  playing: 'Playing',
+  paused: 'Paused',
+  error: 'Stopped by an error',
+};
+
+function isTyping(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  );
+}
+
+/** Lights up nodes and wires straight on the DOM, because a Tick graph fires them every frame. */
+class GraphPulses {
+  private live = new Map<string, { element: Element | null; left: number }>();
+
+  constructor(private readonly root: () => HTMLElement | null) {}
+
+  fire(type: 'node' | 'edge', id: string): void {
+    const selector = `.react-flow__${type}[data-id="${CSS.escape(id)}"]`;
+    const pulse = this.live.get(selector);
+    if (pulse?.element?.isConnected) {
+      pulse.left = PULSE_SECONDS;
+      return;
+    }
+    const element = this.root()?.querySelector(selector) ?? null;
+    element?.setAttribute('data-pie-live', '');
+    this.live.set(selector, { element, left: PULSE_SECONDS });
+  }
+
+  advance(delta: number): void {
+    for (const [selector, pulse] of this.live) {
+      pulse.left -= delta;
+      if (pulse.left > 0) continue;
+      pulse.element?.removeAttribute('data-pie-live');
+      this.live.delete(selector);
+    }
+  }
+
+  clear(): void {
+    this.advance(Infinity);
+  }
+}
+
+/** Unreal's on-screen debug text. Written to the DOM directly so Print String on Tick stays cheap. */
+class DebugMessages {
+  private lines: { text: string; count: number; age: number; element: HTMLElement }[] = [];
+  private printed = 0;
+
+  constructor(private readonly root: () => HTMLElement | null) {}
+
+  print(text: string): void {
+    const line = this.lines.find((entry) => entry.text === text);
+    if (line) {
+      line.count++;
+      line.age = 0;
+      line.element.textContent = `${text}  x${line.count}`;
+      return;
+    }
+    const element = document.createElement('p');
+    element.className = this.printed++ % 2 ? 'text-yellow-300' : 'text-cyan-300';
+    element.textContent = text;
+    this.root()?.prepend(element);
+    this.lines.unshift({ text, count: 1, age: 0, element });
+    this.lines.splice(MESSAGE_LIMIT).forEach((entry) => entry.element.remove());
+  }
+
+  advance(delta: number): void {
+    this.lines = this.lines.filter((line) => {
+      line.age += delta;
+      line.element.style.opacity = String(Math.min(1, MESSAGE_SECONDS - line.age));
+      if (line.age < MESSAGE_SECONDS) return true;
+      line.element.remove();
+      return false;
+    });
+  }
+
+  clear(): void {
+    this.advance(Infinity);
+    this.printed = 0;
+  }
+}
+
+export default function BlueprintPieViewport({
+  getDocument,
+  graphKey,
+  startSignal,
+  suspended,
+  graded,
+  graphRef,
+  dock,
+  expanded,
+  onDockChange,
+  onExpandedChange,
+  onClose,
+}: BlueprintPieViewportProps) {
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const [status, setStatus] = useState<Status>('stopped');
+  const [error, setError] = useState('');
+  const [playedKey, setPlayedKey] = useState('');
+  const [snapKey, setSnapKey] = useState(0);
+  const [focused, setFocused] = useState(false);
+
+  const viewRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const variablesRef = useRef<HTMLDivElement>(null);
+  const readoutRef = useRef<HTMLSpanElement>(null);
+
+  const world = useRef(new PieWorld());
+  const vm = useRef<BlueprintVm | null>(null);
+  const statusRef = useRef<Status>('stopped');
+  const held = useRef(new Set<string>());
+  /** Keys let go during a pause. The graph hears about them when play goes on. */
+  const lateReleases = useRef(new Set<string>());
+  const readoutAge = useRef(0);
+  const pausedByTab = useRef(false);
+  const [pulses] = useState(() => new GraphPulses(() => graphRef.current));
+  const [messages] = useState(() => new DebugMessages(() => messagesRef.current));
+
+  const changeStatus = useCallback((next: Status) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
+
+  const writeReadout = useCallback(() => {
+    if (!readoutRef.current) return;
+    const [x, y, z] = world.current.position.map((value) => Math.round(value) || 0);
+    readoutRef.current.textContent = `X ${x}  Y ${y}  Z ${z}`;
+  }, []);
+
+  const halt = useCallback(
+    (next: Status) => {
+      vm.current?.stop();
+      vm.current = null;
+      held.current.clear();
+      lateReleases.current.clear();
+      pulses.clear();
+      changeStatus(next);
+    },
+    [changeStatus, pulses]
+  );
+
+  const stop = useCallback(() => {
+    halt('stopped');
+    setError('');
+    messages.clear();
+    variablesRef.current?.replaceChildren();
+    world.current = new PieWorld();
+    writeReadout();
+    setSnapKey((key) => key + 1);
+  }, [halt, messages, writeReadout]);
+
+  const start = useCallback(() => {
+    stop();
+    const actor = new PieWorld(
+      reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+    world.current = actor;
+    const variableRows = new Map<string, HTMLElement>();
+    const showVariable = (name: string, value: string | number | boolean) => {
+      let row = variableRows.get(name);
+      if (!row) {
+        row = document.createElement('p');
+        variableRows.set(name, row);
+        variablesRef.current?.append(row);
+      }
+      row.textContent = `${name} = ${typeof value === 'number' ? Number(value.toFixed(2)) : value}`;
+    };
+    const machine = createBlueprintVm(getDocument(), {
+      print: (text) => messages.print(text),
+      addImpulse: (x, y, z) => actor.addImpulse(x, y, z),
+      setLocation: (x, y, z) => actor.setLocation(x, y, z),
+      getLocation: () => actor.location,
+      onNode: (id) => pulses.fire('node', id),
+      onWire: (id) => pulses.fire('edge', id),
+      onVariable: showVariable,
+      onAction: (kind) => {
+        if (!actor.runCourseAction(kind)) messages.print('Picked up a crystal');
+      },
+      onError: (message) => {
+        setError(message);
+        halt('error');
+      },
+    });
+    vm.current = machine;
+    setPlayedKey(graphKey);
+    changeStatus('playing');
+    machine.beginPlay();
+    viewRef.current?.focus({ preventScroll: true });
+  }, [changeStatus, getDocument, graphKey, halt, messages, pulses, reducedMotion, stop]);
+
+  const setPaused = useCallback(
+    (paused: boolean) => {
+      if (paused && statusRef.current === 'playing') changeStatus('paused');
+      if (!paused && statusRef.current === 'paused') {
+        changeStatus('playing');
+        lateReleases.current.forEach((kind) => vm.current?.input(kind, 'released'));
+        lateReleases.current.clear();
+      }
+    },
+    [changeStatus]
+  );
+
+  const press = useCallback((kind: string) => {
+    if (statusRef.current !== 'playing' || held.current.has(kind)) return;
+    held.current.add(kind);
+    vm.current?.input(kind, 'pressed');
+  }, []);
+
+  const release = useCallback((kind: string) => {
+    if (!held.current.delete(kind)) return;
+    if (statusRef.current === 'paused') lateReleases.current.add(kind);
+    else vm.current?.input(kind, 'released');
+  }, []);
+
+  const onFrame = useRef<(delta: number) => void>(() => {});
+  onFrame.current = (delta) => {
+    if (statusRef.current !== 'playing') return;
+    // A slow frame slows the game down rather than letting the actor jump ahead.
+    const dt = Math.min(delta, 0.05);
+    pulses.advance(dt);
+    messages.advance(dt);
+    vm.current?.tick(dt);
+    world.current.step(dt);
+    readoutAge.current += dt;
+    if (readoutAge.current >= READOUT_SECONDS) {
+      readoutAge.current = 0;
+      writeReadout();
+    }
+  };
+
+  const startRef = useRef(start);
+  startRef.current = start;
+  useEffect(() => {
+    if (startSignal) startRef.current();
+  }, [startSignal]);
+
+  useEffect(() => {
+    if (suspended && statusRef.current !== 'stopped') stop();
+  }, [suspended, stop]);
+
+  useEffect(
+    () => () => {
+      vm.current?.stop();
+      vm.current = null;
+      pulses.clear();
+    },
+    [pulses]
+  );
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        pausedByTab.current = statusRef.current === 'playing';
+        setPaused(true);
+      } else if (pausedByTab.current) {
+        pausedByTab.current = false;
+        setPaused(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [setPaused]);
+
+  const active = status === 'playing' || status === 'paused';
+  useEffect(() => {
+    if (!active) return;
+    const releaseAll = () => [...held.current].forEach(release);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const inView = Boolean(viewRef.current?.contains(target));
+      if (event.code === 'Escape' && inView) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        stop();
+        return;
+      }
+      const input = INPUTS.find(
+        ({ codes, sharedCodes }) =>
+          codes.includes(event.code) || (inView && sharedCodes?.includes(event.code))
+      );
+      if (!input) return;
+      // Buttons need Space, and a focused graph node moves with the arrow keys.
+      if (!inView && target?.closest('button,a,summary,[role="menu"],[role="dialog"],.react-flow__node')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) press(input.kind);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      const input = INPUTS.find(
+        ({ codes, sharedCodes }) => codes.includes(event.code) || sharedCodes?.includes(event.code)
+      );
+      if (input) release(input.kind);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', releaseAll);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', releaseAll);
+    };
+  }, [active, press, release, stop]);
+
+  const inputs = useMemo(() => {
+    void graphKey;
+    const kinds = new Set(getDocument().nodes.map((node) => node.data.kind));
+    return INPUTS.filter((input) => kinds.has(input.kind as never));
+  }, [getDocument, graphKey]);
+
+  const stale = active && playedKey !== graphKey;
+  const refocus = () => viewRef.current?.focus({ preventScroll: true });
+  const iconButton = 'studio-tool !p-1.5 disabled:opacity-50';
+
+  return (
+    <section
+      aria-label="Play in 3D"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-[#0a0f1c] text-slate-100"
+    >
+      <header className="flex shrink-0 items-center gap-1 border-b border-slate-700 bg-[#121a2b] px-2 py-1.5">
+        <span className="mr-auto flex min-w-0 items-center gap-2 text-xs font-bold">
+          <i
+            aria-hidden="true"
+            className={`size-2 shrink-0 rounded-full ${
+              { playing: 'bg-emerald-400', paused: 'bg-amber-300', error: 'bg-rose-400', stopped: 'bg-slate-500' }[status]
+            }`}
+          />
+          <span className="truncate" role="status">
+            {STATUS_TEXT[status]}
+          </span>
+        </span>
+        {active ? (
+          <>
+            <button type="button" className={iconButton} aria-label="Stop" title="Stop (Esc)" onClick={stop}>
+              <Square className="size-4 fill-current text-rose-300" />
+            </button>
+            <button
+              type="button"
+              className={iconButton}
+              aria-label={status === 'paused' ? 'Resume' : 'Pause'}
+              title={status === 'paused' ? 'Resume' : 'Pause'}
+              onClick={() => {
+                setPaused(status === 'playing');
+                refocus();
+              }}
+            >
+              {status === 'paused' ? <Play className="size-4" /> : <Pause className="size-4" />}
+            </button>
+            <button type="button" className={iconButton} aria-label="Restart" title="Restart" onClick={start}>
+              <RotateCcw className="size-4" />
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="studio-tool flex items-center gap-1 !py-1 text-emerald-200 disabled:opacity-50"
+            disabled={suspended}
+            onClick={start}
+          >
+            <Play className="size-3.5 fill-current" /> Start
+          </button>
+        )}
+        {!expanded && (
+          <button
+            type="button"
+            className={`${iconButton} hidden md:block`}
+            aria-label={dock === 'right' ? 'Dock below the graph' : 'Dock beside the graph'}
+            title={dock === 'right' ? 'Dock below the graph' : 'Dock beside the graph'}
+            onClick={() => onDockChange(dock === 'right' ? 'bottom' : 'right')}
+          >
+            {dock === 'right' ? <PanelBottom className="size-4" /> : <PanelRight className="size-4" />}
+          </button>
+        )}
+        <button
+          type="button"
+          className={iconButton}
+          aria-label={expanded ? 'Shrink 3D view' : 'Expand 3D view'}
+          title={expanded ? 'Shrink' : 'Expand'}
+          onClick={() => {
+            onExpandedChange(!expanded);
+            refocus();
+          }}
+        >
+          {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+        </button>
+        <button type="button" className={iconButton} aria-label="Close 3D view" title="Close" onClick={onClose}>
+          <X className="size-4" />
+        </button>
+      </header>
+
+      <div
+        ref={viewRef}
+        tabIndex={0}
+        role="group"
+        aria-label="Game view. Keys: Space, A, D, arrow keys, E, Q and Shift. Escape stops."
+        className="relative min-h-0 flex-1 overflow-hidden !outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300"
+        onPointerDown={refocus}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+      >
+        <Canvas
+          dpr={[1, 1.75]}
+          frameloop={status === 'playing' ? 'always' : 'demand'}
+          camera={{ position: [2.9, 2.5, 5.4], fov: 42, near: 0.05, far: 200 }}
+        >
+          <PieScene world={world} onFrame={onFrame} snapKey={snapKey} trail={!reducedMotion} />
+        </Canvas>
+        <div
+          ref={messagesRef}
+          className="pointer-events-none absolute left-2.5 top-2 max-w-[70%] space-y-0.5 break-words font-mono text-[13px] font-semibold leading-snug [text-shadow:0_1px_2px_#000,0_0_3px_#000]"
+        />
+        <div
+          ref={variablesRef}
+          className="pointer-events-none absolute right-2.5 top-2 max-w-[28%] break-words text-right font-mono text-xs text-slate-200 [text-shadow:0_1px_2px_#000]"
+        />
+        <span
+          ref={readoutRef}
+          title="Actor location in centimetres"
+          className="pointer-events-none absolute bottom-2 left-2.5 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 font-mono text-xs text-slate-100"
+        >
+          X 0  Y 0  Z 0
+        </span>
+        {active && !focused && (
+          <span className="pointer-events-none pointer-coarse:hidden absolute bottom-2 right-2.5 rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200">
+            Click here for all keys
+          </span>
+        )}
+        {status === 'error' && (
+          <p
+            role="alert"
+            className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded-xl border border-rose-400 bg-rose-950/95 p-3 text-sm text-rose-50"
+          >
+            {error}
+          </p>
+        )}
+      </div>
+
+      <footer className="shrink-0 space-y-1.5 border-t border-slate-700 bg-[#121a2b] px-2 py-1.5 text-xs text-slate-300">
+        {stale && (
+          <p className="flex items-center gap-2 text-amber-200">
+            The graph changed.
+            <button type="button" className="studio-tool !py-1" onClick={start}>
+              Restart to use it
+            </button>
+          </p>
+        )}
+        {inputs.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {inputs.map(({ kind, label, hint }) => (
+              <button
+                key={kind}
+                type="button"
+                disabled={status !== 'playing'}
+                className="studio-tool min-h-9 flex-1 touch-none select-none !px-2 disabled:opacity-50"
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  press(kind);
+                }}
+                onPointerUp={() => release(kind)}
+                onPointerCancel={() => release(kind)}
+                onClick={(event) => {
+                  // Keyboard and screen reader clicks arrive without a pointer.
+                  if (event.detail) return;
+                  press(kind);
+                  release(kind);
+                }}
+              >
+                {label} <kbd className="ml-1 font-mono text-slate-400">{hint}</kbd>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p>Add an input event, such as InputAction Jump, to control the actor.</p>
+        )}
+        {graded && <p>Free play. This view does not check the lesson.</p>}
+      </footer>
+    </section>
+  );
+}

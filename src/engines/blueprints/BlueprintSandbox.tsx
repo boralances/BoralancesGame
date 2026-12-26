@@ -8,6 +8,7 @@ import {playCourse} from './runner';
 import Playable from './Playable';
 import {controls} from './runner';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Background,
   BackgroundVariant,
@@ -19,6 +20,7 @@ import {
   useEdgesState,
   useNodesState,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type Edge,
   type OnConnectEnd,
@@ -26,13 +28,17 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
+  Box,
   CheckCircle2,
+  ChevronDown,
+  FileText,
   FlaskConical,
   Hammer,
   Play,
   Plus,
   Redo2,
   RotateCcw,
+  Scan,
   Search,
   Square,
   Terminal,
@@ -63,9 +69,11 @@ import {
   createPendingPin,
   highlightActiveWire,
   isCompatibleConnection,
+  styleWire,
   templatesForPin,
   variableActionsForPin,
   type PendingPin,
+  type VariableType,
 } from './wiring';
 import {
   PIN_COLORS,
@@ -83,6 +91,39 @@ import { useGameStore } from '@/store/useGameStore';
 import { playError, playMenuOpen, playWireSnap } from '@/lib/audio';
 import { isPrimaryMod } from '@/lib/keymap';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
+import { downloadBlob } from '@/lib/download';
+import {
+  parseBlueprintFile,
+  serializeBlueprint,
+  type BlueprintDocument,
+} from './blueprintFile';
+import { collectVariables } from './documentParts';
+import { exportGameHtml } from './exportExecutableHtml';
+import { toT3D } from './ue5ClipboardSerializer';
+import { copyText, CppDialog, ManualCopyDialog, NoticeDialog, PasteGraphDialog } from './BlueprintDialogs';
+import { BlueprintFileMenu, type FileAction } from './BlueprintFileMenu';
+import { VariablesPanel } from './VariablesPanel';
+import type { PieDock } from './BlueprintPieViewport';
+
+const BlueprintPieViewport = dynamic(() => import('./BlueprintPieViewport'), {
+  ssr: false,
+  loading: () => (
+    <div className="grid h-full place-items-center bg-[#0a0f1c] text-xs text-slate-300">Opening the 3D view...</div>
+  ),
+});
+
+const FILE_NAME = 'keycraft-blueprint';
+const GAME_TITLE = 'My KeyCraft game';
+const FILE_TYPES = ['.json', '.kcblueprint', '.t3d', '.txt'];
+const MAX_FILE_BYTES = 4_000_000;
+/** Below this width the 3D view opens under the graph instead of beside it. */
+const SIDE_DOCK_WIDTH = 820;
+
+type SandboxDialog =
+  | { kind: 'paste' }
+  | { kind: 'cpp'; doc: BlueprintDocument }
+  | { kind: 'copy'; text: string }
+  | { kind: 'notice'; title: string; message?: string; warnings?: string[] };
 
 interface BlueprintSandboxProps {
   initialNodes?: BlueprintFlowNode[];
@@ -135,9 +176,15 @@ function BlueprintCanvasInner({
   const [priorLayout,setPriorLayout]=useState<Map<string,{x:number;y:number}>|null>(null);
   const [navigatorOpen,setNavigatorOpen]=useState(false);
   const [execMs, setExecMs] = useState<number | null>(null);
-  const [copiedJson, setCopiedJson] = useState(false);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [variablesOpen, setVariablesOpen] = useState(false);
+  const [dialog, setDialog] = useState<SandboxDialog | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [pie, setPie] = useState<{ dock: PieDock; expanded: boolean } | null>(null);
+  const [pieStart, setPieStart] = useState(0);
   const [filter,setFilter]=useState('');
   const { screenToFlowPosition, fitView } = useReactFlow();
+  const flowStore = useStoreApi();
 
   const [nodes, setNodes, onNodesChange] = useNodesState<BlueprintFlowNode>(
     initialNodes ?? defaultInitialNodes()
@@ -159,7 +206,8 @@ function BlueprintCanvasInner({
   const mismatch=playback.findIndex((l,i)=>l.message!==expectedActions[i]);
   const cursor=mismatch<0?playback.length:mismatch;
   const [showCoach,setCoach]=useState(true);
-  const [logOpen, setLogOpen] = useState(!map);
+  // On a phone the open log would cover the starter graph. A test run opens it.
+  const [logOpen, setLogOpen] = useState(() => !map && window.innerWidth >= 640);
   const [testResults, setTestResults] = useState<BlueprintTestResult[] | null>(null);
   const [actorSim, setActorSim] = useState<BlueprintActorSim>({
     jumped: false,
@@ -182,8 +230,15 @@ function BlueprintCanvasInner({
   const heldKeyRef = useRef<string | null>(null);
   const resume=useRef<(()=>void)|null>(null),step=useRef(false),runId=useRef(0);
   const [paused,pause]=useState(false),[watch,setWatch]=useState('Ready'),[wire,setWire]=useState('');
-  const [variables,updateVariables]=useState<Record<string,'float'|'string'|'bool'>>({});
-  const [varType,changeType]=useState<'float'|'string'|'bool'>('float');
+  const [variables,updateVariables]=useState<Record<string,VariableType>>(()=>{
+    // A graph that names one variable with two types has no single right list, so it starts empty.
+    try{return collectVariables(initialNodes??[])}catch{return {}}
+  });
+  const variablesRef=useRef(variables);
+  variablesRef.current=variables;
+  const shellRef=useRef<HTMLDivElement>(null);
+  const fileButtonRef=useRef<HTMLButtonElement>(null);
+  const fileInputRef=useRef<HTMLInputElement>(null);
   useEffect(()=>()=>{runId.current++;resume.current?.()},[]);
   const stopPlayRef = useRef(false);
   const nodesRef = useRef(nodes);
@@ -220,9 +275,9 @@ function BlueprintCanvasInner({
     const coalesce = !wasDraggingRef.current;
     wasDraggingRef.current = false;
     const history = historyRef.current!;
-    const next = recordHistory(history, takeSnapshot(nodes, edges), { coalesce });
+    const next = recordHistory(history, takeSnapshot(nodes, edges, variables), { coalesce });
     if (next !== history) commitHistory(next);
-  }, [nodes, edges, commitHistory]);
+  }, [nodes, edges, variables, commitHistory]);
 
   const showToast = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
     setToast({ text, tone });
@@ -314,7 +369,7 @@ function BlueprintCanvasInner({
     const startEdges = initialEdges ?? [];
     setTrace([]);
     setPriorLayout(null);
-    commitHistory(createHistory(takeSnapshot(startNodes, startEdges)));
+    commitHistory(createHistory(takeSnapshot(startNodes, startEdges, variablesRef.current)));
     setNodes(startNodes);
     setEdges(startEdges);
     setCompiled(false);
@@ -438,20 +493,7 @@ function BlueprintCanvasInner({
       setCompiled(nextCompiled);
       setPriorLayout(null);
       setContextMenu(null);
-      // An undone import can bring back variables that the import replaced.
-      updateVariables((prev) => {
-        const restored = present.nodes
-          .filter((n) => n.data.kind === 'get_var' || n.data.kind === 'set_var')
-          .map((n) => (n.data as BlueprintNodeData).values)
-          .filter((values) => !(String(values.name) in prev));
-        if (!restored.length) return prev;
-        return {
-          ...prev,
-          ...Object.fromEntries(
-            restored.map((values) => [String(values.name), values.type as typeof varType])
-          ),
-        };
-      });
+      if (present.variables) updateVariables(present.variables);
       emitState(nextNodes, present.edges, nextCompiled, logsRef.current, direction);
     },
     [bindings, commitHistory, emitState, hydrateNodeCallbacks, isPlaying, setEdges, setNodes]
@@ -758,6 +800,149 @@ function BlueprintCanvasInner({
     );
   }, [setNodes]);
 
+  // Course games have their own playtest, so the free 3D view would only compete with it.
+  const canPlay3d = !game && !map;
+  // A file could hold a finished answer or drop the nodes a challenge starts with.
+  const graded = Boolean(testSpecs || onStateChange);
+  const canOpen = !graded;
+
+  const getDocument = useCallback((): BlueprintDocument => {
+    const { nodes: cleanNodes, edges: cleanEdges } = takeSnapshot(nodesRef.current, edgesRef.current);
+    return { nodes: cleanNodes, edges: cleanEdges, variables: variablesRef.current };
+  }, []);
+
+  /** Frames the graph once React Flow has measured the new nodes or the new canvas size. */
+  const frameSoon = useCallback(() => {
+    let tries = 0;
+    const attempt = () => {
+      const { width, height } = flowStore.getState();
+      const canvas = containerRef.current;
+      const ready =
+        width === canvas?.clientWidth &&
+        height === canvas?.clientHeight &&
+        nodesRef.current.every((node) => node.measured?.width);
+      if (!ready && ++tries <= 40) {
+        setTimeout(attempt, 40);
+        return;
+      }
+      // Keep clear of the toolbar, which wraps to two rows on a narrow canvas, and of the bottom row.
+      const top = width < 960 ? '108px' : '64px';
+      void fitView({
+        padding: { top, bottom: '64px', left: '32px', right: '32px' },
+        maxZoom: 1.2,
+        duration: reducedMotion ? 0 : 250,
+      });
+    };
+    setTimeout(attempt, 40);
+  }, [fitView, flowStore, reducedMotion]);
+
+  const playIn3d = () => {
+    if (!pie) {
+      const wide = (shellRef.current?.clientWidth ?? 0) >= SIDE_DOCK_WIDTH;
+      setPie({ dock: wide ? 'right' : 'bottom', expanded: false });
+      frameSoon();
+    }
+    // The 3D view prints on screen, and the graph needs the room.
+    setLogOpen(false);
+    setPieStart((count) => count + 1);
+  };
+
+  const openDocument = (doc: BlueprintDocument) => {
+    handleStop();
+    // Opening is always one undo step of its own, never merged into the typing before it.
+    wasDraggingRef.current = true;
+    setNodes(hydrateNodeCallbacks(doc.nodes));
+    setEdges(doc.edges.map(styleWire));
+    updateVariables(doc.variables);
+    setCompiled(false);
+    setTestResults(null);
+    setTrace([]);
+    setLogs([]);
+    setPriorLayout(null);
+    setContextMenu(null);
+    frameSoon();
+  };
+
+  /** Opens graph text. Returns the reason when it cannot. */
+  const openText = (text: string): string | null => {
+    try {
+      const { doc, warnings } = parseBlueprintFile(text);
+      openDocument(doc);
+      setDialog(warnings.length ? { kind: 'notice', title: 'Graph opened with changes', warnings } : null);
+      if (!warnings.length) showToast(`Opened ${doc.nodes.length} nodes`);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'This is not a Blueprint graph.';
+    }
+  };
+
+  const openFile = async (file: File) => {
+    const refuse = (message: string) =>
+      setDialog({ kind: 'notice', title: `Could not open ${file.name}`, message });
+    if (!FILE_TYPES.some((type) => file.name.toLowerCase().endsWith(type))) {
+      refuse(`Choose a ${FILE_TYPES.join(', ')} file.`);
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      refuse('This file is too large to be a Blueprint graph.');
+      return;
+    }
+    try {
+      const problem = openText(await file.text());
+      if (problem) refuse(problem);
+    } catch {
+      refuse('The browser could not read this file.');
+    }
+  };
+
+  const saveFile = () => {
+    const text = serializeBlueprint(getDocument());
+    downloadBlob(new Blob([text], { type: 'application/json' }), `${FILE_NAME}.kcblueprint.json`);
+    showToast('Saved the graph file');
+  };
+
+  const copyOrShow = async (text: string, success: string, warnings: string[] = []) => {
+    if (!(await copyText(text))) setDialog({ kind: 'copy', text });
+    else if (warnings.length) setDialog({ kind: 'notice', title: success, warnings });
+    else showToast(success);
+  };
+
+  const runFileAction = (action: FileAction) => {
+    switch (action) {
+      case 'open':
+        fileInputRef.current?.click();
+        break;
+      case 'paste':
+        setDialog({ kind: 'paste' });
+        break;
+      case 'save':
+        saveFile();
+        break;
+      case 'copy-graph':
+        void copyOrShow(serializeBlueprint(getDocument()), 'Copied the graph');
+        break;
+      case 'copy-ue5': {
+        const { text, warnings } = toT3D(getDocument());
+        void copyOrShow(text, 'Copied. Paste it into an Unreal Event Graph.', warnings);
+        break;
+      }
+      case 'download-t3d': {
+        const { text, warnings } = toT3D(getDocument());
+        downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${FILE_NAME}.t3d`);
+        if (warnings.length) setDialog({ kind: 'notice', title: 'Downloaded the .t3d file', warnings });
+        else showToast('Downloaded the .t3d file');
+        break;
+      }
+      case 'export-game':
+        downloadBlob(new Blob([exportGameHtml(getDocument(), GAME_TITLE)], { type: 'text/html;charset=utf-8' }), 'keycraft-game.html');
+        showToast('Exported. Open the file in any browser to play.');
+        break;
+      case 'cpp':
+        setDialog({ kind: 'cpp', doc: getDocument() });
+        break;
+    }
+  };
+
   const query = searchQuery.trim().toLowerCase();
   const filteredCatalog = menuTemplates.filter(
     (n) => n.title.toLowerCase().includes(query) || n.category.toLowerCase().includes(query)
@@ -773,7 +958,31 @@ function BlueprintCanvasInner({
   const historyLocked = isPlaying || bindings !== null;
 
   return (
-    <div ref={containerRef} className="graph-room relative w-full h-full bg-[#111521] select-none">
+    <div
+      ref={shellRef}
+      className={`graph-room relative flex w-full h-full bg-[#111521] select-none ${pie?.dock === 'bottom' ? 'flex-col' : ''}`}
+    >
+    <div
+      ref={containerRef}
+      className="relative min-h-0 min-w-0 flex-1"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        // Without this the browser would leave the page to show the file.
+        e.preventDefault();
+        e.dataTransfer.dropEffect = canOpen ? 'copy' : 'none';
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setDropping(false);
+        const file = e.dataTransfer.files[0];
+        if (file && canOpen) void openFile(file);
+      }}
+    >
       {/* UE5 Blueprint Top Toolbar */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto max-w-full overflow-x-auto py-1 [&>*]:shrink-0 [&>*]:whitespace-nowrap">
@@ -797,7 +1006,7 @@ function BlueprintCanvasInner({
             Compile
           </button>
 
-          {!isPlaying ? (
+          {!isPlaying ? graded && (
             <button
               type="button"
               onClick={(e) => {
@@ -834,6 +1043,21 @@ function BlueprintCanvasInner({
             <FlaskConical className="w-3.5 h-3.5" />
             Test &amp; Check
           </button>
+
+          {canPlay3d && (
+            <button
+              type="button"
+              disabled={isPlaying}
+              title={graded ? 'Try the graph in a live 3D view. This does not check the lesson.' : 'Run the graph in a live 3D view'}
+              onClick={playIn3d}
+              className={graded
+                ? 'liquid-glass-strong px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/20 flex items-center gap-1.5 transition disabled:opacity-50'
+                : 'duo-btn duo-btn-emerald px-3.5 py-1.5 text-xs rounded-xl disabled:opacity-50'}
+            >
+              <Box className="w-3.5 h-3.5" />
+              Play in 3D
+            </button>
+          )}
 
           <button
             type="button"
@@ -876,81 +1100,23 @@ function BlueprintCanvasInner({
           >
             <Redo2 className="w-4 h-4" />
           </button>
-          <select
-            disabled={testSpecs?.some(s=>s.scratch)} aria-label="Blueprint Templates"
-            defaultValue=""
-            onChange={(e) => {
-              const tpl = e.target.value;
-              e.target.value = '';
-              if (!tpl) return;
-              playWireSnap(soundEnabled);
-              let nextNodes: BlueprintFlowNode[] = [];
-              let nextEdges: Edge[] = [];
-              if(tpl.startsWith('demo')){
-                const {lesson,edges}=scenarios[Number(tpl.slice(4))];
-                const c=lesson.challenges[0];
-                if(c.track!=='blueprints')return;
-                nextNodes=hydrateNodeCallbacks(c.initialNodes!);nextEdges=edges;
-              }else if (tpl === 'hello') {
-                const n1 = createBlueprintNode('event_begin_play', { x: 80, y: 120 }, 'tpl-begin');
-                const n2 = createBlueprintNode('print_string', { x: 380, y: 120 }, 'tpl-print', {
-                  values: { message: 'Hello from UE5!' },
-                });
-                nextNodes = hydrateNodeCallbacks([n1, n2]);
-                nextEdges = [{ id: 'e-tpl-1', source: 'tpl-begin', sourceHandle: 'out:exec:exec', target: 'tpl-print', targetHandle: 'in:exec:exec', type: 'smoothstep' }];
-              } else if (tpl === 'branch') {
-                const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 140 }, 'tpl-b-begin');
-                const n2 = createBlueprintNode('branch', { x: 340, y: 140 }, 'tpl-b-branch', { values: { condition: true } });
-                const n3 = createBlueprintNode('print_string', { x: 640, y: 80 }, 'tpl-b-true', { values: { message: 'Health OK!' } });
-                nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
-                nextEdges = [
-                  { id: 'e-tpl-b1', source: 'tpl-b-begin', sourceHandle: 'out:exec:exec', target: 'tpl-b-branch', targetHandle: 'in:exec:exec', type: 'smoothstep' },
-                  { id: 'e-tpl-b2', source: 'tpl-b-branch', sourceHandle: 'out:exec:true', target: 'tpl-b-true', targetHandle: 'in:exec:exec', type: 'smoothstep' },
-                ];
-              } else if (tpl === 'jump') {
-                const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 130 }, 'tpl-j-begin');
-                const n2 = createBlueprintNode('add_impulse', { x: 350, y: 130 }, 'tpl-j-imp');
-                const n3 = createBlueprintNode('print_string', { x: 650, y: 130 }, 'tpl-j-print', { values: { message: 'Jumped!' } });
-                nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
-                nextEdges = [
-                  { id: 'e-tpl-j1', source: 'tpl-j-begin', sourceHandle: 'out:exec:exec', target: 'tpl-j-imp', targetHandle: 'in:exec:exec', type: 'smoothstep' },
-                  { id: 'e-tpl-j2', source: 'tpl-j-imp', sourceHandle: 'out:exec:exec', target: 'tpl-j-print', targetHandle: 'in:exec:exec', type: 'smoothstep' },
-                ];
-              }
-              handleStop();setTestResults(null);setTrace([]);
-              setNodes(nextNodes);
-              setEdges(nextEdges);
-              setCompiled(false);
-              setLogs([]);
-              showToast(`Loaded template: ${tpl}`);
-            }}
-            className="studio-tool bg-slate-900/90 text-slate-200 cursor-pointer"
-          >
-            <option value="">Templates...</option>
-            {!testSpecs&&[1,12,17,25,33,44,51].map(i=><option key={i} value={"demo"+i}>{scenarios[i].lesson.unitTitle}</option>)}<option value="hello">Hello World</option>
-            <option value="branch">Health Branch</option>
-            <option value="jump">Jump &amp; Print</option>
-          </select>
           <button
+            ref={fileButtonRef}
             type="button"
-            className="studio-tool"
-            onClick={(e) => {
-              blurOnClick(e);
-              const payload = JSON.stringify({ nodes: nodesRef.current.length, edges: edgesRef.current.length, nodesData: nodesRef.current, edgesData: edgesRef.current }, null, 2);
-              navigator.clipboard?.writeText(payload).catch(() => {});
-              setCopiedJson(true);
-              setTimeout(() => setCopiedJson(false), 1500);
-            }}
+            className="studio-tool flex items-center gap-1.5"
+            aria-expanded={fileMenuOpen}
+            aria-controls="blueprint-file-menu"
+            onClick={() => setFileMenuOpen((open) => !open)}
           >
-            {copiedJson ? 'Copied!' : 'Copy JSON'}
+            <FileText className="w-4 h-4" /> File <ChevronDown className="w-3 h-3" />
           </button>
           {execMs !== null && (
-            <span className="px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono text-emerald-200">
+            <span className="hidden sm:inline px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono text-emerald-200">
               {execMs} ms
             </span>
           )}
-          <button className="studio-tool" aria-pressed={navigatorOpen} onClick={()=>setNavigatorOpen(v=>!v)}>Find node</button>
-          <button className="studio-tool" onClick={()=>fitView({padding:0.3,duration:250})}>Frame all</button>
+          <button type="button" className="studio-tool" aria-label="Find node" title="Find node" aria-pressed={navigatorOpen} onClick={()=>setNavigatorOpen(v=>!v)}><Search className="w-4 h-4" /></button>
+          <button type="button" className="studio-tool" aria-label="Frame all" title="Frame all nodes" onClick={frameSoon}><Scan className="w-4 h-4" /></button>
           <button
             type="button"
             onClick={(e) => {
@@ -965,13 +1131,14 @@ function BlueprintCanvasInner({
           <button
             type="button"
             title="Reset Blueprint Graph"
+            aria-label="Reset Blueprint Graph"
             onClick={(e) => {
               blurOnClick(e);
               handleStop();setTestResults(null);setWatch("Ready");
               const startNodes = hydrateNodeCallbacks(initialNodes ?? defaultInitialNodes());
               setTrace([]);
               setPriorLayout(null);
-              commitHistory(createHistory(takeSnapshot(startNodes, initialEdges ?? [])));
+              commitHistory(createHistory(takeSnapshot(startNodes, initialEdges ?? [], variablesRef.current)));
               setNodes(startNodes);
               setEdges(initialEdges ?? []);
               setCompiled(false);
@@ -984,42 +1151,92 @@ function BlueprintCanvasInner({
         </div>
       </div>
 
-      <details className="absolute left-3 bottom-16 z-30 rounded-xl bg-slate-950 border border-slate-600 p-2 text-xs text-slate-100 max-h-[55%] overflow-auto">
-        <summary data-guide="variables" className="cursor-pointer">Variables & graph</summary>
-        <select className="bg-slate-800 p-2" value={varType} onChange={e=>changeType(e.target.value as typeof varType)}><option value="float">Float</option><option value="bool">Boolean</option><option value="string">String</option></select>
-        <button className="studio-tool" onClick={()=>{const name=prompt('Variable name');if(name&&/^[A-Za-z]\w{0,30}$/.test(name)&&!(name in variables))updateVariables({...variables,[name]:varType})}}>+ Variable</button>
-        {Object.entries(variables).map(([name,type])=><div key={name}>{name} · {type} {[false,true].map(setter=><button data-guide={setter?"set_var":"get_var"} key={String(setter)} className="studio-tool" onClick={()=>setNodes(prev=>[...prev,...hydrateNodeCallbacks([variableNode(name,type,setter,{x:setter?340:40,y:160+prev.length*38})])])}>{setter?'Set':'Get'}</button>)}</div>)}
-        <div><button disabled={isPlaying} className="studio-tool" onClick={()=>{
-          const raw=prompt('Paste copied graph JSON');if(!raw)return;
-          try{
-            const {nodesData,edgesData}=JSON.parse(raw);
-            if(!Array.isArray(nodesData)||!Array.isArray(edgesData)||nodesData.length>300||edgesData.length>800)throw Error();
-            const vars:typeof variables={};
-            const list=nodesData.map(({id,position,data,type}):BlueprintFlowNode=>{
-              if(typeof id!=='string'||!Number.isFinite(position.x)||!Number.isFinite(position.y))throw Error();
-              if(type==='commentNode')return {type,id,position,data:{title:String(data.title)}};
-              const {kind,values}=data;
-              if(Object.values(values).some(v=>!['boolean','number','string'].includes(typeof v)))throw Error();
-              if(kind==='get_var'||kind==='set_var'){
-                if(!['string','float','bool'].includes(values.type)||!/^\w+$/.test(values.name))throw Error();
-                vars[values.name]=values.type;
-                const n=variableNode(values.name,values.type,kind==='set_var',position);n.id=id;n.data.values=values;return n;
-              }
-              if(!NODE_CATALOG.some(t=>t.kind===kind))throw Error();
-              return createBlueprintNode(kind,position,id,{values,breakpoint:!!data.breakpoint});
-            });
-            if(new Set(list.map(n=>n.id)).size!==list.length)throw Error();
-            const links=edgesData.map(({source,target,sourceHandle,targetHandle},i)=>{
-              const data=(id:string)=>list.find(n=>n.id===id)?.data as BlueprintNodeData;
-              if(!data(source)?.outputs.some(p=>p.id===sourceHandle)||!data(target)?.inputs.some(p=>p.id===targetHandle))throw Error();
-              return {id:'import'+i,source,target,sourceHandle,targetHandle};
-            });
-            if(!compileBlueprintGraph(list,links).ok)throw Error();
-            updateVariables(vars);setNodes(hydrateNodeCallbacks(list));setEdges(links);setCompiled(false);setTestResults(null);setLogs([]);
-          }catch{showToast('Invalid graph or pins','error')}
-        }}>Import JSON</button>
-        <button className="studio-tool" disabled={isPlaying} onClick={()=>{step.current=true;void handlePlay()}}>Debug</button></div>
-      </details>
+      {fileMenuOpen && (
+        <BlueprintFileMenu
+          buttonRef={fileButtonRef}
+          canOpen={canOpen}
+          onAction={runFileAction}
+          onClose={() => setFileMenuOpen(false)}
+          templates={
+            <select
+              disabled={!canOpen} aria-label="Blueprint Templates"
+              defaultValue=""
+              onChange={(e) => {
+                const tpl = e.target.value;
+                e.target.value = '';
+                if (!tpl) return;
+                playWireSnap(soundEnabled);
+                let nextNodes: BlueprintFlowNode[] = [];
+                let nextEdges: Edge[] = [];
+                if(tpl.startsWith('demo')){
+                  const {lesson,edges}=scenarios[Number(tpl.slice(4))];
+                  const c=lesson.challenges[0];
+                  if(c.track!=='blueprints')return;
+                  nextNodes=hydrateNodeCallbacks(c.initialNodes!);nextEdges=edges;
+                }else if (tpl === 'hello') {
+                  const n1 = createBlueprintNode('event_begin_play', { x: 80, y: 120 }, 'tpl-begin');
+                  const n2 = createBlueprintNode('print_string', { x: 380, y: 120 }, 'tpl-print', {
+                    values: { message: 'Hello from UE5!' },
+                  });
+                  nextNodes = hydrateNodeCallbacks([n1, n2]);
+                  nextEdges = [{ id: 'e-tpl-1', source: 'tpl-begin', sourceHandle: 'out:exec:exec', target: 'tpl-print', targetHandle: 'in:exec:exec', type: 'smoothstep' }];
+                } else if (tpl === 'branch') {
+                  const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 140 }, 'tpl-b-begin');
+                  const n2 = createBlueprintNode('branch', { x: 340, y: 140 }, 'tpl-b-branch', { values: { condition: true } });
+                  const n3 = createBlueprintNode('print_string', { x: 640, y: 80 }, 'tpl-b-true', { values: { message: 'Health OK!' } });
+                  nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
+                  nextEdges = [
+                    { id: 'e-tpl-b1', source: 'tpl-b-begin', sourceHandle: 'out:exec:exec', target: 'tpl-b-branch', targetHandle: 'in:exec:exec', type: 'smoothstep' },
+                    { id: 'e-tpl-b2', source: 'tpl-b-branch', sourceHandle: 'out:exec:true', target: 'tpl-b-true', targetHandle: 'in:exec:exec', type: 'smoothstep' },
+                  ];
+                } else if (tpl === 'jump') {
+                  const n1 = createBlueprintNode('event_begin_play', { x: 60, y: 130 }, 'tpl-j-begin');
+                  const n2 = createBlueprintNode('add_impulse', { x: 350, y: 130 }, 'tpl-j-imp');
+                  const n3 = createBlueprintNode('print_string', { x: 650, y: 130 }, 'tpl-j-print', { values: { message: 'Jumped!' } });
+                  nextNodes = hydrateNodeCallbacks([n1, n2, n3]);
+                  nextEdges = [
+                    { id: 'e-tpl-j1', source: 'tpl-j-begin', sourceHandle: 'out:exec:exec', target: 'tpl-j-imp', targetHandle: 'in:exec:exec', type: 'smoothstep' },
+                    { id: 'e-tpl-j2', source: 'tpl-j-imp', sourceHandle: 'out:exec:exec', target: 'tpl-j-print', targetHandle: 'in:exec:exec', type: 'smoothstep' },
+                  ];
+                }
+                setFileMenuOpen(false);handleStop();setTestResults(null);setTrace([]);
+                setNodes(nextNodes);
+                setEdges(nextEdges);
+                setCompiled(false);
+                setLogs([]);
+                frameSoon();
+                showToast('Template loaded');
+              }}
+              className="studio-tool w-full bg-slate-900/90 text-slate-200 cursor-pointer disabled:opacity-50"
+            >
+              <option value="">Templates...</option>
+              {!testSpecs&&[1,12,17,25,33,44,51].map(i=><option key={i} value={"demo"+i}>{scenarios[i].lesson.unitTitle}</option>)}<option value="hello">Hello World</option>
+              <option value="branch">Health Branch</option>
+              <option value="jump">Jump &amp; Print</option>
+            </select>
+          }
+        />
+      )}
+      {variablesOpen && (
+        <VariablesPanel
+          variables={variables}
+          busy={isPlaying}
+          onAdd={(name, type) => updateVariables((prev) => ({ ...prev, [name]: type }))}
+          onPlace={(name, type, setter) =>
+            setNodes((prev) => [
+              ...prev,
+              ...hydrateNodeCallbacks([
+                variableNode(name, type, setter, { x: setter ? 340 : 40, y: 160 + prev.length * 38 }),
+              ]),
+            ])
+          }
+          onDebug={() => {
+            step.current = true;
+            void handlePlay();
+          }}
+          onClose={() => setVariablesOpen(false)}
+        />
+      )}
       {navigatorOpen && <div className="absolute top-24 right-3 w-64 max-h-[58%] overflow-auto z-30 bg-slate-950/95 rounded-xl border border-sky-300/30 shadow-xl p-3">
         <div className="flex items-center justify-between text-xs font-bold mb-2">Event graph · {nodes.length} nodes
           <button aria-label="Close node search" onClick={()=>setNavigatorOpen(false)}>✕</button>
@@ -1043,7 +1260,7 @@ function BlueprintCanvasInner({
         <div className="flex items-center justify-between text-xs font-bold text-cyan-200">Execution trace · {trace.length}
           <button aria-label="Close trace" onClick={()=>setTraceOpen(false)}>✕</button>
         </div>
-        {!trace.length && <p className="mt-3 text-xs text-slate-300">Press Play to trace the graph from BeginPlay.</p>}
+        {!trace.length && <p className="mt-3 text-xs text-slate-300">Choose Test &amp; Check to trace the graph from BeginPlay.</p>}
         {trace.map((id,i)=>{
           const node=nodes.find(n=>n.id===id);
           return <button key={i} disabled={!node} className="flex w-full items-center gap-2 rounded-lg p-2 text-xs text-left hover:bg-white/10 disabled:opacity-50"
@@ -1063,7 +1280,8 @@ function BlueprintCanvasInner({
       {/* Toast Feedback */}
       {toast && (
         <div
-          className={`absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full text-xs font-semibold border shadow-xl ${
+          role="status"
+          className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full text-xs font-semibold border shadow-xl ${
             toast.tone === 'error'
               ? 'bg-rose-950/90 border-rose-400/60 text-rose-100'
               : 'liquid-glass-strong border-cyan-400/50 text-cyan-100'
@@ -1179,7 +1397,7 @@ function BlueprintCanvasInner({
         </div>
       </section>}
       {testResults && !map && (
-        <div className="absolute top-14 right-3 z-20 w-72 liquid-glass-strong rounded-2xl p-3 border-cyan-400/35 shadow-2xl space-y-2.5">
+        <div className="absolute top-24 right-3 z-20 max-h-[calc(100%-7rem)] w-72 max-w-[calc(100%-1.5rem)] overflow-y-auto liquid-glass-strong rounded-2xl p-3 border-cyan-400/35 shadow-2xl space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
               <FlaskConical className="w-3.5 h-3.5" />
@@ -1269,7 +1487,7 @@ function BlueprintCanvasInner({
           <div className="p-2.5 max-h-32 overflow-y-auto font-mono text-[11px] space-y-1">
             {logs.length === 0 ? (
               <div className="text-slate-500 italic">
-                Click Compile &amp; Play to run Event BeginPlay...
+                Choose Test &amp; Check to run Event BeginPlay...
               </div>
             ) : (
               logs.map((entry) => (
@@ -1318,6 +1536,7 @@ function BlueprintCanvasInner({
         connectionRadius={36}
         fitView
         fitViewOptions={{ padding: 0.35 }}
+        minZoom={0.25}
         deleteKeyCode={null}
       >
         <Background
@@ -1328,10 +1547,11 @@ function BlueprintCanvasInner({
         />
         <Background id="major" variant={BackgroundVariant.Lines} gap={128} color="#394455" />
         <Controls position="bottom-left" />
-        <Panel position="bottom-left" className="!ml-14 flex items-center gap-1 max-w-[calc(100%-72px)] overflow-x-auto">
+        <Panel position="bottom-left" className="!ml-14 flex items-center gap-1 max-w-[calc(100%-72px)] overflow-x-auto [&>*]:shrink-0 [&>*]:whitespace-nowrap">
+          <button type="button" className="studio-tool" data-guide="variables" aria-expanded={variablesOpen} aria-pressed={variablesOpen} onClick={() => { setVariablesOpen(!variablesOpen); setTraceOpen(false); setMapOpen(false); }}>Variables &amp; graph</button>
           <button className="studio-tool" aria-pressed={snap} onClick={() => setSnap(v => !v)}>Snap</button>
-          <button className="studio-tool" aria-pressed={mapOpen} onClick={() => { setMapOpen(!mapOpen); setTraceOpen(false); }}>Minimap</button>
-          <button className="studio-tool" aria-pressed={traceOpen} onClick={()=>{setTraceOpen(!traceOpen);setMapOpen(false)}}>Trace</button>
+          <button className="studio-tool" aria-pressed={mapOpen} onClick={() => { setMapOpen(!mapOpen); setTraceOpen(false); setVariablesOpen(false); }}>Minimap</button>
+          <button className="studio-tool" aria-pressed={traceOpen} onClick={()=>{setTraceOpen(!traceOpen);setMapOpen(false);setVariablesOpen(false)}}>Trace</button>
           <button className="studio-tool" disabled={isPlaying} onClick={()=>{
             setPriorLayout(new Map(nodes.map(n=>[n.id,n.position])));
             setNodes(arrangeGraph(nodes,edges));
@@ -1349,6 +1569,59 @@ function BlueprintCanvasInner({
           maskColor="#02061799" nodeColor={node => node.selected ? '#fbbf24' :
             node.data.category === 'event' ? '#fb7185' : node.data.category === 'pure' ? '#34d399' : '#60a5fa'} />}
       </ReactFlow>
+      {dropping && (
+        <div className="pointer-events-none absolute inset-2 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-cyan-300 bg-slate-950/80 p-4 text-center text-sm font-bold text-cyan-100">
+          {canOpen ? 'Drop to open this graph' : 'Lessons keep their own graph. Open files in the free sandbox.'}
+        </div>
+      )}
+    </div>
+    {pie && canPlay3d && (
+      <div
+        className={
+          pie.expanded
+            ? 'absolute inset-0 z-50'
+            : pie.dock === 'right'
+              ? 'w-[44%] max-w-[600px] shrink-0 border-l border-slate-700'
+              : 'h-1/2 shrink-0 border-t border-slate-700'
+        }
+      >
+        <BlueprintPieViewport
+          getDocument={getDocument}
+          graphKey={signature}
+          startSignal={pieStart}
+          suspended={isPlaying}
+          graded={graded}
+          graphRef={containerRef}
+          dock={pie.dock}
+          expanded={pie.expanded}
+          onDockChange={(dock) => {
+            setPie({ dock, expanded: false });
+            frameSoon();
+          }}
+          onExpandedChange={(expanded) => setPie((prev) => prev && { ...prev, expanded })}
+          onClose={() => {
+            setPie(null);
+            frameSoon();
+          }}
+        />
+      </div>
+    )}
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept={FILE_TYPES.join(',')}
+      aria-label="Blueprint file"
+      className="hidden"
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void openFile(file);
+      }}
+    />
+    {dialog?.kind === 'paste' && <PasteGraphDialog onOpen={openText} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'cpp' && <CppDialog doc={dialog.doc} onSave={saveFile} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'copy' && <ManualCopyDialog text={dialog.text} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'notice' && <NoticeDialog {...dialog} onClose={() => setDialog(null)} />}
     </div>
   );
 }
