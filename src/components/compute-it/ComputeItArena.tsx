@@ -24,6 +24,7 @@ import {
   type TileColor,
 } from '@/data/computeItLevels';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
+import { CountUp, RewardBurst } from '@/components/common/RewardBurst';
 import { playError, playLessonComplete, playStepSuccess } from '@/lib/audio';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
@@ -451,14 +452,15 @@ export function ComputeItArena() {
             )}
 
             {won && (
-              <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/50 space-y-3">
+              <div className="relative p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/50 space-y-3">
+                <RewardBurst />
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-extrabold text-emerald-200 flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4" /> Program Executed!
                   </span>
                   <span className="text-xs font-mono text-amber-200 flex items-center gap-2">
-                    <span className="flex items-center gap-0.5"><Zap className="w-3.5 h-3.5" />+{won.earnedXp} XP</span>
-                    <span className="flex items-center gap-0.5"><Gem className="w-3.5 h-3.5 text-sky-300" />+{won.earnedGems}</span>
+                    <span className="flex items-center gap-0.5"><Zap className="w-3.5 h-3.5" />+<CountUp to={won.earnedXp} /> XP</span>
+                    <span className="flex items-center gap-0.5"><Gem className="w-3.5 h-3.5 text-sky-300" />+<CountUp to={won.earnedGems} /></span>
                   </span>
                 </div>
                 {levelIdx === CPU_COUNT - 1 && (

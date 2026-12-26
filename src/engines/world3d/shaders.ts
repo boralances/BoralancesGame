@@ -127,3 +127,55 @@ void main() {
   gl_FragColor = vec4(mix(inkA, inkB, tint), alpha * fade * 0.85);
   #include <colorspace_fragment>
 }`;
+
+
+export const HOLO_VERTEX = /* glsl */ `
+varying vec2 along;
+void main() {
+  along = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+/** Drifting light bands: the scan cone, the open exit's column and, with BARRIER, the locked door's field. */
+export const HOLO_FRAGMENT = /* glsl */ `
+uniform float time;
+uniform float power;
+uniform float density;
+uniform vec3 ink;
+varying vec2 along;
+void main() {
+  float bands = 0.62 + 0.38 * sin((along.y * density - time * 1.6) * 6.2832);
+  #ifdef BARRIER
+    vec2 rim = abs(along * 2.0 - 1.0);
+    float shape = 0.34 + 0.5 * smoothstep(0.7, 1.0, max(rim.x, rim.y));
+  #else
+    float rest = clamp(1.0 - along.y, 0.0, 1.0);
+    float shape = rest * rest * smoothstep(0.0, 0.05, along.y);
+  #endif
+  gl_FragColor = vec4(ink * (0.8 + 0.5 * bands), shape * bands * power);
+  #include <colorspace_fragment>
+}`;
+
+export const GLASS_VERTEX = /* glsl */ `
+varying vec3 facing;
+varying vec3 toEye;
+void main() {
+  vec4 view = modelViewMatrix * vec4(position, 1.0);
+  facing = normalize(normalMatrix * normal);
+  toEye = normalize(-view.xyz);
+  gl_Position = projectionMatrix * view;
+}`;
+
+/** A clear centre, a bright rim and one window-shaped glint. */
+export const GLASS_FRAGMENT = /* glsl */ `
+uniform vec3 ink;
+varying vec3 facing;
+varying vec3 toEye;
+void main() {
+  vec3 n = normalize(facing);
+  float edge = 1.0 - clamp(abs(dot(n, normalize(toEye))), 0.0, 1.0);
+  float rim = edge * edge;
+  float glint = smoothstep(0.955, 0.985, dot(n, normalize(vec3(-0.5, 0.62, 0.6))));
+  gl_FragColor = vec4(mix(ink, vec3(1.0), glint), clamp(0.07 + rim * 0.85 + glint * 0.8, 0.0, 1.0));
+  #include <colorspace_fragment>
+}`;

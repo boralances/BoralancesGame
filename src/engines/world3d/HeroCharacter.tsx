@@ -7,6 +7,9 @@ import * as THREE from 'three';
 import type { Direction } from '@/data/world3dLevels';
 import { Equipment, Scout } from './QuestArt';
 import { useDisposable } from './kit';
+import { AIR_SECONDS, FAST_AIR_SECONDS } from './airTime';
+import { LiveShader } from './LiveShader';
+import { GLASS_FRAGMENT, GLASS_VERTEX, HOLO_FRAGMENT, HOLO_VERTEX } from './shaders';
 import { useCalm } from './useCalm';
 
 /** How far a full-speed turn leans the hero into the corner, in radians. */
@@ -24,6 +27,32 @@ function chevronShape(): THREE.ShapeGeometry {
   arm.lineTo(-0.27, 0.07);
   return new THREE.ShapeGeometry(arm);
 }
+
+/** A thin plate in the outline of a five-pointed star. */
+function starShape(): THREE.ExtrudeGeometry {
+  const points = Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? 0.032 : 0.074, a = (i * Math.PI) / 5 + Math.PI / 2;
+    return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r);
+  });
+  return new THREE.ExtrudeGeometry(new THREE.Shape(points), { depth: 0.02, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2 });
+}
+
+/** The light cone in front of the hero while a sensor command runs. */
+function ScanCone() {
+  const calm = useCalm();
+  const uniforms = useMemo(() => ({ time: { value: 0 }, power: { value: 0.85 }, density: { value: 4 }, ink: { value: new THREE.Color('#22d3ee') } }), []);
+  useFrame(({ clock }) => {
+    uniforms.time.value = clock.elapsedTime * (calm ? 0.12 : 1);
+  });
+  return (
+    <mesh position={[0, 0.12, 0.92]} rotation={[Math.PI / 2, 0, 0]}>
+      <cylinderGeometry args={[0.42, 0.05, 1.3, 24, 1, true]} />
+      <LiveShader uniforms={uniforms} vertexShader={HOLO_VERTEX} fragmentShader={HOLO_FRAGMENT} transparent depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
+    </mesh>
+  );
+}
+
+const GLASS = { ink: { value: new THREE.Color('#bfe9ff') } };
 
 export function HeroCharacter({
   fast=false,
@@ -65,6 +94,9 @@ export function HeroCharacter({
   const orbRef = useRef<THREE.Mesh>(null);
   const orb2Ref = useRef<THREE.Mesh>(null);
   const tailRef = useRef<THREE.Group>(null);
+  const capeRef = useRef<THREE.Group>(null);
+  const eyesRef = useRef<THREE.Group>(null);
+  const star = useDisposable(starShape, []);
   const recoil=useRef(0);React.useEffect(()=>{if(bump)recoil.current=1},[bump]);
   const motion=useRef({x:spawn.current[0],z:spawn.current[2],dx:0,dz:0,p:1,air:false});
   const feet=useRef<{mesh:THREE.Object3D;y:number;z:number;side:number}[]>([]);
@@ -94,7 +126,7 @@ export function HeroCharacter({
       m.x=wx;m.z=wz;m.air=jumping;
       m.p=Math.hypot(m.dx,m.dz)>2.4?1:0;
     }
-    m.p=Math.min(1,m.p+delta/(fast?.145:.29));
+    m.p=Math.min(1,m.p+delta/(fast?FAST_AIR_SECONDS:AIR_SECONDS));
     const p=m.p,ease=p*p*(3-2*p);
     g.position.x=m.x-m.dx*(1-ease);
     g.position.z=m.z-m.dz*(1-ease);
@@ -130,6 +162,9 @@ export function HeroCharacter({
       rightWingRef.current.rotation.z = heroSkin==='🐉'?flap:-.35-flap;
     }
 
+    // The cape lifts with speed. LED eyes blink, and narrow to a smile on a win.
+    if (capeRef.current) capeRef.current.rotation.x = 0.1 + life * (travelDist * 0.55 + 0.03 * Math.sin(t * 2.3));
+    if (eyesRef.current) eyesRef.current.scale.y = won ? 0.45 : life && t % 3.7 < 0.13 ? 0.12 : 1;
     if (tailRef.current) tailRef.current.rotation.y = life * Math.sin(t * (travelDist > 0.05 ? 9 : 3)) * 0.4;
     if (orbRef.current) {
       orbRef.current.position.x = Math.cos(t * spin * 2.6) * 0.42;
@@ -180,12 +215,9 @@ export function HeroCharacter({
       )}
       {/* 3D Forward Scan Laser & Radar Ring when scan() / sensor runs */}
       {scanning && <Scout/>}
+      {scanning && <ScanCone />}
       {scanning && (
         <group position={[0, -0.05, 0.85]}>
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.04, 0.24, 0.9, 10, 1, true]} />
-            <meshBasicMaterial color="#22d3ee" transparent opacity={0.45} side={THREE.DoubleSide} />
-          </mesh>
           <mesh position={[0, -0.14, 0.15]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry args={[0.24, 0.4, 20]} />
             <meshBasicMaterial color="#38bdf8" transparent opacity={0.85} side={THREE.DoubleSide} />
@@ -264,10 +296,22 @@ export function HeroCharacter({
             <meshStandardMaterial color="#22c55e" />
           </mesh>
           {/* Woodland cape + brow accents */}
-          <mesh position={[0, 0.16, -0.22]} rotation={[0.22, 0, 0]}>
-            <boxGeometry args={[0.34, 0.36, 0.05]} />
-            <meshStandardMaterial color="#065f46" roughness={0.55} />
-          </mesh>
+          <group ref={capeRef} position={[0, 0.36, 0]}>
+            <mesh position={[0, -0.21, 0]}>
+              <cylinderGeometry args={[0.25, 0.36, 0.42, 18, 1, true, Math.PI - 0.95, 1.9]} />
+              <meshStandardMaterial color="#065f46" roughness={0.6} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, -0.41, 0]}>
+              <cylinderGeometry args={[0.358, 0.366, 0.035, 18, 1, true, Math.PI - 0.95, 1.9]} />
+              <meshStandardMaterial color="#facc15" metalness={0.5} roughness={0.3} side={THREE.DoubleSide} />
+            </mesh>
+          </group>
+          {[-1, 0, 1].map((i) => (
+            <mesh key={`crest-${i}`} position={[i * 0.05, 0.63 - Math.abs(i) * 0.03, -0.07]} rotation={[-0.5, 0, -i * 0.4]} scale={[0.5, 1, 0.28]}>
+              <coneGeometry args={[0.07, 0.24, 8]} />
+              <meshStandardMaterial color={i ? '#22c55e' : '#a3e635'} roughness={0.5} />
+            </mesh>
+          ))}
           <mesh position={[-0.1, 0.41, 0.23]} rotation={[0, 0, -0.22]}>
             <boxGeometry args={[0.11, 0.025, 0.03]} />
             <meshStandardMaterial color="#fef08a" />
@@ -290,10 +334,9 @@ export function HeroCharacter({
             <boxGeometry args={[0.15, 0.14, 0.2]} />
             <meshStandardMaterial color="#1e293b" metalness={0.5} />
           </mesh>
-          <mesh position={[0, 0.18, 0]}>
-            <boxGeometry args={[0.44, 0.38, 0.34]} />
+          <RoundedBox position={[0, 0.18, 0]} args={[0.44, 0.38, 0.34]} radius={0.06} smoothness={3}>
             <meshStandardMaterial color="#0284c7" roughness={0.22} metalness={0.45} />
-          </mesh>
+          </RoundedBox>
           {[-1,1].map(side=><group key={side} position={[side*0.236,0.53,0]} rotation={[0,0,Math.PI/2]}>
             <mesh>
               <cylinderGeometry args={[0.093,0.093,0.065,16]}/>
@@ -333,22 +376,26 @@ export function HeroCharacter({
             <boxGeometry args={[0.11, 0.28, 0.13]} />
             <meshStandardMaterial color="#e0f2fe" />
           </mesh>
-          <mesh position={[0, 0.53, 0]}>
-            <boxGeometry args={[0.44, 0.32, 0.36]} />
+          <RoundedBox position={[0, 0.53, 0]} args={[0.44, 0.32, 0.36]} radius={0.085} smoothness={3}>
             <meshStandardMaterial color="#f8fafc" roughness={0.18} />
+          </RoundedBox>
+          <RoundedBox position={[0, 0.53, 0.172]} args={[0.35, 0.16, 0.06]} radius={0.028} smoothness={2}>
+            <meshStandardMaterial color="#0b1220" roughness={0.08} metalness={0.4} />
+          </RoundedBox>
+          <mesh position={[0, 0.476, 0.204]}>
+            <boxGeometry args={[0.09, 0.012, 0.006]} />
+            <meshBasicMaterial color="#67e8f9" />
           </mesh>
-          <mesh position={[0, 0.53, 0.185]}>
-            <boxGeometry args={[0.34, 0.14, 0.04]} />
-            <meshStandardMaterial color="#0f172a" />
-          </mesh>
-          <mesh position={[-0.085, 0.53, 0.21]}>
-            <sphereGeometry args={[0.04, 8, 8]} />
+          <group ref={eyesRef} position={[0, 0.54, 0]}>
+            <mesh position={[-0.085, 0, 0.196]} scale={[1, 1, 0.4]}>
+            <sphereGeometry args={[0.04, 14, 10]} />
             <meshStandardMaterial color="#22d3ee" emissive="#22d3ee" emissiveIntensity={2.2} />
           </mesh>
-          <mesh position={[0.085, 0.53, 0.21]}>
-            <sphereGeometry args={[0.04, 8, 8]} />
+            <mesh position={[0.085, 0, 0.196]} scale={[1, 1, 0.4]}>
+            <sphereGeometry args={[0.04, 14, 10]} />
             <meshStandardMaterial color="#22d3ee" emissive="#22d3ee" emissiveIntensity={2.2} />
           </mesh>
+          </group>
           <mesh position={[0, 0.76, 0]}>
             <cylinderGeometry args={[0.022, 0.022, 0.14, 6]} />
             <meshStandardMaterial color="#94a3b8" />
@@ -378,6 +425,14 @@ export function HeroCharacter({
               <octahedronGeometry args={[0.074]}/>
               <meshStandardMaterial color="#fbbf24" emissive="#c2410c"/>
             </mesh>
+            <mesh position={[0,0.21,-0.41]}>
+              <coneGeometry args={[0.05,0.17,7]}/>
+              <meshBasicMaterial color="#ffb02e" transparent opacity={0.85}/>
+            </mesh>
+            <mesh position={[0,0.19,-0.41]}>
+              <coneGeometry args={[0.026,0.1,6]}/>
+              <meshBasicMaterial color="#fff3b0"/>
+            </mesh>
           </group>
           <mesh position={[0,0.405,0.266]} scale={[1.4,0.7,1]}>
             <sphereGeometry args={[0.1,16,10]}/>
@@ -400,6 +455,12 @@ export function HeroCharacter({
             <meshStandardMaterial color="#fde047" />
           </mesh>
           <RoundedBox position={[0,.46,.08]} args={[.34,.29,.36]} radius={.076} smoothness={3} castShadow><meshStandardMaterial color="#ef4444" roughness={.35}/></RoundedBox>
+          {[-1, 0, 1].map((i) => (
+            <mesh key={`crown-${i}`} position={[i * 0.06, 0.63, -0.05]} rotation={[-0.7, 0, -i * 0.35]}>
+              <coneGeometry args={[0.028, 0.13, 5]} />
+              <meshStandardMaterial color="#fde68a" roughness={0.35} />
+            </mesh>
+          ))}
           <mesh position={[-0.12, 0.66, 0.02]} rotation={[-0.35, 0, 0.28]}>
             <coneGeometry args={[0.055, 0.24, 6]} />
             <meshStandardMaterial color="#facc15" emissive="#d97706" emissiveIntensity={0.4} />
@@ -484,7 +545,7 @@ export function HeroCharacter({
           </mesh>
           <mesh position={[0, 0.53, 0]}>
             <sphereGeometry args={[0.28, 32, 24]} />
-            <meshStandardMaterial color="#e0f2fe" transparent opacity={0.34} roughness={0.05} />
+            <LiveShader uniforms={GLASS} vertexShader={GLASS_VERTEX} fragmentShader={GLASS_FRAGMENT} transparent depthWrite={false} />
           </mesh>
           {/* Twin jetpack canisters, chest star badge, and animated tail */}
           {[-1, 1].map((side) => (
@@ -493,8 +554,7 @@ export function HeroCharacter({
               <meshStandardMaterial color="#94a3b8" metalness={0.55} />
             </mesh>
           ))}
-          <mesh position={[0, 0.16, 0.21]} rotation={[0, 0, Math.PI / 4]}>
-            <octahedronGeometry args={[0.055]} />
+          <mesh geometry={star} position={[0, 0.155, 0.216]}>
             <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={0.9} />
           </mesh>
           <group ref={tailRef} position={[0, 0.02, -0.2]}>
@@ -510,8 +570,41 @@ export function HeroCharacter({
       {heroSkin === '🧙‍♂️' && (
         <group>
           <mesh position={[0, 0.16, 0]}>
-            <coneGeometry args={[0.28, 0.54, 12]} />
-            <meshStandardMaterial color="#312e81" roughness={0.45} />
+            <coneGeometry args={[0.28, 0.54, 20]} />
+            <meshStandardMaterial color="#312e81" roughness={0.6} />
+          </mesh>
+          {/* Two more robe layers, each with a gold hem */}
+          {([[0.02, 0.24, 0.3, 0.22, '#4338ca'], [0.27, 0.1, 0.22, 0.16, '#6366f1']] as const).map(([y, top, bottom, height, color]) => (
+            <group key={y} position={[0, y, 0]}>
+              <mesh>
+                <cylinderGeometry args={[top, bottom, height, 20, 1, true]} />
+                <meshStandardMaterial color={color} roughness={0.6} side={THREE.DoubleSide} />
+              </mesh>
+              <mesh position={[0, -height / 2, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[bottom, 0.012, 6, 28]} />
+                <meshStandardMaterial color="#facc15" metalness={0.6} roughness={0.25} />
+              </mesh>
+            </group>
+          ))}
+          {[-1, 1].map((side) => (
+            <mesh key={`sleeve-${side}`} position={[side * 0.2, 0.24, 0.07]} rotation={[-0.35, 0, side * 0.62]}>
+              <coneGeometry args={[0.085, 0.24, 12]} />
+              <meshStandardMaterial color="#4338ca" roughness={0.6} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.59, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.185, 0.024, 8, 28]} />
+            <meshStandardMaterial color="#facc15" metalness={0.6} roughness={0.25} />
+          </mesh>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <mesh key={`rune-${i}`} position={[Math.sin(i * 1.047) * 0.207, 0.59, Math.cos(i * 1.047) * 0.207]}>
+              <octahedronGeometry args={[0.021]} />
+              <meshBasicMaterial color="#67e8f9" />
+            </mesh>
+          ))}
+          <mesh position={[0, 1.0, -0.085]} rotation={[-0.95, 0, 0]}>
+            <coneGeometry args={[0.052, 0.17, 10]} />
+            <meshStandardMaterial color="#4338ca" roughness={0.6} />
           </mesh>
           <mesh position={[0, 0.44, 0]}>
             <sphereGeometry args={[0.15, 10, 10]} />

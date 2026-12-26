@@ -360,7 +360,7 @@ export function WritingAcademyView() {
                         ch.isBoss ? 'text-rose-300' : 'text-pink-300'
                       }`}
                     >
-                      {ch.isBoss ? `⚔️ BOSS CH ${ch.chapterNumber}` : `CH ${ch.chapterNumber}`}
+                      <StudioText text={ch.isBoss ? `⚔️ BOSS CH ${ch.chapterNumber}` : `CH ${ch.chapterNumber}`} />
                     </span>
                     <span className="px-2 py-0.5 rounded bg-white/8 border border-white/12 text-[10px] font-mono font-bold text-cyan-200">
                       {ch.focusKeys}

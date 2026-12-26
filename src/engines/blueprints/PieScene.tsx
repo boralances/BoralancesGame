@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
+import { StudioEnvironment } from '../blender/StudioEnvironment';
+import { CRYSTALS, onTarget, TARGETS } from './pieArena';
 import { toScene, type PieWorld } from './pieWorld';
 
 const TRAIL_LENGTH = 28;
@@ -172,6 +174,12 @@ function Mannequin({ world }: { world: React.RefObject<PieWorld> }) {
           <torusGeometry args={[0.07, 0.018, 8, 24]} />
           <meshStandardMaterial color="#6fe7ff" emissive="#2cc3f0" emissiveIntensity={1.4} />
         </mesh>
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * 0.26, 1.38, 0]} scale={[1, 0.8, 1]}>
+            <sphereGeometry args={[0.105, 16, 12]} />
+            <meshStandardMaterial color="#27a7d8" roughness={0.3} metalness={0.5} />
+          </mesh>
+        ))}
         <mesh position={[0, 0.88, 0]}>
           <sphereGeometry args={[0.18, 16, 12]} />
           <meshStandardMaterial color="#27a7d8" roughness={0.4} />
@@ -190,6 +198,47 @@ function Mannequin({ world }: { world: React.RefObject<PieWorld> }) {
         <Limb innerRef={rightLeg} position={[-0.11, 0.84, 0]} length={0.76} radius={0.078} color="#cfd8e8" />
       </group>
     </group>
+  );
+}
+
+/** Crystals to reach, and landing rings that light up under the actor. */
+function Arena({ world, taken, moving }: { world: React.RefObject<PieWorld>; taken: React.RefObject<Set<number>>; moving: boolean }) {
+  const crystals = useRef<THREE.InstancedMesh>(null);
+  const rings = useRef<(THREE.Mesh | null)[]>([]);
+  const helper = useMemo(() => new THREE.Object3D(), []);
+  useFrame(({ clock }) => {
+    const t = moving ? clock.elapsedTime : 0;
+    CRYSTALS.forEach((spot, i) => {
+      const [x, y, z] = toScene(spot);
+      helper.position.set(x, y + 0.06 * Math.sin(t * 2.6 + i), z);
+      helper.rotation.set(0, t * 1.8 + i, 0);
+      const size = taken.current.has(i) ? 0 : 0.17;
+      helper.scale.set(size, size * 1.45, size);
+      helper.updateMatrix();
+      crystals.current?.setMatrixAt(i, helper.matrix);
+    });
+    if (crystals.current) crystals.current.instanceMatrix.needsUpdate = true;
+    TARGETS.forEach((spot, i) => {
+      const paint = rings.current[i]?.material as THREE.MeshBasicMaterial | undefined;
+      if (paint) paint.opacity = onTarget(world.current.position, spot) ? 1 : 0.35;
+    });
+  });
+  return (
+    <>
+      <instancedMesh ref={crystals} args={[undefined, undefined, CRYSTALS.length]} frustumCulled={false}>
+        <octahedronGeometry args={[1]} />
+        <meshStandardMaterial color="#67e8f9" emissive="#0ea5e9" emissiveIntensity={0.7} roughness={0.1} metalness={0.2} flatShading />
+      </instancedMesh>
+      {TARGETS.map((spot, i) => {
+        const [x, , z] = toScene(spot);
+        return (
+          <mesh key={i} ref={(node) => { rings.current[i] = node; }} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.46, 0.55, 40]} />
+            <meshBasicMaterial color="#ffd347" transparent depthWrite={false} />
+          </mesh>
+        );
+      })}
+    </>
   );
 }
 
@@ -267,8 +316,9 @@ function Clock({ onFrame }: { onFrame: React.RefObject<(delta: number) => void> 
   return null;
 }
 
-export function PieScene({ world, onFrame, snapKey, trail }: {
+export function PieScene({ world, taken, onFrame, snapKey, trail }: {
   world: React.RefObject<PieWorld>;
+  taken: React.RefObject<Set<number>>;
   onFrame: React.RefObject<(delta: number) => void>;
   snapKey: number;
   trail: boolean;
@@ -278,13 +328,15 @@ export function PieScene({ world, onFrame, snapKey, trail }: {
       <Clock onFrame={onFrame} />
       <color attach="background" args={['#0a0f1c']} />
       <fog attach="fog" args={['#0a0f1c', 12, 34]} />
-      <hemisphereLight intensity={1.5} color="#dbe9ff" groundColor="#1b2438" />
+      <StudioEnvironment intensity={0.45} />
+      <hemisphereLight intensity={1.2} color="#dbe9ff" groundColor="#1b2438" />
       <directionalLight position={[4, 8, 5]} intensity={2.2} />
       <Floor world={world} />
       {AXES.map((axis) => (
         <Axis key={axis.label} {...axis} />
       ))}
       {trail && <Trail world={world} />}
+      <Arena world={world} taken={taken} moving={trail} />
       <Mannequin world={world} />
       <FollowCamera world={world} snapKey={snapKey} />
     </>

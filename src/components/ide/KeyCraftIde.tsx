@@ -43,6 +43,8 @@ import {
   type Workspace,
 } from '@/components/ide/workspace';
 import { type CodingLanguage } from '@/store/useGameStore';
+import { playCompileStart, playError, playTestResults, setMasterVolume } from '@/lib/audio';
+import { savedSound } from '@/components/ide/savedSound';
 const blurOnClick=(e:React.MouseEvent<HTMLButtonElement>)=>e.currentTarget.blur();
 
 
@@ -336,7 +338,7 @@ export default function KeyCraftIde() {
     };
   }, [flushSave]);
   const [activeFileIdx, setActiveFileIdx] = useState(0);
-  const [logs, setLogs] = useState<string[]>(['Ready. Click Run ▶ to execute your code.']);
+  const [logs, setLogs] = useState<string[]>(['Ready. Click Run to execute your code.']);
   const [runError, setRunError] = useState<Failure | null>(null);
   const [naming, setNaming] = useState<{ mode: 'new' | 'rename'; value: string; problem: string | null } | null>(null);
   const [jump, setJump] = useState<Diagnostic | null>(null);
@@ -480,11 +482,14 @@ export default function KeyCraftIde() {
     setPreview(null);
     setActiveFileIdx(0);
     setRunError(null);
-    setLogs([`Switched to ${next.toUpperCase()}. Click Run ▶ to execute.`]);
+    setLogs([`Switched to ${next.toUpperCase()}. Click Run to execute.`]);
   };
 
   const handleRun = async () => {
     setFocus(false);
+    const { soundEnabled, volume } = savedSound();
+    setMasterVolume(volume);
+    playCompileStart(soundEnabled);
     endRun({ phase: 'running', wasm: lang !== 'web' && usesWasm(lang) });
     setRunError(null);
     if (lang === 'web') {
@@ -501,8 +506,10 @@ export default function KeyCraftIde() {
       const output = result.trimEnd();
       setLogs(output ? output.split('\n') : ['Finished without output.']);
       setRunState({ phase: 'finished', ms: Math.round(performance.now() - start) });
+      playTestResults(soundEnabled, 1, 1);
     } catch (err) {
       if (run.current !== controller) return;
+      playError(soundEnabled);
       const { stdout, report } = splitRunError(lang, err as RunError);
       const [at] = parseDiagnostics(lang, report, activeFile.content);
       setLogs(stdout.trimEnd() ? stdout.trimEnd().split('\n') : []);

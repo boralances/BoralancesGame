@@ -1,46 +1,14 @@
 'use client';
 
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import React, { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { seeded } from '@/data/seed';
 import type { World3DLevel } from '@/data/world3dLevels';
 import { placeInstances, useDisposable } from './kit';
+import { LiveShader } from './LiveShader';
 import { PARTICLE_FRAGMENT, PARTICLE_VERTEX } from './shaders';
 import { useCalm } from './useCalm';
-
-/** Matches the soft daylight of the hemisphere light without washing out the biome colours. */
-const REFLECTION_STRENGTH = 0.3;
-
-/** Reflections built in memory from three's RoomEnvironment: no .hdr file, so they work offline. */
-export function Reflections() {
-  const gl = useThree((s) => s.gl);
-  const scene = useThree((s) => s.scene);
-  useEffect(() => {
-    let target: THREE.WebGLRenderTarget | null = null;
-    const build = () => {
-      target?.dispose();
-      const generator = new THREE.PMREMGenerator(gl);
-      const room = new RoomEnvironment();
-      target = generator.fromScene(room, 0.04);
-      room.dispose();
-      generator.dispose();
-      scene.environment = target.texture;
-      scene.environmentIntensity = REFLECTION_STRENGTH;
-    };
-    build();
-    // A restored context comes back with empty render targets.
-    const canvas = gl.domElement;
-    canvas.addEventListener('webglcontextrestored', build);
-    return () => {
-      canvas.removeEventListener('webglcontextrestored', build);
-      scene.environment = null;
-      target?.dispose();
-    };
-  }, [gl, scene]);
-  return null;
-}
 
 interface Weather {
   leaf: boolean;
@@ -105,7 +73,7 @@ export const BiomeParticles = memo(function BiomeParticles({ level }: { level: W
   });
   return (
     <instancedMesh args={[geometry, undefined, PARTICLES]} frustumCulled={false}>
-      <shaderMaterial
+      <LiveShader
         key={String(weather.leaf)}
         uniforms={uniforms}
         vertexShader={PARTICLE_VERTEX}
@@ -172,44 +140,6 @@ export const Trail = memo(function Trail({ sig, offset, capacity }: { sig: strin
     </instancedMesh>
   );
 });
-
-const WAVE_SECONDS = 0.65;
-
-/** A ring that spreads from a gem at the moment it is picked up. */
-export function Shockwave({ collectedSig, offset, color }: { collectedSig: string; offset: number; color: string }) {
-  const calm = useCalm();
-  const ref = useRef<THREE.Mesh>(null);
-  const paint = useRef<THREE.MeshBasicMaterial>(null);
-  const age = useRef(WAVE_SECONDS);
-  const seen = useRef(collectedSig);
-  useEffect(() => {
-    const before = seen.current.split('|');
-    const fresh = collectedSig.split('|').filter((key) => key && !before.includes(key)).at(-1);
-    seen.current = collectedSig;
-    if (!fresh || !ref.current) return;
-    const [x, z] = fresh.split(',').map(Number);
-    ref.current.position.set(x - offset, 0.32, z - offset);
-    age.current = 0;
-  }, [collectedSig, offset]);
-  useFrame((_, delta) => {
-    const mesh = ref.current;
-    if (!mesh || !paint.current) return;
-    const running = age.current < WAVE_SECONDS;
-    mesh.visible = running;
-    if (!running) return;
-    // A slow frame, such as the first use of this material, must not skip the whole effect.
-    age.current += Math.min(delta, 0.05);
-    const t = Math.min(1, age.current / WAVE_SECONDS);
-    mesh.scale.setScalar(calm ? 1 : 0.4 + 2.4 * (1 - (1 - t) ** 3));
-    paint.current.opacity = 0.95 * (1 - t);
-  });
-  return (
-    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
-      <ringGeometry args={[0.42, 0.54, 48]} />
-      <meshBasicMaterial ref={paint} color={color} transparent depthWrite={false} side={THREE.DoubleSide} />
-    </mesh>
-  );
-}
 
 /** Pulses the tile that ended the run. It may lie one step outside the island. */
 export function FaultMarker({ x, z }: { x: number; z: number }) {

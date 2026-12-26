@@ -42,7 +42,19 @@ import {
   type BlockInstruction,
 } from '@/engines/world3d/commandCompiler';
 import { useGameStore, useHydrated, type World3DMode } from '@/store/useGameStore';
-import { playError, playKeyClick, playLessonComplete, playStepSuccess } from '@/lib/audio';
+import { AIR_SECONDS, FAST_AIR_SECONDS } from '@/engines/world3d/airTime';
+import { CountUp, RewardBurst } from '@/components/common/RewardBurst';
+import {
+  playError,
+  playGemCollect,
+  playHeroJump,
+  playHeroLand,
+  playKeyClick,
+  playLessonComplete,
+  playPortalWarp,
+  playStepSuccess,
+  playSwitchActivate,
+} from '@/lib/audio';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { translateBlocks, type CodeLanguage } from '@/engines/world3d/blockProgram';
@@ -316,6 +328,19 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     setReplaying(true);
   };
 
+  /** What the hero did between two frames decides the sound. Landing waits for the end of the jump. */
+  const playFrameSounds = (from: QuestRun['sim']['frames'][number], to: QuestRun['sim']['frames'][number]) => {
+    const travelled = Math.abs(to.x - from.x) + Math.abs(to.z - from.z);
+    const airtime = fastMode ? FAST_AIR_SECONDS : AIR_SECONDS;
+    if (to.jumping && travelled) {
+      playHeroJump(safeSound);
+      playHeroLand(safeSound, airtime);
+    } else if (travelled > 1 && level.tiles[to.z]?.[to.x]?.startsWith('portal')) playPortalWarp(safeSound);
+    else playKeyClick(safeSound, false, 'thock');
+    if (to.collectedKeys.length > from.collectedKeys.length) playGemCollect(safeSound, to.jumping ? airtime : 0.08);
+    if (to.bridgeActive && !from.bridgeActive) playSwitchActivate(safeSound, 0.1);
+  };
+
   const handleRun = (single=false) => {
     if (!safeZen && safeHearts === 0) return;
     resetHero();
@@ -348,7 +373,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     const total = compiled.actions.length;
     setRun(next);
     setRunning(true);
-    setLogs(['▶ Running program...']);
+    setLogs(['Running program...']);
     setPaused(single);
 
     // Ends the run once. Clearing `advance` first means rewards and heart costs cannot repeat.
@@ -389,8 +414,8 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
         ['survey', 'faceGem', 'faceGoal', 'scan', 'safeMove', 'jumpGap'].includes(act)
       );
       setLogs((prev) => [...prev.slice(-4), sim.frames[k].log]);
-      if (k < last) playKeyClick(safeSound, false, 'thock');
-      else settle();
+      playFrameSounds(sim.frames[k - 1], sim.frames[k]);
+      if (k >= last) settle();
     };
     if (single) advance.current();
   };
@@ -921,7 +946,8 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
       {/* Victory Modal */}
       {victory && victoryOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
-          <div ref={victoryDialog} role="dialog" aria-modal="true" aria-label="Level cleared" tabIndex={-1} className="duo-card max-w-md w-full p-7 text-center space-y-5 border-amber-400/50 bg-[#0c1224]/95 shadow-[0_0_60px_rgba(251,191,36,0.3)]">
+          <div ref={victoryDialog} role="dialog" aria-modal="true" aria-label="Level cleared" tabIndex={-1} className="relative duo-card max-w-md w-full p-7 text-center space-y-5 border-amber-400/50 bg-[#0c1224]/95 shadow-[0_0_60px_rgba(251,191,36,0.3)]">
+            <RewardBurst />
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 mx-auto flex items-center justify-center text-slate-950 shadow-lg">
               <Trophy className="w-9 h-9" />
             </div>
@@ -945,13 +971,13 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
               <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
                 <div className="text-slate-400">XP Earned</div>
                 <div className="text-xl font-extrabold text-amber-300 flex items-center justify-center gap-1">
-                  <Zap className="w-4 h-4" /> +{victory.earnedXp}
+                  <Zap className="w-4 h-4" /> +<CountUp to={victory.earnedXp} />
                 </div>
               </div>
               <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
                 <div className="text-slate-400">Gems Earned</div>
                 <div className="text-xl font-extrabold text-sky-300 flex items-center justify-center gap-1">
-                  <Gem className="w-4 h-4" /> +{victory.earnedGems}
+                  <Gem className="w-4 h-4" /> +<CountUp to={victory.earnedGems} />
                 </div>
               </div>
             </div>

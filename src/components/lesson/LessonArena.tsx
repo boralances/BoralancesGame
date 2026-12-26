@@ -36,10 +36,12 @@ import {
   useHydrated,
 } from '@/store/useGameStore';
 import { formatShortcutTokens, getHighlightKeyCodes } from '@/lib/keymap';
+import { CountUp, RewardBurst } from '@/components/common/RewardBurst';
 import { playError, playLessonComplete, playStepSuccess } from '@/lib/audio';
 import { readQuery, replaceQuery } from '@/lib/urlState';
 import { blurOnClick, useShortcutGuard } from '@/hooks/useShortcutGuard';
 import { MechanicalKeyboard } from '@/components/keyboard/MechanicalKeyboard';
+import { StylizedMascot, useMascotMood } from '@/components/brand/StylizedMascot';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
 import type { BlenderSceneState } from '@/engines/blender/types';
@@ -126,6 +128,8 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
   const twoModes = hasTwoModes(lessonId);
   const hydrated = useHydrated();
   const hearts = useGameStore((s) => s.hearts);
+  const mascotSkin = useGameStore((s) => s.mascotSkin);
+  const mascotMood = useMascotMood();
   const maxHearts = useGameStore((s) => s.maxHearts);
   const combo = useGameStore((s) => s.combo);
   const osMode = useGameStore((s) => s.osMode);
@@ -575,6 +579,9 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
             </div>
           )}
 
+          <span className="hidden md:block">
+            <StylizedMascot skin={hydrated ? mascotSkin : undefined} size="sm" mood={hydrated ? mascotMood : 'calm'} />
+          </span>
           <HeartsPill compact />
 
           <button
@@ -858,8 +865,9 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
             <motion.div
               initial={{ scale: 0.85, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="liquid-glass-strong max-w-md w-full rounded-3xl p-7 text-center space-y-5 border-amber-400/50 shadow-[0_0_60px_rgba(251,191,36,0.28)]"
+              className="relative liquid-glass-strong max-w-md w-full rounded-3xl p-7 text-center space-y-5 border-amber-400/50 shadow-[0_0_60px_rgba(251,191,36,0.28)]"
             >
+              <RewardBurst />
               <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 mx-auto flex items-center justify-center text-slate-950 shadow-lg">
                 <Trophy className="w-9 h-9" />
               </div>
@@ -884,7 +892,7 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
                 <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
                   <div className="text-slate-400">XP Earned</div>
                   <div className="text-xl font-extrabold text-amber-300">
-                    +{sessionXpRef.current}
+                    +<CountUp to={sessionXpRef.current} />
                   </div>
                 </div>
                 <div className="p-3 rounded-2xl bg-white/5 border border-white/10">

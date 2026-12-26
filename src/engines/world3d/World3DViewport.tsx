@@ -13,12 +13,12 @@ import {
   DriftingClouds,
   FaultMarker,
   HoverFrame,
-  Reflections,
-  Shockwave,
   TilePicker,
   Trail,
   type TileSpot,
 } from './QuestEffects';
+import { ActionEffects } from './ActionEffects';
+import { StudioEnvironment } from '@/engines/blender/StudioEnvironment';
 import { placeInstances } from './kit';
 import { describeTile, isGateLocked } from './questInfo';
 import { useCalm } from './useCalm';
@@ -189,7 +189,8 @@ export const World3DViewport = memo(function World3DViewport({
         gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
       >
         <fog attach="fog" args={[sunny ? '#aedfee' : level.world.skyBg, camDist * 2.3, camDist * 4.7]} />
-        <Reflections />
+        {/* Matches the soft daylight of the hemisphere light without washing out the biome colours. */}
+        <StudioEnvironment intensity={0.3} />
         <directionalLight position={[-4, 3, -6]} color={level.world.accentColor} intensity={1.35} />
         <hemisphereLight args={[sunny ? '#e0f2fe' : '#c4b5fd', sunny ? '#86efac' : '#1e293b', sunny ? 1.15 : 0.85]} />
         <directionalLight
@@ -223,7 +224,17 @@ export const World3DViewport = memo(function World3DViewport({
         {!sunny && <Stars radius={36} depth={20} count={450} factor={2.4} fade speed={calm ? 0 : 0.6} />}
 
         <Trail sig={trailSig} offset={offset} capacity={level.gridSize ** 2} />
-        <Shockwave collectedSig={collectedSig} offset={offset} color={level.world.accentColor} />
+        <ActionEffects
+          key={`effects-${level.levelNumber}`}
+          level={level}
+          heroX={heroX}
+          heroZ={heroZ}
+          jumping={jumping}
+          bridgeActive={bridgeActive}
+          collectedSig={collectedSig}
+          heroSkin={heroSkin}
+          fast={fast}
+        />
         {fault && <FaultMarker x={fault[0] - offset} z={fault[1] - offset} />}
         <TilePicker level={level} onPick={pick} />
         {spot && note && (

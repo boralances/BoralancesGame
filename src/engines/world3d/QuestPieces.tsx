@@ -6,7 +6,8 @@ import { Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
 import type { TileKind, World3DLevel } from '@/data/world3dLevels';
 import { mergeParts, placeInstances, useDisposable, type Part } from './kit';
-import { LIQUID_FRAGMENT, LIQUID_VERTEX, VORTEX_FRAGMENT, VORTEX_VERTEX } from './shaders';
+import { LiveShader } from './LiveShader';
+import { HOLO_FRAGMENT, HOLO_VERTEX, LIQUID_FRAGMENT, LIQUID_VERTEX, VORTEX_FRAGMENT, VORTEX_VERTEX } from './shaders';
 import { useCalm } from './useCalm';
 
 const LAVA_WORLDS = [6, 10, 18];
@@ -41,7 +42,11 @@ function gemShine() {
     { shape: new THREE.CircleGeometry(0.095, 8), color: '#ecfeff', at: [0, 0.054, 0], turn: [-Math.PI / 2, 0, 0] },
     { shape: new THREE.TorusGeometry(0.184, 0.01, 5, 8), color: '#e6fdff', at: [0, -0.052, 0], turn: [Math.PI / 2, 0, 0] },
     { shape: new THREE.TorusGeometry(0.235, 0.009, 5, 32), color: '#fff6bb', turn: [0.5, 0, 0.26] },
-    { shape: new THREE.OctahedronGeometry(0.035), color: '#fff6bb', at: [0.235, 0, 0] },
+    // Shards riding the tilted ring.
+    ...[0, 1, 2, 3, 4].map((i): Part => {
+      const spot = new THREE.Vector3(Math.cos(i * 1.257) * 0.235, Math.sin(i * 1.257) * 0.235, 0).applyEuler(new THREE.Euler(0.5, 0, 0.26));
+      return { shape: new THREE.OctahedronGeometry(i ? 0.024 : 0.036), color: '#fff6bb', at: [spot.x, spot.y, spot.z] };
+    }),
   ]);
 }
 
@@ -104,9 +109,15 @@ function gateLeaf() {
   ]);
 }
 
-const LOCKED_LAMP = new THREE.Color('#ff5a4d');
+const LOCKED_LAMP = new THREE.Color('#ffa51f');
+const holo = (color: string, density: number, power = 0) => ({
+  time: { value: 0 },
+  power: { value: power },
+  density: { value: density },
+  ink: { value: new THREE.Color(color) },
+});
 
-/** The exit: one gate whose doors stay shut while `locked`, then slide open onto the portal. */
+/** The exit: shut doors behind an amber field while `locked`. Then the field drops, they open and a beam rises. */
 export function GoalBeacon({ x, z, offset, isBoss, locked = false }: {
   x: number;
   z: number;
@@ -118,6 +129,8 @@ export function GoalBeacon({ x, z, offset, isBoss, locked = false }: {
   const glow = isBoss ? '#ff5c7c' : '#2ce5a7';
   const frame = useDisposable(() => gateFrame(isBoss), [isBoss]);
   const leaf = useDisposable(gateLeaf, []);
+  // Stands on its base, so growing it raises the beam from the floor.
+  const column = useDisposable(() => new THREE.CylinderGeometry(0.5, 0.42, 3.4, 28, 1, true).translate(0, 1.7, 0), []);
   const open = useRef(locked ? 0 : 1);
   const leaves = useRef<(THREE.Mesh | null)[]>([]);
   const lamp = useRef<THREE.MeshStandardMaterial>(null);
@@ -125,9 +138,20 @@ export function GoalBeacon({ x, z, offset, isBoss, locked = false }: {
     () => ({ time: { value: 0 }, ink: { value: new THREE.Color(glow) }, spin: { value: 1 }, power: { value: 0 } }),
     [glow]
   );
+  const beam = useMemo(() => holo(glow, 3), [glow]);
+  const barrier = useMemo(() => holo('#ffa51f', 5), []);
+  const beamRef = useRef<THREE.Mesh>(null);
+  const barrierRef = useRef<THREE.Mesh>(null);
   useFrame(({ clock }, delta) => {
     const amount = ease(open, locked ? 0 : 1, delta, 5, calm);
-    uniforms.time.value = clock.elapsedTime * (calm ? CALM_RATE : 1);
+    uniforms.time.value = beam.time.value = barrier.time.value = clock.elapsedTime * (calm ? CALM_RATE : 1);
+    beam.power.value = amount * 0.75;
+    barrier.power.value = 1 - amount;
+    if (beamRef.current) {
+      beamRef.current.visible = amount > 0.02;
+      beamRef.current.scale.y = Math.max(0.001, amount);
+    }
+    if (barrierRef.current) barrierRef.current.visible = amount < 0.98;
     uniforms.power.value = amount;
     for (const mesh of leaves.current) {
       if (!mesh) continue;
@@ -151,7 +175,14 @@ export function GoalBeacon({ x, z, offset, isBoss, locked = false }: {
       ))}
       <mesh position={[0, 0.5, -0.03]}>
         <planeGeometry args={[0.6, 0.82]} />
-        <shaderMaterial uniforms={uniforms} vertexShader={VORTEX_VERTEX} fragmentShader={VORTEX_FRAGMENT} defines={{ DOORWAY: 1 }} transparent depthWrite={false} side={THREE.DoubleSide} />
+        <LiveShader uniforms={uniforms} vertexShader={VORTEX_VERTEX} fragmentShader={VORTEX_FRAGMENT} defines={{ DOORWAY: 1 }} transparent depthWrite={false} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh ref={barrierRef} position={[0, 0.5, 0]}>
+        <boxGeometry args={[0.6, 0.82, 0.13]} />
+        <LiveShader uniforms={barrier} vertexShader={HOLO_VERTEX} fragmentShader={HOLO_FRAGMENT} defines={{ BARRIER: 1 }} transparent depthWrite={false} />
+      </mesh>
+      <mesh ref={beamRef} geometry={column} position={[0, 0.08, 0]}>
+        <LiveShader uniforms={beam} vertexShader={HOLO_VERTEX} fragmentShader={HOLO_FRAGMENT} transparent depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
       </mesh>
       <mesh position={[0, 1.3, 0]}>
         <octahedronGeometry args={[0.115]} />
@@ -194,7 +225,7 @@ function WarpPad({ position, color, arrive }: { position: [number, number, numbe
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[0.33, 40]} />
-        <shaderMaterial uniforms={uniforms} vertexShader={VORTEX_VERTEX} fragmentShader={VORTEX_FRAGMENT} transparent depthWrite={false} />
+        <LiveShader uniforms={uniforms} vertexShader={VORTEX_VERTEX} fragmentShader={VORTEX_FRAGMENT} transparent depthWrite={false} />
       </mesh>
     </group>
   );
@@ -210,19 +241,31 @@ function SwitchPad({ position, pressed }: { position: [number, number, number]; 
   const amount = useRef(pressed ? 1 : 0);
   const cap = useRef<THREE.Mesh>(null);
   const paint = useRef<THREE.MeshStandardMaterial>(null);
+  const status = useRef<THREE.MeshStandardMaterial>(null);
   useFrame((_, delta) => {
     const down = ease(amount, pressed ? 1 : 0, delta, 9, calm);
     if (cap.current) cap.current.position.y = 0.09 - 0.075 * down;
     if (paint.current) {
       paint.current.color.copy(SWITCH_UP).lerp(SWITCH_DOWN, down);
       paint.current.emissive.copy(paint.current.color);
+      status.current?.color.copy(paint.current.color);
+      status.current?.emissive.copy(paint.current.color);
+      if (status.current) status.current.emissiveIntensity = 0.5 + 1.1 * down;
     }
   });
   return (
     <group position={position}>
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}>
-        <torusGeometry args={[0.33, 0.035, 8, 28]} />
-        <meshStandardMaterial color="#33425f" metalness={0.4} roughness={0.4} />
+        <torusGeometry args={[0.35, 0.045, 8, 32]} />
+        <meshStandardMaterial color="#33425f" metalness={0.7} roughness={0.3} />
+      </mesh>
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.045, 0]}>
+        <torusGeometry args={[0.35, 0.014, 6, 32]} />
+        <meshStandardMaterial ref={status} />
+      </mesh>
+      <mesh position={[0, 0.02, 0]}>
+        <cylinderGeometry args={[0.13, 0.13, 0.06, 16]} />
+        <meshStandardMaterial color="#a9b9d3" metalness={0.85} roughness={0.2} />
       </mesh>
       <mesh ref={cap}>
         <cylinderGeometry args={[0.26, 0.3, 0.1, 24]} />
@@ -304,7 +347,7 @@ function LiquidField({ level }: { level: World3DLevel }) {
         <meshLambertMaterial color={lava ? '#5b1a0c' : '#075489'} />
       </instancedMesh>
       <instancedMesh ref={surface} args={[plane, undefined, cells.length]}>
-        <shaderMaterial key={String(lava)} uniforms={uniforms} vertexShader={LIQUID_VERTEX} fragmentShader={LIQUID_FRAGMENT} defines={lava ? { LAVA: 1 } : {}} />
+        <LiveShader key={String(lava)} uniforms={uniforms} vertexShader={LIQUID_VERTEX} fragmentShader={LIQUID_FRAGMENT} defines={lava ? { LAVA: 1 } : {}} />
       </instancedMesh>
     </>
   );
@@ -325,6 +368,8 @@ function obstacleParts(level: World3DLevel): { matte: Part[]; glow: Part[] } {
         cone(0.41, 0.44, 0.48, low),
         cone(0.32, 0.4, 0.74, mid),
         cone(0.21, 0.32, 0.96, top),
+        ...[0, 1, 2, 3, 4].map((i): Part => ({ shape: new THREE.ConeGeometry(0.055, 0.26, 5), color: '#7c3a0c', at: [Math.cos(i * 1.257) * 0.16, 0.05, Math.sin(i * 1.257) * 0.16], turn: [Math.sin(i * 1.257) * 1.15, 0, -Math.cos(i * 1.257) * 1.15] })),
+        { shape: new THREE.DodecahedronGeometry(0.055), color: '#65a30d', at: [0.21, 0.1, 0.16], size: [1.3, 0.5, 1.1] },
         { shape: new THREE.DodecahedronGeometry(0.08), color: '#64748b', at: [0.2, 0.05, 0.16], size: [1.2, 0.7, 1] },
         { shape: new THREE.DodecahedronGeometry(0.07), color: '#475569', at: [-0.18, 0.04, -0.14], size: [1, 0.65, 1.1] },
       ],
@@ -337,17 +382,40 @@ function obstacleParts(level: World3DLevel): { matte: Part[]; glow: Part[] } {
         { shape: new THREE.CylinderGeometry(0.025, 0.14, 0.59, 5), color: wallColor, at: [0.16, 0.29, -0.08], turn: [0.15, 0, -0.33], faceted: true },
         { shape: new THREE.ConeGeometry(0.12, 0.46, 6), color: wallColor, at: [-0.2, 0.25, 0.14], turn: [0.2, 0.2, 0.25], faceted: true },
       ],
-      glow: [{ shape: new THREE.OctahedronGeometry(0.27), color: accentColor, at: [0, 0.46, 0], turn: [0.08, 0.4, 0] }],
+      glow: ([[0, 0, 0, 0.17, 0.98, 0], [0.2, 0.1, 0.5, 0.11, 0.62, -0.34], [-0.19, 0.12, 1.1, 0.1, 0.56, 0.36], [0.05, -0.21, 0.8, 0.09, 0.46, 0.12]] as const).flatMap(([x, z, yaw, r, h, lean]): Part[] => {
+        const at = (y: number): [number, number, number] => [x - Math.sin(lean) * y, y * Math.cos(lean), z];
+        return [
+          { shape: new THREE.CylinderGeometry(r, r * 0.72, h * 0.68, 6), color: accentColor, at: at(h * 0.34), turn: [0, yaw, lean], faceted: true },
+          { shape: new THREE.ConeGeometry(r, h * 0.32, 6), color: '#ffffff', at: at(h * 0.84), turn: [0, yaw, lean], faceted: true },
+        ];
+      }),
     };
   if ([2, 3, 9, 14, 15].includes(worldNumber))
     return {
       matte: [
         { shape: new THREE.BoxGeometry(0.7, 0.16, 0.7), color: wallColor, at: [0, 0.08, 0] },
-        { shape: new THREE.CylinderGeometry(0.24, 0.27, 0.62, 8), color: wallColor, at: [0, 0.45, 0] },
-        { shape: new THREE.CylinderGeometry(0.28, 0.29, 0.055, 8), color: accentColor, at: [0, 0.26, 0] },
+        { shape: new THREE.CylinderGeometry(0.2, 0.23, 0.62, 12), color: wallColor, at: [0, 0.45, 0] },
+        // Rounded ribs around the shaft leave shadowed flutes between them.
+        ...Array.from({ length: 10 }, (_, i): Part => ({ shape: new THREE.CylinderGeometry(0.038, 0.044, 0.6, 6), color: wallColor, at: [Math.cos(i * 0.6283) * 0.215, 0.45, Math.sin(i * 0.6283) * 0.215] })),
+        { shape: new THREE.CylinderGeometry(0.29, 0.31, 0.07, 16), color: accentColor, at: [0, 0.19, 0] },
+        { shape: new THREE.CylinderGeometry(0.31, 0.24, 0.07, 16), color: wallColor, at: [0, 0.72, 0] },
       ],
       glow: [{ shape: new THREE.BoxGeometry(0.56, 0.12, 0.56), color: accentColor, at: [0, 0.79, 0] }],
     };
+  if (LAVA_WORLDS.includes(worldNumber)) {
+    const spires = [[0, 0, 0.23, 1.05, 0.06], [0.22, 0.1, 0.14, 0.66, -0.2], [-0.2, 0.14, 0.13, 0.56, 0.24], [0.02, -0.23, 0.12, 0.48, 0]] as const;
+    return {
+      matte: [
+        { shape: new THREE.DodecahedronGeometry(0.4), color: '#2b1716', at: [0, 0.06, 0], size: [1, 0.34, 1], faceted: true },
+        ...spires.map(([x, z, r, h, lean]): Part => ({ shape: new THREE.ConeGeometry(r, h, 6), color: wallColor, at: [x, h / 2, z], turn: [0, x * 9, lean], faceted: true })),
+      ],
+      // Molten veins: thin leaning wedges that break the surface of the rock.
+      glow: spires.flatMap(([x, z, r, h, lean], i): Part[] => [0, 1].map((k) => {
+        const a = i * 1.9 + k * 2.6;
+        return { shape: new THREE.OctahedronGeometry(1), color: k ? '#ffd166' : '#ff6a1f', at: [x + Math.cos(a) * r * 0.62, h * 0.3, z + Math.sin(a) * r * 0.62], turn: [0, -a, lean + 0.2], size: [0.03, h * 0.27, 0.035] };
+      })),
+    };
+  }
   const turn: [number, number, number] = [0, Math.PI / 8, 0];
   return {
     matte: [
@@ -400,6 +468,43 @@ function ObstacleField({ level }: { level: World3DLevel }) {
   );
 }
 
+/** Worlds whose obstacle is the cyber pylon. */
+const PYLON_WORLDS = [5, 12, 16, 20];
+
+function beaconShape() {
+  return mergeParts([
+    { shape: new THREE.CylinderGeometry(0.018, 0.018, 0.2, 6), color: '#dbeafe', at: [0, 0.62, 0] },
+    { shape: new THREE.OctahedronGeometry(0.07), color: '#ffffff', at: [0, 0.76, 0] },
+    ...[0, 1, 2].map((i): Part => ({ shape: new THREE.BoxGeometry(0.16, 0.018, 0.05), color: '#ffffff', at: [Math.cos(i * 2.094) * 0.19, 0.76, Math.sin(i * 2.094) * 0.19], turn: [0, -i * 2.094, 0] })),
+  ]);
+}
+
+/** Lights that turn on top of the pylons. */
+function PylonBeacons({ level }: { level: World3DLevel }) {
+  const calm = useCalm();
+  const offset = (level.gridSize - 1) / 2;
+  const cells = useMemo(() => cellsOf(level, 'wall'), [level]);
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const geometry = useDisposable(beaconShape, []);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    cells.forEach(({ x, z }, i) => {
+      dummy.position.set(x - offset, 0.2, z - offset);
+      dummy.rotation.y = clock.elapsedTime * (calm ? CALM_RATE : 1.4) + i;
+      dummy.updateMatrix();
+      ref.current!.setMatrixAt(i, dummy.matrix);
+    });
+    ref.current.instanceMatrix.needsUpdate = true;
+  });
+  if (!cells.length) return null;
+  return (
+    <instancedMesh ref={ref} args={[geometry, undefined, cells.length]} frustumCulled={false}>
+      <meshStandardMaterial vertexColors color={level.world.accentColor} emissive={level.world.accentColor} emissiveIntensity={0.9} />
+    </instancedMesh>
+  );
+}
+
 function GapField({ level }: { level: World3DLevel }) {
   const offset = (level.gridSize - 1) / 2;
   const cells = useMemo(() => cellsOf(level, 'gap'), [level]);
@@ -431,6 +536,7 @@ export const TilePieces = memo(function TilePieces({ level, bridgeActive, presse
       <LiquidField level={level} />
       <GapField level={level} />
       <ObstacleField level={level} />
+      {PYLON_WORLDS.includes(level.worldNumber) && <PylonBeacons level={level} />}
       {cellsOf(level, 'bridge').map((c) => <Bridge key={`${c.x},${c.z}`} x={c.x - offset} z={c.z - offset} active={bridgeActive} />)}
       {cellsOf(level, 'switch').map((c) => (
         <SwitchPad key={`${c.x},${c.z}`} position={at(c, 0.2)} pressed={bridgeActive || pressed.includes(`${c.x},${c.z}`)} />

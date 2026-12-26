@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, Star, X } from 'lucide-react';
-import { RewardBurst } from '@/components/common/RewardBurst';
+import { CountUp, RewardBurst } from '@/components/common/RewardBurst';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { career, careerProgress, type board } from '@/data/jobs';
 import { clientReview } from '@/data/clientReviews';
@@ -62,7 +62,7 @@ export function DeliveryModal({ delivery, onNext, onClose }: DeliveryModalProps)
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between">
             <dt className="text-slate-300">Contract fee</dt>
-            <dd className="font-bold text-white">{xp - bonus} XP and {gems} gems</dd>
+            <dd className="font-bold text-white"><CountUp to={xp - bonus} /> XP and <CountUp to={gems} /> gems</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-slate-300">Clean delivery, no hint opened</dt>

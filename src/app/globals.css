@@ -700,8 +700,36 @@ body:has([data-workspace]) :is(.kc-dock, .kc-dock-space) { display: none; }
 @media (prefers-reduced-motion: reduce) { .kc-claim { animation: none; } }
 
 /* ---- Mascot, keyboard and celebrations ---- */
-.kc-mascot { transition: transform .22s cubic-bezier(.2,.8,.3,1.2); }
-.kc-mascot:hover { transform: rotate(-6deg) scale(1.06); }
+.kc-mascot-tile { transform: perspective(260px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); transition: transform .2s cubic-bezier(.2,.8,.3,1.2), box-shadow .2s; }
+.kc-mascot:hover .kc-mascot-tile { transform: perspective(260px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(1.07); }
+.kc-sheen { background: radial-gradient(circle at var(--sheen-x, 30%) var(--sheen-y, 8%), #ffffff8c, #ffffff1f 32%, transparent 58%); mix-blend-mode: screen; }
+.kc-mascot[data-mood="combo"] .kc-mascot-tile { box-shadow: 0 0 0 2px #fb923c, 0 0 20px #f97316b0; }
+.kc-mascot[data-mood="combo"] .kc-face { transform-box: fill-box; transform-origin: 50% 90%; animation: kc-cheer .55s ease-in-out infinite; }
+.kc-mascot[data-mood="hurt"] .kc-mascot-tile { box-shadow: 0 0 0 2px #fb7185, 0 0 18px #e11d4890; }
+.kc-mascot[data-mood="hurt"] .kc-face { animation: kc-hurt .4s ease-in-out 2; }
+.kc-mascot[data-mood="hurt"] .kc-eyes { animation: none; transform: scaleY(.18); }
+@keyframes kc-hurt { 0%, 100% { transform: none; } 25% { transform: translateX(-3px) rotate(-4deg); } 75% { transform: translateX(3px) rotate(4deg); } }
+
+/* The keyboard at the 5x multiplier */
+.kc-deck { position: relative; }
+.kc-deck[data-overdrive]::before { content: ''; position: absolute; inset: -2px; border-radius: 18px; padding: 2px; pointer-events: none; background: linear-gradient(100deg, #f97316, #facc15, #f472b6, #22d3ee, #f97316); background-size: 300% 100%; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: kc-overdrive 2.4s linear infinite; }
+.kc-overdrive-label { padding: 2px 10px; border-radius: 999px; font: 800 11px/1.5 system-ui; letter-spacing: .06em; color: #1c0a02; background: linear-gradient(100deg, #fb923c, #fde047, #fb923c); background-size: 300% 100%; animation: kc-overdrive 2.4s linear infinite; }
+@keyframes kc-overdrive { to { background-position: -300% 0; } }
+
+/* Backdrop lights */
+.kc-aurora { --one: #38bdf8; --two: #a855f7; --three: #58cc02; }
+html[data-theme="cyberpunk"] .kc-aurora { --one: #ec4899; --two: #38bdf8; --three: #a855f7; }
+html[data-theme="matrix"] .kc-aurora { --one: #10b981; --two: #84cc16; --three: #0d9488; }
+html[data-theme="ember"] .kc-aurora { --one: #f97316; --two: #f43f5e; --three: #f59e0b; }
+html[data-theme="arctic"] .kc-aurora { --one: #7dd3fc; --two: #c4b5fd; --three: #38bdf8; }
+html .kc-aurora[data-course="blender"] { --one: #f97316; }
+html .kc-aurora[data-course="blueprints"] { --one: #3b82f6; }
+html .kc-aurora[data-course="coding"] { --one: #10b981; }
+html .kc-aurora[data-course="world3d"] { --one: #facc15; }
+.kc-aurora > i { position: absolute; width: 1240px; height: 1240px; border-radius: 50%; background: radial-gradient(circle, currentColor, transparent 65%); opacity: .11; transform: translate(-50%, -50%); transition: color .8s; }
+.kc-aurora > i:nth-child(1) { left: 12%; top: 10%; color: var(--one); }
+.kc-aurora > i:nth-child(2) { left: 88%; top: 28%; color: var(--two); }
+.kc-aurora > i:nth-child(3) { left: 45%; top: 92%; color: var(--three); opacity: .08; }
 .kc-eyes { transform-box: fill-box; transform-origin: center; animation: kc-blink 5.2s infinite; }
 .kc-mascot[data-mood="happy"] .kc-face { transform-box: fill-box; transform-origin: 50% 90%; animation: kc-cheer 1.5s ease-in-out infinite; }
 .kc-mascot[data-mood="sleepy"] .kc-eyes { animation: none; transform: scaleY(.28); }
@@ -718,10 +746,12 @@ body:has([data-workspace]) :is(.kc-dock, .kc-dock-space) { display: none; }
   100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y) + 40px)) rotate(var(--turn)) scale(1); }
 }
 html[data-reduced-motion="true"] .kc-burst { display: none; }
-html[data-reduced-motion="true"] .kc-eyes, html[data-reduced-motion="true"] .kc-face { animation: none !important; }
+html[data-reduced-motion="true"] :is(.kc-eyes, .kc-face, .kc-overdrive-label), html[data-reduced-motion="true"] .kc-deck::before { animation: none !important; }
+html[data-reduced-motion="true"] .kc-mascot-tile { transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .kc-burst { display: none; }
-  .kc-eyes, .kc-face { animation: none !important; }
+  .kc-eyes, .kc-face, .kc-overdrive-label, .kc-deck::before { animation: none !important; }
+  .kc-mascot-tile { transform: none !important; }
 }
 
 /* ---- Blueprint sandbox ---- */

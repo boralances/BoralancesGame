@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { playPinHover } from '@/lib/audio';
+import { useGameStore } from '@/store/useGameStore';
 import { PIN_COLORS, type BlueprintNodeData, type NodeCategory, type PinDef } from './types';
 
 const HEADER_STYLES: Record<NodeCategory, string> = {
@@ -71,6 +73,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                 {inPin && (
                   <>
                     <Handle
+                      onMouseEnter={() => playPinHover(useGameStore.getState().soundEnabled)}
                       title={inPin.label + " · " + inPin.type}
                       type="target"
                       position={Position.Left}
@@ -149,6 +152,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
                     )}
                     <PinGlyph type={outPin.type} />
                     <Handle
+                      onMouseEnter={() => playPinHover(useGameStore.getState().soundEnabled)}
                       title={outPin.label + " · " + outPin.type}
                       type="source"
                       position={Position.Right}

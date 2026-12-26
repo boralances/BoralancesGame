@@ -1,14 +1,16 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Gem } from 'lucide-react';
 import { DAILY_QUESTS, questStatus } from '@/data/dailyQuests';
 import { getDailySnapshot, useGameStore, useHydrated } from '@/store/useGameStore';
-import { playLessonComplete } from '@/lib/audio';
+import { RewardBurst } from '@/components/common/RewardBurst';
+import { playChestClaim } from '@/lib/audio';
 
 export function DailyQuests() {
   const hydrated = useHydrated();
   const state = useGameStore();
+  const [justClaimed, setJustClaimed] = useState('');
   const day = useMemo(() => getDailySnapshot(hydrated ? state : useGameStore.getInitialState()), [hydrated, state]);
 
   return (
@@ -39,13 +41,16 @@ export function DailyQuests() {
                 type="button"
                 className="kc-claim duo-btn duo-btn-gold w-full py-2 text-xs"
                 onClick={() => {
-                  if (state.claimDailyQuest(quest.id)) playLessonComplete(state.soundEnabled);
+                  if (!state.claimDailyQuest(quest.id)) return;
+                  playChestClaim(state.soundEnabled);
+                  setJustClaimed(quest.id);
                 }}
               >
-                <Gem className="w-4 h-4" /> Claim {reward}
+                <Gem className="w-4 h-4" /> Claim chest {reward}
               </button>
             ) : claimed ? (
-              <p className="flex items-center gap-1 text-xs font-semibold text-emerald-300">
+              <p className="relative flex items-center gap-1 text-xs font-semibold text-emerald-300">
+                {justClaimed === quest.id && <RewardBurst />}
                 <Check className="w-3.5 h-3.5" /> Claimed {reward}
               </p>
             ) : (

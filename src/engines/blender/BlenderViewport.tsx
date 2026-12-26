@@ -20,6 +20,8 @@ import { snapPosition, snapScale, type GuideSnap } from './guideSnap';
 import { shadeReference } from './referenceModel';
 import { VIEWPORT_OVERLAY, type CaptureFn } from './snapshot';
 import { StudioEnvironment } from './StudioEnvironment';
+import { useGameStore } from '@/store/useGameStore';
+import { playGizmoGrab, playGridSnap } from '@/lib/audio';
 
 export type HandleTool = 'grab' | 'scale' | 'rotate';
 export type ViewRequest = { action:'selection' | 'all' | 'preset' };
@@ -742,7 +744,10 @@ export function BlenderViewport({
           object={selectedObj}
           mode={tool==='grab'?'translate':tool} size={0.85}
           translationSnap={snap?0.25:null} rotationSnap={snap?Math.PI/12:null} scaleSnap={snap?0.1:null}
-          onMouseDown={() => setGizmoDragging(true)}
+          onMouseDown={() => {
+            playGizmoGrab(useGameStore.getState().soundEnabled);
+            setGizmoDragging(true);
+          }}
           onObjectChange={(e)=>pullToGuide((e?.target as {axis?:string|null}|undefined)?.axis??null)}
           onMouseUp={()=>{
             setGizmoDragging(false);
@@ -756,6 +761,7 @@ export function BlenderViewport({
             const field=tool==='grab'?'position':tool==='scale'?'scale':'rotation';
             const axes=[0,1,2].filter(i=>Math.abs(mesh[field][i]-selectedMesh[field][i])>1e-7);
             if(!axes.length) return;
+            playGridSnap(useGameStore.getState().soundEnabled);
             const suffix=axes.length===1?['-x','-z','-y'][axes[0]]:'';
             onTransform(mesh,'transform-'+tool+suffix);
           }}

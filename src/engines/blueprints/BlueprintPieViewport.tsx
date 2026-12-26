@@ -6,6 +6,8 @@ import { Maximize2, Minimize2, PanelBottom, PanelRight, Pause, Play, RotateCcw, 
 import { useGameStore } from '@/store/useGameStore';
 import type { BlueprintDocument } from './blueprintFile';
 import { createBlueprintVm, type BlueprintVm } from './blueprintVm';
+import { playGemCollect, playHeroJump, playHeroLand } from '@/lib/audio';
+import { CRYSTALS, reachCrystals } from './pieArena';
 import { PieScene } from './PieScene';
 import { PieWorld } from './pieWorld';
 
@@ -53,6 +55,8 @@ const INPUTS: InputBinding[] = [
 const MESSAGE_LIMIT = 8;
 const MESSAGE_SECONDS = 5;
 const PULSE_SECONDS = 0.3;
+/** Floor hits slower than this, in cm/s, make no sound. */
+const SOFT_LANDING = 160;
 const READOUT_SECONDS = 0.1;
 
 const STATUS_TEXT: Record<Status, string> = {
@@ -171,6 +175,7 @@ export default function BlueprintPieViewport({
   const held = useRef(new Set<string>());
   /** Keys let go during a pause. The graph hears about them when play goes on. */
   const lateReleases = useRef(new Set<string>());
+  const taken = useRef(new Set<number>());
   const readoutAge = useRef(0);
   const pausedByTab = useRef(false);
   const [pulses] = useState(() => new GraphPulses(() => graphRef.current));
@@ -184,7 +189,7 @@ export default function BlueprintPieViewport({
   const writeReadout = useCallback(() => {
     if (!readoutRef.current) return;
     const [x, y, z] = world.current.position.map((value) => Math.round(value) || 0);
-    readoutRef.current.textContent = `X ${x}  Y ${y}  Z ${z}`;
+    readoutRef.current.textContent = `X ${x}  Y ${y}  Z ${z}  Crystals ${taken.current.size}/${CRYSTALS.length}`;
   }, []);
 
   const halt = useCallback(
@@ -205,6 +210,7 @@ export default function BlueprintPieViewport({
     messages.clear();
     variablesRef.current?.replaceChildren();
     world.current = new PieWorld();
+    taken.current.clear();
     writeReadout();
     setSnapKey((key) => key + 1);
   }, [halt, messages, writeReadout]);
@@ -227,7 +233,10 @@ export default function BlueprintPieViewport({
     };
     const machine = createBlueprintVm(getDocument(), {
       print: (text) => messages.print(text),
-      addImpulse: (x, y, z) => actor.addImpulse(x, y, z),
+      addImpulse: (x, y, z) => {
+        if (z > 0 && actor.grounded) playHeroJump(useGameStore.getState().soundEnabled);
+        actor.addImpulse(x, y, z);
+      },
       setLocation: (x, y, z) => actor.setLocation(x, y, z),
       getLocation: () => actor.location,
       onNode: (id) => pulses.fire('node', id),
@@ -281,6 +290,12 @@ export default function BlueprintPieViewport({
     messages.advance(dt);
     vm.current?.tick(dt);
     world.current.step(dt);
+    const sound = useGameStore.getState().soundEnabled;
+    if (world.current.impact > SOFT_LANDING) playHeroLand(sound);
+    if (reachCrystals(world.current.position, taken.current)) {
+      playGemCollect(sound);
+      writeReadout();
+    }
     readoutAge.current += dt;
     if (readoutAge.current >= READOUT_SECONDS) {
       readoutAge.current = 0;
@@ -463,7 +478,7 @@ export default function BlueprintPieViewport({
           frameloop={status === 'playing' ? 'always' : 'demand'}
           camera={{ position: [2.9, 2.5, 5.4], fov: 42, near: 0.05, far: 200 }}
         >
-          <PieScene world={world} onFrame={onFrame} snapKey={snapKey} trail={!reducedMotion} />
+          <PieScene world={world} taken={taken} onFrame={onFrame} snapKey={snapKey} trail={!reducedMotion} />
         </Canvas>
         <div
           ref={messagesRef}

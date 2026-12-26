@@ -1,6 +1,7 @@
 import React from 'react';
 import {Canvas} from '@react-three/fiber';
 import {OrbitControls,RoundedBox,Sparkles} from '@react-three/drei';
+import {StudioEnvironment} from '../blender/StudioEnvironment';
 import {HeroCharacter,SpinningGem,GoalBeacon} from '../world3d/World3DViewport';
 
 const palettes=[
@@ -20,7 +21,8 @@ export default function CourseStage({map,lanes,advanced,index,lane,gems,won,jump
  return <div className="h-[clamp(175px,35vh,400px)] rounded-xl overflow-hidden relative">
   <Canvas shadows dpr={[1,1.5]} camera={{position:[1.2,map.length*.49,map.length*.85],fov:36,near:.1,far:80}}>
    <color attach="background" args={[sky]}/><fog attach="fog" args={[sky,map.length*1.15,map.length*2.6]}/>
-   <hemisphereLight intensity={1.85} color="#fffaff" groundColor="#a6b4dc"/>
+   <StudioEnvironment intensity={.3}/>
+   <hemisphereLight intensity={1.6} color="#fffaff" groundColor="#a6b4dc"/>
    <directionalLight position={[-3,7,4]} intensity={2.2} castShadow shadow-mapSize={[1024,1024]} shadow-camera-left={-10} shadow-camera-right={10}/>
    {Array.from({length:18},(_,k)=><group key={k} position={[(k-9)*1.35,-2.8,-3-(k%4)*1.3]}>
      <mesh><cylinderGeometry args={[.6,.95,3+(k*7%9)*.36,6]}/><meshStandardMaterial flatShading color={stone}/></mesh>
