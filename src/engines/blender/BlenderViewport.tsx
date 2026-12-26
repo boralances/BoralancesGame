@@ -16,6 +16,7 @@ import type {
   ModalTransformState,
   ShadingMode,
 } from './types';
+import { VIEWPORT_OVERLAY, type CaptureFn } from './snapshot';
 
 export type HandleTool = 'grab' | 'scale' | 'rotate';
 export type ViewRequest = { action:'selection' | 'all' | 'preset' };
@@ -26,6 +27,7 @@ interface BlenderViewportProps {
   request: ViewRequest;
   onTransform: (next:BlenderMesh, action:string)=>void;
   modelRef: React.RefObject<THREE.Group | null>;
+  captureRef: React.RefObject<CaptureFn | null>;
   showGrid: boolean;
   xray?: boolean;
   lightingPreset?: LightingPreset;
@@ -80,6 +82,38 @@ function CameraRig({preset,request,modelRef,selected,orbitEnabled}: {
   return <OrbitControls ref={orbit} makeDefault enabled={orbitEnabled} enableDamping dampingFactor={0.12} minDistance={0.15}/>;
 }
 
+/** Drawing and copying happen in one task, so the canvas does not need preserveDrawingBuffer. */
+function CaptureBridge({ captureRef }: { captureRef: BlenderViewportProps['captureRef'] }) {
+  const get = useThree((state) => state.get);
+  useEffect(() => {
+    captureRef.current = () => {
+      const { gl, scene, camera } = get();
+      if (gl.getContext().isContextLost()) return null;
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((object) => {
+        const isOverlay = object.userData.viewportOverlay || 'isTransformControlsRoot' in object;
+        if (isOverlay && object.visible) hidden.push(object);
+      });
+      const copy = document.createElement('canvas');
+      copy.width = gl.domElement.width;
+      copy.height = gl.domElement.height;
+      const context = copy.getContext('2d');
+      if (!context || !copy.width || !copy.height) return null;
+      hidden.forEach((object) => { object.visible = false; });
+      try {
+        gl.render(scene, camera);
+        context.drawImage(gl.domElement, 0, 0);
+      } finally {
+        hidden.forEach((object) => { object.visible = true; });
+        gl.render(scene, camera);
+      }
+      return copy;
+    };
+    return () => { captureRef.current = null; };
+  }, [captureRef, get]);
+  return null;
+}
+
 function snapToCardinalNormal(n: THREE.Vector3): FaceNormalTuple {
   const ax = Math.abs(n.x);
   const ay = Math.abs(n.y);
@@ -99,12 +133,12 @@ function getPlaneRotationForNormal(normal: FaceNormalTuple): [number, number, nu
   return [0, 0, 0];
 }
 
-function Rounded({sub}:{sub:boolean}) {
+export function Rounded({sub}:{sub:boolean}) {
  const geo=useMemo(()=>new RoundedBoxGeometry(1,1,1,sub?6:2,sub?.16:.06),[sub]);
  useEffect(()=>()=>geo.dispose(),[geo]);
  return <primitive object={geo} attach="geometry"/>;
 }
-function renderGeometry(type: BlenderMesh['type'],sub=false) {
+export function renderGeometry(type: BlenderMesh['type'],sub=false) {
   switch (type) {
     case 'sphere':
       return <sphereGeometry args={[0.58, 48, 32]} />;
@@ -251,7 +285,7 @@ function MeshNode({
           opacity={isPreview ? 0.85 : 1}
           transparent={isPreview}
         />
-        {isEditSelected && <Edges color="#ff9900" scale={1.005} />}
+        {isEditSelected && <Edges userData={VIEWPORT_OVERLAY} color="#ff9900" scale={1.005} />}
       </mesh>
     );
   };
@@ -293,6 +327,7 @@ function MeshNode({
         <meshStandardMaterial {...materialProps} {...(mesh.finish==='Glass'?{transparent:true,opacity:.4,depthWrite:false}:mesh.finish==='Emissive Neon'?{emissive:mesh.color,emissiveIntensity:1.6}:{})} />
         {!isModifierCopy && isSelected && shading !== 'wireframe' && (
           <Edges
+            userData={VIEWPORT_OVERLAY}
             color={isEditSelected ? '#ff9900' : '#ff8c24'}
             lineWidth={1.65} scale={1.01}
             threshold={15}
@@ -343,6 +378,7 @@ function MeshNode({
         {/* Highlighted Face Plane in Edit Mode */}
         {isEditSelected && (
           <mesh
+            userData={VIEWPORT_OVERLAY}
             position={[
               selectedFaceNormal[0] * highlightDist,
               selectedFaceNormal[1] * highlightDist,
@@ -443,6 +479,7 @@ function AxisGuideline({
 export function BlenderViewport({
   tool, snap, request, onTransform,
   modelRef,
+  captureRef,
   showGrid,
   xray = false,
   lightingPreset = 'studio',
@@ -530,7 +567,7 @@ export function BlenderViewport({
       <Line points={[[0, 0, 0], [0, 3.2, 0]]} color="#2563eb" lineWidth={1.2} transparent opacity={0.45} />
 
       <ContactShadows position={[0,-.035,0]} opacity={.38} scale={14} resolution={256} blur={2} far={5}/>
-      {guide?.map(m=><mesh key={m.id} position={m.position} rotation={m.rotation} scale={m.scale} raycast={()=>{}}>{renderGeometry(m.type)}<meshBasicMaterial color="#62ecff" wireframe transparent opacity={.22} depthWrite={false}/></mesh>)}
+      {guide?.map(m=><mesh userData={VIEWPORT_OVERLAY} key={m.id} position={m.position} rotation={m.rotation} scale={m.scale} raycast={()=>{}}>{renderGeometry(m.type)}<meshBasicMaterial color="#62ecff" wireframe transparent opacity={.22} depthWrite={false}/></mesh>)}
       <group ref={modelRef}>
       {meshes.map((mesh) => (
         <MeshNode
@@ -567,6 +604,7 @@ export function BlenderViewport({
         />
       )}
 
+      <CaptureBridge captureRef={captureRef} />
       <CameraRig preset={cameraPreset} request={request} selected={selected} modelRef={modelRef} orbitEnabled={!modalTransform && !gizmoDragging} />
       {selectedMesh && selectedObj && !selectedMesh.hidden && tool && !modalTransform && mode==='object' && (
         <TransformControls key={selectedMesh.id}
