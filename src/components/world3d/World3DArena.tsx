@@ -23,6 +23,8 @@ import {
   Skull,
   Sparkles,
   Star,
+  StepBack,
+  StepForward,
   Trash2,
   Trophy,
   Workflow,
@@ -46,6 +48,7 @@ import { playError, playKeyClick, playLessonComplete, playStepSuccess } from '@/
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
+import { SandboxErrorBoundary } from '@/components/common/SandboxErrorBoundary';
 import type { AtmosphereMood, CameraMode } from '@/engines/world3d/World3DViewport';
 
 const World3DViewport = dynamic(
@@ -88,6 +91,15 @@ const BLOCK_PALETTE: Array<{
   ...skills.map(([type,,label])=>({type,label,color:'bg-teal-500/15 text-teal-100 border-teal-400/40'})),
   { type: 'collect', label: 'Collect Gem 💎', color: 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100' },
 ];
+
+/** One compiled run: every frame is known up front, so playback and scrubbing share it. */
+interface QuestRun {
+  sim: ReturnType<typeof simulateRun>;
+  actions: WorldAction[];
+  sources?: number[];
+  /** Identifies the program that was compiled; the run is stale once it differs. */
+  signature: string;
+}
 
 import {exercises,exerciseLevel,exerciseError} from '@/engines/world3d/exercises';
 export function World3DArena({ levelNumber }: { levelNumber: number }) {
@@ -157,11 +169,15 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     earnedGems: number;
   } | null>(null);
 
-  const [review,setReview]=useState<{frames:ReturnType<typeof simulateRun>["frames"];sources:number[]}|null>(null);
+  const [run,setRun]=useState<QuestRun|null>(null);
+  const [frameIndex,setFrameIndex]=useState(0);
+  // The victory card can be put aside to replay the winning run.
+  const [victoryOpen,setVictoryOpen]=useState(false);
+  // Frame on screen, read by the playback timer between renders.
+  const cursor=useRef(0);
   const [paused,setPaused]=useState(false);
   const [mapOpen,setMapOpen]=useState(false);
   const [trail,setTrail]=useState<Set<string>>(()=>new Set());
-  const [progress,setProgress]=useState({step:0,total:0});
   const advance=useRef<null | (()=>void)>(null);
 
   useEffect(()=>{
@@ -177,6 +193,15 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     return { actions: bpActions };
   }, [mode, blocks, pythonCode, jsCode, bpActions]);
 
+  const signature = useMemo(() => {
+    const program =
+      mode === 'python' ? pythonCode
+      : mode === 'js' ? jsCode
+      : mode === 'blocks' ? blocks.map((b) => b.type + '*' + (b.count ?? 1)).join()
+      : bpActions.join();
+    return mode + ':' + program;
+  }, [mode, blocks, pythonCode, jsCode, bpActions]);
+
   useReport('quest',(_,steps)=>{
     const advice=questAdvice(level,exercise,mode,previewCompile,steps);
     if(mode==='blueprints'&&gap)return {...advice,note:'A node is disconnected. Drag the highlighted Out pin to the highlighted In pin.',target:gap,wrong:true};
@@ -184,12 +209,12 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     return advice;
   },[level,exercise,mode,previewCompile,gap,filter]);
   const resetHero = useCallback(() => {
-    setReview(null);highlightAt(-1);
+    setRun(null);highlightAt(-1);
+    cursor.current=0;setFrameIndex(0);
     advance.current=null;
     setPaused(false);
     setScanning(false);
     setTrail(new Set([level.start.x+','+level.start.z]));
-    setProgress({step:0,total:0});
     setRunning(false);
     setHeroX(level.start.x);
     setHeroZ(level.start.z);
@@ -199,6 +224,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     setCollectedKeys([]);
     setErrorBanner(null);
     setVictory(null);
+    setVictoryOpen(false);
     setLogs(['Hero reset to start tile.']);
   }, [level.start.dir, level.start.x, level.start.z]);
 
@@ -211,16 +237,57 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     return () => { advance.current=null; };
   }, [level, resetHero]);
 
+  // Editing the program makes the compiled run stale.
+  useEffect(() => {
+    if (!run || run.signature === signature) return;
+    if (running) {
+      resetHero();
+      setLogs(['Program changed. Run it again.']);
+    } else {
+      setRun(null);
+      highlightAt(-1);
+    }
+  }, [run, signature, running, resetHero]);
+
+  /** Draws frame k only: no sounds, rewards or heart costs. */
+  const showFrame = (target: QuestRun, k: number) => {
+    const { frames } = target.sim;
+    const frame = frames[k];
+    cursor.current = k;
+    setFrameIndex(k);
+    setHeroX(frame.x);
+    setHeroZ(frame.z);
+    setHeroDir(frame.dir);
+    setJumping(frame.jumping);
+    setBridgeActive(frame.bridgeActive);
+    setCollectedKeys(frame.collectedKeys);
+    setTrail(
+      new Set(
+        frames
+          .slice(0, k + 1)
+          .filter((f, i) => i === 0 || f.status === 'moving')
+          .map((f) => f.x + ',' + f.z)
+      )
+    );
+    // Frame k is the result of action k - 1; the closing frame has no action.
+    const hasAction = k > 0 && k <= target.actions.length;
+    highlightAt(hasAction ? target.sources?.[k - 1] ?? k - 1 : -1);
+  };
+
+  const scrubTo = (k: number) => {
+    if (!run) return;
+    const target = Math.max(0, Math.min(run.sim.frames.length - 1, k));
+    if (running) setPaused(true);
+    setScanning(false);
+    showFrame(run, target);
+    setLogs([run.sim.frames[target].log]);
+  };
+
   const handleRun = (single=false) => {
     if (!safeZen && safeHearts === 0) return;
     resetHero();
 
-    let compiled: { sources?:number[];actions: WorldAction[]; error?: string };
-    if (mode === 'blocks') compiled = compileBlocks(blocks);
-    else if (mode === 'python') compiled = compilePython(pythonCode);
-    else if (mode === 'js') compiled = compileJavaScript(jsCode);
-    else compiled = { actions: bpActions };
-
+    const compiled: { sources?: number[]; actions: WorldAction[]; error?: string } = previewCompile;
     if (compiled.error) {
       playError(safeSound);
       setErrorBanner(compiled.error);
@@ -231,66 +298,73 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
       return;
     }
 
-    const violation=exerciseError(exercise,level.optimalSteps,compiled.actions);
-    if(violation){setErrorBanner(violation);return;}
+    const violation = exerciseError(exercise, level.optimalSteps, compiled.actions);
+    if (violation) {
+      setErrorBanner(violation);
+      return;
+    }
+
     const sim = simulateRun(level, compiled.actions);
+    const next: QuestRun = {
+      sim,
+      actions: compiled.actions,
+      sources: compiled.sources,
+      signature,
+    };
+    const last = sim.frames.length - 1;
+    const total = compiled.actions.length;
+    setRun(next);
     setRunning(true);
     setLogs(['▶ Running program...']);
     setPaused(single);
-    let idx=0;
-    const total=compiled.actions.length;
-    setProgress({step:0,total});
-    advance.current=()=>{
-        const nextIdx = idx + 1;
-        const frame = sim.frames[nextIdx];
-        if (!frame) {
-          advance.current = null;
-          setPaused(false);
-          setRunning(false);
-          setScanning(false);
-          return;
-        }
-        idx = nextIdx;
-        const act = compiled.actions[idx - 1];highlightAt(act?(compiled.sources?.[idx-1]??idx-1):-1);
-        setScanning(act==='survey'||act==='faceGem'||act==='faceGoal'||act === 'scan' || act === 'safeMove' || act === 'jumpGap');
-        setProgress({step:Math.min(idx,total),total});
-        if(frame.status==='moving') setTrail(prev=>new Set(prev).add(frame.x+','+frame.z));
-        setHeroX(frame.x);
-        setHeroZ(frame.z);
-        setHeroDir(frame.dir);
-        setJumping(frame.jumping);
-        setBridgeActive(frame.bridgeActive);
-        setCollectedKeys(frame.collectedKeys);
-        setLogs((prev) => [...prev.slice(-4), frame.log]);
-        if (idx > 0 && idx < sim.frames.length - 1) {
-          playKeyClick(safeSound, false, 'thock');
-        }
 
-        if (idx === sim.frames.length - 1) {
-          advance.current=null;
-          setPaused(false);
-          setRunning(false);
-          if (!sim.won)setReview({frames:sim.frames,sources:compiled.sources??compiled.actions.map((_,i)=>i)});
-          if (sim.won) {
-            const scores=records.slice();
-            scores[exercise]=Math.min(scores[exercise]||Infinity,total);
-            setRecords(scores);
-            try{localStorage.setItem(recordKey,JSON.stringify(scores));}catch{/* session only */}
-            playLessonComplete(safeSound);
-            const reward = recordWorld3dWin(level.levelNumber, sim.stars, level.isBoss);
-            setVictory({ stars: sim.stars, ...reward });
-          } else {
-            playError(safeSound);
-            if (sim.crashed) {
-              recordMistake();
-              setErrorBanner(`💥 ${sim.failReason} (-1 ❤️)`);
-            } else {
-              setErrorBanner(sim.failReason ?? 'Try again!');
-            }
-          }
+    // Ends the run once. Clearing `advance` first means rewards and heart costs cannot repeat.
+    const settle = () => {
+      advance.current = null;
+      setPaused(false);
+      setRunning(false);
+      setScanning(false);
+      if (sim.won) {
+        const scores = records.slice();
+        scores[exercise] = Math.min(scores[exercise] || Infinity, total);
+        setRecords(scores);
+        try {
+          localStorage.setItem(recordKey, JSON.stringify(scores));
+        } catch {
+          /* session only */
         }
+        playLessonComplete(safeSound);
+        const reward = recordWorld3dWin(level.levelNumber, sim.stars, level.isBoss);
+        setVictory({ stars: sim.stars, ...reward });
+        setVictoryOpen(true);
+        return;
+      }
+      playError(safeSound);
+      if (sim.crashed) {
+        recordMistake();
+        setErrorBanner(`💥 ${sim.failReason} (-1 ❤️)`);
+      } else {
+        setErrorBanner(sim.failReason ?? 'Try again!');
+      }
     };
-    if(single) advance.current();
+
+    advance.current = () => {
+      // Scrubbing can leave the cursor on the last frame of a run that has not ended yet.
+      if (cursor.current >= last) {
+        settle();
+        return;
+      }
+      const k = cursor.current + 1;
+      const act = compiled.actions[k - 1];
+      showFrame(next, k);
+      setScanning(
+        ['survey', 'faceGem', 'faceGoal', 'scan', 'safeMove', 'jumpGap'].includes(act)
+      );
+      setLogs((prev) => [...prev.slice(-4), sim.frames[k].log]);
+      if (k < last) playKeyClick(safeSound, false, 'thock');
+      else settle();
+    };
+    if (single) advance.current();
   };
 
   // Pro keyboard shortcuts: Ctrl/Cmd+Enter to Run/Pause, Alt+R to Reset
@@ -393,6 +467,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             {scanning&&<div className="absolute top-14 left-3 z-10 rounded-xl p-2 bg-slate-950/95 border border-cyan-300/40 text-xs font-mono pointer-events-none">
               {['Ahead','Right','Behind','Left'].map((label,i)=>{const v=sense(level,heroX,heroZ,heading(heroDir,i),bridgeActive);return <div key={label} className="flex justify-between gap-4">{label}<b className={v.open?'text-emerald-300':'text-amber-300'}>{v.tile}</b></div>})}
             </div>}
+            <SandboxErrorBoundary label="3D Quest viewport">
             <World3DViewport fast={fastMode} bump={!!errorBanner}
               level={level}
               heroX={heroX}
@@ -400,7 +475,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
               heroDir={heroDir}
               jumping={jumping}
               bridgeActive={bridgeActive}
-              won={Boolean(victory)}
+              won={victoryOpen}
               collectedSig={collectedKeys.join('|')}
               trailSig={Array.from(trail).join('|')}
               scanning={scanning}
@@ -408,6 +483,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
               heroSkin={activeHeroSkin}
               atmosphereMood={atmosphereMood}
             />
+            </SandboxErrorBoundary>
 
             <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
               <button className="studio-tool" aria-pressed={mapOpen} onClick={()=>setMapOpen(v=>!v)}>
@@ -575,9 +651,63 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
               <span className="truncate"><StudioText text={String(logs[logs.length - 1] ?? "")}/></span>
             </div>
             <span className="text-xs text-slate-400 shrink-0">
-              {progress.total ? progress.step+' / '+progress.total+' steps' : 'Drag to orbit'}
+              {run ? run.actions.length+' actions' : 'Drag to orbit'}
             </span>
           </div>
+
+          {run && (
+            <div
+              role="group"
+              aria-label="Run timeline"
+              className="shrink-0 px-3 py-2 bg-[#090e1b] border-t border-white/10 flex items-center gap-2 text-xs text-cyan-100"
+            >
+              <button
+                type="button"
+                className="studio-tool shrink-0 flex items-center gap-1 disabled:opacity-40"
+                disabled={frameIndex === 0}
+                aria-label="Step back one frame"
+                onClick={() => scrubTo(cursor.current - 1)}
+              >
+                <StepBack className="w-3.5 h-3.5" aria-hidden="true" /> Step
+              </button>
+              <input
+                type="range"
+                className="flex-1 min-w-0 accent-cyan-300"
+                min={0}
+                max={run.sim.frames.length - 1}
+                value={frameIndex}
+                aria-label="Run timeline position"
+                aria-valuetext={`Frame ${frameIndex} of ${run.sim.frames.length - 1}`}
+                onChange={(e) => scrubTo(e.target.valueAsNumber)}
+              />
+              <button
+                type="button"
+                className="studio-tool shrink-0 flex items-center gap-1 disabled:opacity-40"
+                disabled={frameIndex === run.sim.frames.length - 1}
+                aria-label="Step forward one frame"
+                onClick={() => scrubTo(cursor.current + 1)}
+              >
+                Step <StepForward className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span className="shrink-0 font-mono tabular-nums">
+                {frameIndex} / {run.sim.frames.length - 1}
+              </span>
+              {victory && (
+                <button
+                  type="button"
+                  className="studio-tool shrink-0"
+                  aria-label="Show results"
+                  title="Show results"
+                  onClick={() => {
+                    scrubTo(run.sim.frames.length - 1);
+                    setVictoryOpen(true);
+                  }}
+                >
+                  <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right: Clean 4-Mode Coding Panel */}
@@ -655,15 +785,6 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
               if(mode==='js')setJsCode(s=>s.trimEnd()+'\nhero.'+js+'();\n');
             }}><strong className="text-cyan-200">{mode==='python'?py+'()':mode==='js'?js+'()':label}</strong> · {help}</button>)}</div>
           </details>
-          {review&&!running&&<label className="flex items-center gap-3 bg-slate-950 px-4 py-2 font-mono text-sm text-cyan-100">
-            Replay · {progress.step}
-            <input type="range" className="flex-1 min-w-0 accent-cyan-300" min={0} max={Math.min(progress.total,review.frames.length-1)} value={Math.min(progress.step,review.frames.length-1)} onChange={e=>{
-              const i=e.target.valueAsNumber,f=review.frames[i];
-              setHeroX(f.x);setHeroZ(f.z);setHeroDir(f.dir);setJumping(f.jumping);setBridgeActive(f.bridgeActive);
-              setCollectedKeys(f.collectedKeys);setLogs([f.log]);setProgress({...progress,step:i});highlightAt(review.sources[i-1]??-1);
-              setTrail(new Set(review.frames.slice(0,i+1).map(p=>p.x+','+p.z)));
-            }}/> {progress.total} commands
-          </label>}
           {errorBanner && (
             <div className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200">
               <StudioText text={String(errorBanner ?? "")}/>
@@ -905,7 +1026,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             </button>
             <button className="studio-tool" disabled={running&&!paused}
               onClick={()=>running ? advance.current?.() : handleRun(true)}>
-              {paused && progress.step===progress.total ? 'Finish' : 'Step'}
+              {paused && run && frameIndex >= Math.min(run.actions.length, run.sim.frames.length - 1) ? 'Finish' : 'Step'}
             </button>
             <button
               type="button"
@@ -923,7 +1044,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
       </div>
 
       {/* Victory Modal */}
-      {victory && (
+      {victory && victoryOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
           <div className="duo-card max-w-md w-full p-7 text-center space-y-5 border-amber-400/50 bg-[#0c1224]/95 shadow-[0_0_60px_rgba(251,191,36,0.3)]">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 mx-auto flex items-center justify-center text-slate-950 shadow-lg">
@@ -959,6 +1080,13 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
                 </div>
               </div>
             </div>
+            <button
+              type="button"
+              className="studio-tool w-full py-2.5"
+              onClick={() => setVictoryOpen(false)}
+            >
+              Replay this run
+            </button>
             {exercise<2&&<button className="w-full py-3 rounded-xl bg-teal-300 text-slate-950 font-bold" onClick={()=>setExercise(exercise+1)}>Try {exercises[exercise+1]} on this map</button>}
             <div className="flex gap-3">
               {level.levelNumber < WORLD3D_TOTAL_LEVELS && (

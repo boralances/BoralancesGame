@@ -1,21 +1,24 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   Check,
-  Cpu,
   Gem,
   RotateCcw,
+  SearchCode,
+  Shapes,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import {
-  COMPUTE_IT_LEVELS,CPU_COUNT,getCPU,cpuTiers,cpuMeta,
+  CPU_COUNT,
+  cpuMeta,
+  cpuTiers,
+  getCPU,
   traceComputeProgram,
   type ComputeDir,
   type TileColor,
@@ -31,24 +34,50 @@ const TILE_STYLES: Record<TileColor, string> = {
   gold: 'bg-amber-400/35 border-amber-300/75 shadow-[inset_0_0_16px_rgba(251,191,36,0.35)]',
 };
 
-const SWATCH_STYLES: Record<Exclude<TileColor, 'slate'>, string> = {
+type SymbolColor = Exclude<TileColor, 'slate'>;
+
+const SWATCH_STYLES: Record<SymbolColor, string> = {
   pink: 'bg-pink-400 border-pink-200',
   cyan: 'bg-cyan-400 border-cyan-200',
   gold: 'bg-amber-400 border-amber-200',
 };
 
-function renderCodeText(text: string) {
+const GLYPH_TINTS: Record<SymbolColor, string> = {
+  pink: 'text-pink-100',
+  cyan: 'text-cyan-100',
+  gold: 'text-amber-100',
+};
+
+/** Shape that stands for a colour: diamond = pink, circle = cyan, triangle = gold. */
+function ColorGlyph({ color, className }: { color: SymbolColor; className: string }) {
+  return (
+    <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" className={className}>
+      {color === 'pink' && <path d="M6 0.5 11.5 6 6 11.5 0.5 6Z" />}
+      {color === 'cyan' && <circle cx="6" cy="6" r="5" />}
+      {color === 'gold' && <path d="M6 1 11.5 11H0.5Z" />}
+    </svg>
+  );
+}
+
+function ColorSwatch({ color, symbols }: { color: SymbolColor; symbols: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center justify-center w-4 h-4 rounded-[4px] border shrink-0 ${SWATCH_STYLES[color]}`}
+      title={color}
+    >
+      {symbols && <ColorGlyph color={color} className="w-2.5 h-2.5 text-slate-950" />}
+    </span>
+  );
+}
+
+function renderCodeText(text: string, symbols: boolean) {
   const match = text.match(/^(else if not |else if |if not |if |while not |while )(pink|cyan|gold)(:)$/);
   if (!match) return <span>{text}</span>;
   const [, prefix, color, suffix] = match;
-  const swatch = SWATCH_STYLES[color as Exclude<TileColor, 'slate'>];
   return (
     <span className="inline-flex items-center gap-1.5">
       <span>{prefix.trimEnd()}</span>
-      <span
-        className={`inline-block w-3.5 h-3.5 rounded-[4px] border ${swatch} shrink-0`}
-        title={color}
-      />
+      <ColorSwatch color={color as SymbolColor} symbols={symbols} />
       <span>
         {color}
         {suffix}
@@ -57,14 +86,30 @@ function renderCodeText(text: string) {
   );
 }
 
+/** Where the player's trace left the program. */
+interface Fault {
+  failedStep: number;
+  failedLineId: number;
+  expectedDir: ComputeDir;
+  pressedDir: ComputeDir;
+}
+
+const FAULT_HIGHLIGHT_MS = 6000;
+const GRID_GAP_PX = 8;
+
 export function ComputeItArena() {
   const hydrated = useHydrated();
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const computeItCompleted = useGameStore((s) => s.computeItCompleted);
   const recordComputeItWin = useGameStore((s) => s.recordComputeItWin);
+  const cpuSymbols = useGameStore((s) => s.cpuSymbols);
+  const toggleCpuSymbols = useGameStore((s) => s.toggleCpuSymbols);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
 
   const safeSound = hydrated ? soundEnabled : true;
   const safeDone = hydrated ? computeItCompleted ?? [] : [];
+  const symbols = hydrated ? cpuSymbols : true;
+  const stillOrb = hydrated && reducedMotion;
 
   const [levelIdx, setLevelIdx] = useState(0);
   const level=useMemo(()=>getCPU(levelIdx+1),[levelIdx]);
@@ -78,13 +123,28 @@ export function ComputeItArena() {
   const [guidedMode, setGuidedMode] = useState(false);
   const [won, setWon] = useState<{ earnedXp: number; earnedGems: number } | null>(null);
 
+  const [fault, setFault] = useState<Fault | null>(null);
+  const [faultShown, setFaultShown] = useState(false);
+  const [faultLit, setFaultLit] = useState(false);
+  const faultTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const programRef = useRef<HTMLDivElement>(null);
+
+  const clearFault = useCallback(() => {
+    clearTimeout(faultTimer.current);
+    setFault(null);
+    setFaultShown(false);
+    setFaultLit(false);
+  }, []);
+  useEffect(() => () => clearTimeout(faultTimer.current), []);
+
   const resetLevel = useCallback(() => {
+    clearFault();
     setStepIdx(0);
     setPos(level.start);
     setTrail([`${level.start.x},${level.start.y}`]);
     setWrongMsg(null);
     setWon(null);
-  }, [level.start]);
+  }, [level.start, clearFault]);
 
   useEffect(() => {
     resetLevel();
@@ -104,7 +164,7 @@ export function ComputeItArena() {
       if (won||race?.end) return;
       const expected = trace[stepIdx];
       if (!expected) return;
-
+      clearFault();
 
       const correct=dir===expected.expectedDir;
       if(race){
@@ -135,6 +195,14 @@ export function ComputeItArena() {
         }
       } else {
         playError(safeSound);
+        if (!guidedMode) {
+          setFault({
+            failedStep: stepIdx,
+            failedLineId: expected.lineId,
+            expectedDir: expected.expectedDir,
+            pressedDir: dir,
+          });
+        }
         setWrongMsg('Wrong move! CPU reset to start — trace the code carefully.');
         setErrorFlash(true);
         setTimeout(() => setErrorFlash(false), 350);
@@ -143,7 +211,7 @@ export function ComputeItArena() {
         setTrail([`${level.start.x},${level.start.y}`]);
       }
     },
-    [race,won, trace, stepIdx, safeSound, recordComputeItWin, level.id, level.start]
+    [race, won, trace, stepIdx, safeSound, recordComputeItWin, level.id, level.start, guidedMode, clearFault]
   );
 
   useEffect(() => {
@@ -153,7 +221,7 @@ export function ComputeItArena() {
 
       if (won && e.key === 'Enter') {
         e.preventDefault();
-        if (levelIdx < COMPUTE_IT_LEVELS.length - 1) setLevelIdx((i) => i + 1);
+        if (levelIdx < CPU_COUNT - 1) setLevelIdx((i) => i + 1);
         return;
       }
 
@@ -181,55 +249,72 @@ export function ComputeItArena() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleMove, won, levelIdx]);
 
-  const activeLineId = trace[stepIdx]?.lineId ?? -1;
+  // A live race must not reveal the answer; once it has ended the trace is open to inspect.
+  const canInspect = fault !== null && !(race && !race.end);
+  const activeLineId = guidedMode && !won ? trace[stepIdx]?.lineId ?? -1 : -1;
+  const faultLineId = canInspect && faultLit ? fault.failedLineId : -1;
+  const focusLineId = faultLineId >= 0 ? faultLineId : activeLineId;
+
+  // Centre the focused line inside the program panel without scrolling the page.
+  useEffect(() => {
+    const panel = programRef.current;
+    const line = panel?.querySelector(`[data-line="${focusLineId}"]`);
+    if (!panel || !line) return;
+    const offset = line.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.scrollTop += offset - panel.clientHeight / 2;
+  }, [focusLineId, stepIdx, level]);
+
+  function inspectFault() {
+    clearTimeout(faultTimer.current);
+    setFaultShown(true);
+    setFaultLit(true);
+    faultTimer.current = setTimeout(() => setFaultLit(false), FAULT_HIGHLIGHT_MS);
+  }
+
+  const hereColor = level.colors[pos.y]?.[pos.x] ?? 'slate';
+  const orbOffset = (cell: number) => `calc(${cell} * (100% + ${GRID_GAP_PX}px))`;
+  const cellSize = `calc((100% - ${(level.gridSize - 1) * GRID_GAP_PX}px) / ${level.gridSize})`;
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="p-2 rounded-xl bg-white/[0.06] border border-white/10 hover:bg-white/[0.12] text-slate-200"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2">
-              <Cpu className="w-6 h-6 text-violet-400" />
-              Compute It! — You Are The CPU
-            </h1>
-            <p className="text-xs text-slate-300">
-              Trace the code and press <strong>Arrow Keys</strong> (or <strong>WASD</strong>) to execute each line!
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <span className="px-3 py-1.5 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200 font-bold">
-            {safeDone.length} / {COMPUTE_IT_LEVELS.length} Cleared
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              if(!race)setGuidedMode((v) => !v);
-            }}
-            className={`studio-tool ${guidedMode ? 'border-amber-400/60 text-amber-200' : ''}`}
-            title="Toggle between Authentic Toxicode mode and Guided line pointer"
-          >
-            {guidedMode ? 'Step debugger' : 'Authentic'}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              resetLevel();
-            }}
-            className="studio-tool flex items-center gap-1.5"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset
-          </button>
-        </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+        <span className="px-3 py-1.5 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200 font-bold sm:mr-auto">
+          {safeDone.length} / {CPU_COUNT} Cleared
+        </span>
+        <button
+          type="button"
+          disabled={!!race}
+          onClick={(e) => {
+            blurOnClick(e);
+            setGuidedMode((v) => !v);
+          }}
+          className={`studio-tool disabled:opacity-50 ${guidedMode ? 'border-amber-400/60 text-amber-200' : ''}`}
+          title="Switch between Authentic mode and the guided line pointer"
+        >
+          {guidedMode ? 'Step debugger' : 'Authentic'}
+        </button>
+        <button
+          type="button"
+          aria-pressed={symbols}
+          onClick={(e) => {
+            blurOnClick(e);
+            toggleCpuSymbols();
+          }}
+          className="studio-tool flex items-center gap-1.5"
+          title="Show a shape on every colour"
+        >
+          <Shapes className="w-3.5 h-3.5" aria-hidden="true" /> Symbols
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            blurOnClick(e);
+            resetLevel();
+          }}
+          className="studio-tool flex items-center gap-1.5"
+        >
+          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Reset
+        </button>
       </div>
 
       <section className="flex flex-wrap gap-3 items-center text-sm font-mono text-sky-100">
@@ -256,29 +341,66 @@ export function ComputeItArena() {
 
             <div className="text-base font-extrabold text-white">{level.title}</div>
 
-            <div className="max-h-[40vh] overflow-auto rounded-xl bg-[#080d1a] border border-white/10 p-4 font-mono text-sm space-y-1">
+            <div
+              ref={programRef}
+              className="max-h-[40vh] overflow-auto rounded-xl bg-[#080d1a] border border-white/10 p-4 font-mono text-sm space-y-1"
+            >
               {level.codeLines.map((line, idx) => {
-                const isActive = guidedMode && !won && line.lineId === activeLineId;
+                const isFault = line.lineId === faultLineId;
+                const isActive = !isFault && line.lineId === activeLineId;
                 return (
                   <div
-                    key={`${line.lineId}-${idx}`} ref={isActive?el=>{if(el?.parentElement){const parent=el.parentElement;parent.scrollTop+=el.getBoundingClientRect().top-parent.getBoundingClientRect().top-parent.clientHeight/2}}:undefined}
+                    key={`${line.lineId}-${idx}`}
+                    data-line={line.lineId}
                     style={{ paddingLeft: `${line.indent * 18 + 10}px` }}
                     className={`py-1.5 pr-3 rounded-lg transition flex items-center justify-between ${
-                      isActive
+                      isFault
+                        ? 'bg-rose-500/25 border-l-4 border-rose-400 text-rose-100 font-bold'
+                        : isActive
                         ? 'bg-amber-400/20 border-l-4 border-amber-400 text-amber-100 font-bold'
                         : 'text-slate-300'
                     }`}
                   >
-                    {renderCodeText(line.text)}
-                    {isActive && <span className="text-[10px] text-amber-300">◀ EXEC</span>}
+                    {renderCodeText(line.text, symbols)}
+                    {isActive && (
+                      <span className="text-[10px] text-amber-300 flex items-center gap-1">
+                        <ArrowLeft className="w-3 h-3" aria-hidden="true" /> EXEC
+                      </span>
+                    )}
+                    {isFault && (
+                      <span className="text-[10px] text-rose-200 flex items-center gap-1">
+                        <ArrowLeft className="w-3 h-3" aria-hidden="true" /> FAULT
+                      </span>
+                    )}
                   </div>
                 );
               })}
             </div>
 
             {wrongMsg && (
-              <div className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200">
-                {wrongMsg}
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200 space-y-2"
+              >
+                <p>{wrongMsg}</p>
+                {canInspect && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      blurOnClick(e);
+                      inspectFault();
+                    }}
+                    className="studio-tool flex items-center gap-1.5"
+                  >
+                    <SearchCode className="w-3.5 h-3.5" aria-hidden="true" /> Inspect fault line
+                  </button>
+                )}
+                {canInspect && faultShown && (
+                  <p>
+                    Step {fault.failedStep + 1}: you pressed {fault.pressedDir}, but this line
+                    expected {fault.expectedDir}.
+                  </p>
+                )}
               </div>
             )}
 
@@ -293,7 +415,7 @@ export function ComputeItArena() {
                     <span className="flex items-center gap-0.5"><Gem className="w-3.5 h-3.5 text-sky-300" />+{won.earnedGems}</span>
                   </span>
                 </div>
-                {levelIdx < COMPUTE_IT_LEVELS.length - 1 && (
+                {levelIdx < CPU_COUNT - 1 && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -355,10 +477,30 @@ export function ComputeItArena() {
           }`}
         >
           <div
-            className="relative grid gap-2 w-full max-w-md aspect-square"
-            style={{ gridTemplateColumns: `repeat(${level.gridSize}, minmax(0, 1fr))` }}
+            className="relative grid w-full max-w-md aspect-square"
+            style={{
+              gap: GRID_GAP_PX,
+              gridTemplateColumns: `repeat(${level.gridSize}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${level.gridSize}, minmax(0, 1fr))`,
+            }}
           >
-            <div className="absolute z-10 rounded-full bg-white shadow-[0_0_22px_white] border-4 border-violet-300 pointer-events-none" style={{width:55/level.gridSize+'%',aspectRatio:'1',transition:'left .14s,top .14s',left:'calc('+((pos.x+.5)*100/level.gridSize)+'% + '+((pos.x+.5)*8/level.gridSize-4)+'px)',top:'calc('+((pos.y+.5)*100/level.gridSize)+'% + '+((pos.y+.5)*8/level.gridSize-4)+'px)',transform:'translate(-50%,-50%)'}}/>
+            {/* The wrapper is exactly one cell, so 100% + gap in the transform is one step. */}
+            <div
+              className="absolute left-0 top-0 z-10 flex items-center justify-center pointer-events-none"
+              style={{
+                width: cellSize,
+                height: cellSize,
+                transform: `translate3d(${orbOffset(pos.x)}, ${orbOffset(pos.y)}, 0)`,
+                transition: stillOrb ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            >
+              <div className="w-[55%] aspect-square rounded-full bg-white shadow-[0_0_22px_white] border-4 border-violet-300 flex items-center justify-center">
+                {/* The orb covers its tile, so it carries that tile's symbol. */}
+                {symbols && hereColor !== 'slate' && (
+                  <ColorGlyph color={hereColor} className="w-[70%] h-[70%] text-slate-900" />
+                )}
+              </div>
+            </div>
             {level.colors.map((row, y) =>
               row.map((col, x) => {
                 const isHere = pos.x === x && pos.y === y;
@@ -368,8 +510,17 @@ export function ComputeItArena() {
                     key={`${x}-${y}`}
                     className={`relative rounded-2xl border-2 flex items-center justify-center transition ${TILE_STYLES[col]}`}
                   >
+                    {symbols && col !== 'slate' && !isHere && (
+                      <ColorGlyph color={col} className={`w-[38%] h-[38%] ${GLYPH_TINTS[col]}`} />
+                    )}
                     {visited && !isHere && (
-                      <span className="w-2.5 h-2.5 rounded-full bg-white/35" />
+                      <span
+                        className={
+                          symbols && col !== 'slate'
+                            ? 'absolute right-1 bottom-1 w-1.5 h-1.5 rounded-full bg-white/80'
+                            : 'w-2.5 h-2.5 rounded-full bg-white/35'
+                        }
+                      />
                     )}
                     {isHere && <span key={stepIdx} className="cpu-glow"/>}
                   </div>
@@ -379,9 +530,11 @@ export function ComputeItArena() {
           </div>
 
           <div className="flex items-center gap-4 text-[11px] font-mono text-slate-300">
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-pink-500/60" /> pink</span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-cyan-500/60" /> cyan</span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-400/60" /> gold</span>
+            {(['pink', 'cyan', 'gold'] as const).map((color) => (
+              <span key={color} className="flex items-center gap-1.5">
+                <ColorSwatch color={color} symbols={symbols} /> {color}
+              </span>
+            ))}
           </div>
         </div>
       </div>
