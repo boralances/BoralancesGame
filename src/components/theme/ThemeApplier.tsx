@@ -13,13 +13,17 @@ export function ThemeApplier() {
   const audioVolume = useGameStore((s) => s.audioVolume);
   const tickHeartRegen = useGameStore((s) => s.tickHeartRegen);
 
+  const ensureToday = useGameStore((s) => s.ensureToday);
+
   useEffect(() => {
     tickHeartRegen();
+    ensureToday();
     const id = setInterval(() => {
       tickHeartRegen();
+      ensureToday();
     }, 5000);
     return () => clearInterval(id);
-  }, [tickHeartRegen]);
+  }, [tickHeartRegen, ensureToday]);
 
   useEffect(() => {
     const root = document.documentElement;

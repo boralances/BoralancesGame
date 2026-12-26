@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { detectClientOs, type OsMode } from '@/lib/keymap';
+import { DAILY_QUESTS, questStatus, type DailySnapshot } from '@/data/dailyQuests';
+import { MAX_SNAPSHOTS, MAX_SNAPSHOT_CHARS, STORE_VERSION, inspectProfile, migrateProfile, profileData, sanitizeProfile } from './persistence';
 
 export type TrackId = 'blender' | 'blueprints' | 'coding' | 'writing';
 export type ThemeId = 'aurora' | 'cyberpunk' | 'matrix' | 'ember' | 'arctic';
@@ -18,6 +20,16 @@ export interface LessonBestScore {
   avgMs: number;
   xpEarned: number;
 }
+
+export interface PortfolioSnapshot {
+  id: string;
+  title: string;
+  dataUrl: string;
+  createdAt: string;
+}
+
+export const CAPSTONE_STAGE_COUNT = 4;
+const HISTORY_DAYS = 120;
 
 const DEFAULT_ORDER: TrackId[] = ['blender', 'blueprints', 'coding', 'writing'];
 export const HEART_REGEN_MS = 5 * 60 * 1000;
@@ -82,8 +94,26 @@ interface GameState {
   lastFreezeSavedDate: string | null;
   world3dStars: Record<number, number>;
   world3dMode: World3DMode;
-  savedMaps:Record<string,string>;saveMap:(name:string,map:string)=>void;accuracyRecords:Record<string,number>;completedJobs:string[]; speedRecords:Record<string,number>; claimJob:(id:string,tier:number)=>void; saveSpeed:(key:string,value:number,accuracy?:number)=>void;
+  savedMaps:Record<string,string>;verifiedMaps:Record<string,true>;saveMap:(name:string,map:string,verified?:boolean)=>void;accuracyRecords:Record<string,number>;completedJobs:string[]; speedRecords:Record<string,number>; claimJob:(id:string,tier:number,clean?:boolean)=>{xp:number;gems:number;bonus:number}|null; saveSpeed:(key:string,value:number,accuracy?:number)=>void;
   computeItCompleted: number[];
+  /** XP earned per local calendar day, keyed YYYY-MM-DD. */
+  dailyXpHistory: Record<string, number>;
+  dailyActivityDate: string | null;
+  dailyLessonsCount: number;
+  dailyJobsCount: number;
+  dailyCpuCount: number;
+  dailyBestCombo: number;
+  claimedDailyQuestIds: string[];
+  portfolioSnapshots: PortfolioSnapshot[];
+  capstoneStages: Record<string, number[]>;
+  cpuSymbols: boolean;
+
+  ensureToday: () => void;
+  claimDailyQuest: (id: string) => boolean;
+  addSnapshot: (title: string, dataUrl: string) => boolean;
+  removeSnapshot: (id: string) => void;
+  completeCapstoneStage: (projectId: string, stage: number) => { xp: number; gems: number } | null;
+  toggleCpuSymbols: () => void;
 
   detectOsOnce: () => void;
   setOsMode: (os: OsMode) => void;
@@ -152,8 +182,10 @@ interface GameState {
   resetProgress: () => void;
 }
 
-function getTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+/** The player's local calendar day, so quests and streaks roll over at their midnight. */
+export function getTodayIso(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 function computeStreakWithFreeze(
@@ -189,6 +221,69 @@ function computeStreakWithFreeze(
     };
   }
   return { streak: 1, streakFreezes: 0, lastFreezeSavedDate: state.lastFreezeSavedDate };
+}
+
+type DailyFields = Pick<
+  GameState,
+  | 'dailyActivityDate'
+  | 'dailyLessonsCount'
+  | 'dailyJobsCount'
+  | 'dailyCpuCount'
+  | 'dailyBestCombo'
+  | 'claimedDailyQuestIds'
+>;
+
+/** Today's counters. Counters stored for another day read as zero. */
+function dailyFields(s: GameState, today: string): DailyFields {
+  const same = s.dailyActivityDate === today;
+  return {
+    dailyActivityDate: today,
+    dailyLessonsCount: same ? s.dailyLessonsCount : 0,
+    dailyJobsCount: same ? s.dailyJobsCount : 0,
+    dailyCpuCount: same ? s.dailyCpuCount : 0,
+    dailyBestCombo: same ? s.dailyBestCombo : 0,
+    claimedDailyQuestIds: same ? s.claimedDailyQuestIds : [],
+  };
+}
+
+export function getDailySnapshot(s: GameState, today = getTodayIso()): DailySnapshot {
+  const day = dailyFields(s, today);
+  return {
+    todayXp: s.lastPracticeDate === today ? s.todayXp : 0,
+    dailyXpGoal: s.dailyXpGoal,
+    lessons: day.dailyLessonsCount,
+    jobs: day.dailyJobsCount,
+    cpu: day.dailyCpuCount,
+    bestCombo: day.dailyBestCombo,
+    claimed: day.claimedDailyQuestIds,
+  };
+}
+
+/** Every XP award goes through here, so totals, streak, heatmap and quests always agree. */
+function earn(
+  s: GameState,
+  xp: number,
+  gems: number,
+  activity: { lessons?: number; jobs?: number; cpu?: number; combo?: number } = {}
+) {
+  const today = getTodayIso();
+  const day = dailyFields(s, today);
+  const history: Record<string, number> = { ...s.dailyXpHistory, [today]: (s.dailyXpHistory[today] ?? 0) + xp };
+  const days = Object.keys(history).sort();
+  for (const old of days.slice(0, Math.max(0, days.length - HISTORY_DAYS))) delete history[old];
+  return {
+    ...computeStreakWithFreeze(s, today),
+    ...day,
+    lastPracticeDate: today,
+    xp: s.xp + xp,
+    todayXp: (s.lastPracticeDate === today ? s.todayXp : 0) + xp,
+    gems: s.gems + gems,
+    dailyXpHistory: history,
+    dailyLessonsCount: day.dailyLessonsCount + (activity.lessons ?? 0),
+    dailyJobsCount: day.dailyJobsCount + (activity.jobs ?? 0),
+    dailyCpuCount: day.dailyCpuCount + (activity.cpu ?? 0),
+    dailyBestCombo: Math.max(day.dailyBestCombo, activity.combo ?? 0),
+  };
 }
 
 export function getComboMultiplier(combo: number): 1 | 2 | 3 | 5 {
@@ -260,6 +355,64 @@ export const useGameStore = create<GameState>()(
       world3dStars: {},
       world3dMode: 'blocks',
       savedMaps:{},accuracyRecords:{},completedJobs:[],speedRecords:{},computeItCompleted: [],
+      verifiedMaps: {},
+      dailyXpHistory: {},
+      dailyActivityDate: null,
+      dailyLessonsCount: 0,
+      dailyJobsCount: 0,
+      dailyCpuCount: 0,
+      dailyBestCombo: 0,
+      claimedDailyQuestIds: [],
+      portfolioSnapshots: [],
+      capstoneStages: {},
+      cpuSymbols: true,
+
+      ensureToday: () => {
+        const s = get();
+        const today = getTodayIso();
+        if (s.dailyActivityDate === today) return;
+        set({ ...dailyFields(s, today), todayXp: s.lastPracticeDate === today ? s.todayXp : 0 });
+      },
+
+      claimDailyQuest: (id) => {
+        const s = get();
+        const quest = DAILY_QUESTS.find((q) => q.id === id);
+        if (!quest || !questStatus(quest, getDailySnapshot(s)).ready) return false;
+        const next = quest.xp
+          ? earn(s, quest.xp, quest.gems)
+          : { ...dailyFields(s, getTodayIso()), gems: s.gems + quest.gems };
+        set({ ...next, claimedDailyQuestIds: [...next.claimedDailyQuestIds, id] });
+        return true;
+      },
+
+      addSnapshot: (title, dataUrl) => {
+        if (!dataUrl.startsWith('data:image/') || dataUrl.length > MAX_SNAPSHOT_CHARS) return false;
+        const createdAt = new Date().toISOString();
+        const id = `render-${createdAt}-${Math.random().toString(36).slice(2, 7)}`;
+        const snapshot = { id, title: title.trim().slice(0, 60) || 'Untitled render', dataUrl, createdAt };
+        set((s) => ({ portfolioSnapshots: [...s.portfolioSnapshots, snapshot].slice(-MAX_SNAPSHOTS) }));
+        return true;
+      },
+
+      removeSnapshot: (id) =>
+        set((s) => ({ portfolioSnapshots: s.portfolioSnapshots.filter((shot) => shot.id !== id) })),
+
+      completeCapstoneStage: (projectId, stage) => {
+        const s = get();
+        const done = s.capstoneStages[projectId] ?? [];
+        if (done.includes(stage) || stage < 0 || stage >= CAPSTONE_STAGE_COUNT) return null;
+        const final = stage === CAPSTONE_STAGE_COUNT - 1;
+        if (final && done.length < CAPSTONE_STAGE_COUNT - 1) return null;
+        const capstoneStages = { ...s.capstoneStages, [projectId]: [...done, stage].sort((a, b) => a - b) };
+        if (!final) {
+          set({ capstoneStages });
+          return { xp: 0, gems: 0 };
+        }
+        set({ ...earn(s, 500, 100, { lessons: 1 }), capstoneStages });
+        return { xp: 500, gems: 100 };
+      },
+
+      toggleCpuSymbols: () => set((s) => ({ cpuSymbols: !s.cpuSymbols })),
 
       detectOsOnce: () => {
         if (get().osInitialized) return;
@@ -319,23 +472,13 @@ export const useGameStore = create<GameState>()(
         const clampedMs = Math.max(120, Math.min(30000, Math.round(reactionMs)));
         const nextTimes = [...state.reactionTimesMs, clampedMs].slice(-50);
 
-        const today = getTodayIso();
-        const nextTodayXp = state.lastPracticeDate === today ? state.todayXp + earnedXp : earnedXp;
-        const streakUpdate = computeStreakWithFreeze(state, today);
-
         set({
-          xp: state.xp + earnedXp,
-          todayXp: nextTodayXp,
-          gems: (state.gems ?? 150) + 2,
+          ...earn(state, earnedXp, 2, { combo: nextCombo }),
           combo: nextCombo,
           maxCombo: Math.max(state.maxCombo, nextCombo),
           totalAttempts: state.totalAttempts + 1,
           correctAttempts: state.correctAttempts + 1,
           reactionTimesMs: nextTimes,
-          streak: streakUpdate.streak,
-          streakFreezes: streakUpdate.streakFreezes,
-          lastFreezeSavedDate: streakUpdate.lastFreezeSavedDate,
-          lastPracticeDate: today,
         });
 
         return { earnedXp, multiplier };
@@ -375,6 +518,7 @@ export const useGameStore = create<GameState>()(
       }),
       completeLesson: (lessonId, score) =>
         set((s) => {
+          const today = getTodayIso();
           const codingProgress={...s.codingProgress};
           delete codingProgress[lessonId];
           delete codingProgress['legacy:'+lessonId];
@@ -391,6 +535,9 @@ export const useGameStore = create<GameState>()(
             : score;
           return {
             codingProgress,completedLessonIds,
+            ...dailyFields(s, today),
+            todayXp: s.lastPracticeDate === today ? s.todayXp : 0,
+            dailyLessonsCount: dailyFields(s, today).dailyLessonsCount + 1,
             lessonBestScores: { ...s.lessonBestScores, [lessonId]: best },
           };
         }),
@@ -401,18 +548,8 @@ export const useGameStore = create<GameState>()(
           const bestStars = Math.max(prev, stars);
           const boostFactor = (s.xpBoostUntil ?? 0) > Date.now() ? 2 : 1;
           const earnedXp = baseXp * boostFactor;
-          const today = getTodayIso();
-          const nextTodayXp =
-            s.lastPracticeDate === today ? s.todayXp + earnedXp : earnedXp;
-          const streakUpdate = computeStreakWithFreeze(s, today);
           return {
-            xp: s.xp + earnedXp,
-            todayXp: nextTodayXp,
-            gems: (s.gems ?? 150) + 5,
-            streak: streakUpdate.streak,
-            streakFreezes: streakUpdate.streakFreezes,
-            lastFreezeSavedDate: streakUpdate.lastFreezeSavedDate,
-            lastPracticeDate: today,
+            ...earn(s, earnedXp, 5, { lessons: 1 }),
             writingPageStars: {
               ...(s.writingPageStars ?? {}),
               [pageKey]: bestStars,
@@ -468,53 +605,11 @@ export const useGameStore = create<GameState>()(
       toggleAutoShowHints: () => set((s) => ({ autoShowHints: !s.autoShowHints })),
       toggleReducedMotion: () => set((s) => ({ reducedMotion: !s.reducedMotion })),
       setBlenderDefaultShading: (blenderDefaultShading) => set({ blenderDefaultShading }),
-      exportProfileJson: () => {
-        const s = get();
-        return JSON.stringify(
-          {
-            xp: s.xp,
-            todayXp: s.todayXp,
-            dailyXpGoal: s.dailyXpGoal,
-            streak: s.streak,
-            codingProgress:s.codingProgress,
-            completedLessonIds: s.completedLessonIds,
-            lessonBestScores: s.lessonBestScores,
-            writingPageStars: s.writingPageStars,
-            learningOrder: s.learningOrder,
-            enabledTracks: s.enabledTracks,
-            codingLanguage: s.codingLanguage,
-            themeId: s.themeId,
-            keyboardTheme: s.keyboardTheme,
-            switchProfile: s.switchProfile,
-            avatarName: s.avatarName,
-            avatarIcon: s.avatarIcon,
-            accentColor: s.accentColor,
-            glassBlurPx: s.glassBlurPx,
-            glassOpacity: s.glassOpacity,
-            editorFontSize: s.editorFontSize,
-            audioVolume: s.audioVolume,
-            skipLearnBriefing: s.skipLearnBriefing,
-            autoShowHints: s.autoShowHints,
-            reducedMotion: s.reducedMotion,
-            zenMode: s.zenMode,
-          },
-          null,
-          2
-        );
-      },
+      exportProfileJson: () => JSON.stringify(profileData(get()), null, 2),
       importProfileJson: (raw) => {
-        try {
-          const parsed = JSON.parse(raw) as Partial<GameState>;
-          if (!parsed || typeof parsed !== 'object') return false;
-          set((s) => ({
-            ...s,
-            ...parsed,
-            onboardingCompleted: true,
-          }));
-          return true;
-        } catch {
-          return false;
-        }
+        if (!inspectProfile(raw, get()).ok) return false;
+        set((s) => ({ ...sanitizeProfile(JSON.parse(raw), s), onboardingCompleted: true }));
+        return true;
       },
 
       recordBossDefeat: (bossId, bonusXp) =>
@@ -522,14 +617,8 @@ export const useGameStore = create<GameState>()(
           const already = s.defeatedBossIds?.includes(bossId);
           const boostFactor = (s.xpBoostUntil ?? 0) > Date.now() ? 2 : 1;
           const earnedXp = bonusXp * boostFactor;
-          const today = getTodayIso();
-          const nextTodayXp =
-            s.lastPracticeDate === today ? s.todayXp + earnedXp : earnedXp;
           return {
-            xp: s.xp + earnedXp,
-            todayXp: nextTodayXp,
-            gems: (s.gems ?? 150) + 25,
-            lastPracticeDate: today,
+            ...earn(s, earnedXp, 25),
             defeatedBossIds: already
               ? s.defeatedBossIds
               : [...(s.defeatedBossIds ?? []), bossId],
@@ -602,9 +691,8 @@ export const useGameStore = create<GameState>()(
 
       recordBlitzScore: (score, gemsEarned) =>
         set((s) => ({
+          ...earn(s, Math.round(score / 10), gemsEarned),
           blitzHighScore: Math.max(s.blitzHighScore ?? 0, score),
-          gems: (s.gems ?? 150) + gemsEarned,
-          xp: s.xp + Math.round(score / 10),
         })),
 
       toggleAmbientSynth: () =>
@@ -654,10 +742,6 @@ export const useGameStore = create<GameState>()(
         const boostFactor = (s.xpBoostUntil ?? 0) > Date.now() ? 2 : 1;
         const earnedXp = (25 + stars * 10 + (isBoss ? 40 : 0)) * boostFactor;
         const earnedGems = isBoss ? 30 : 10;
-        const today = getTodayIso();
-        const nextTodayXp =
-          s.lastPracticeDate === today ? s.todayXp + earnedXp : earnedXp;
-        const streakUpdate = computeStreakWithFreeze(s, today);
         const prevStars = s.world3dStars?.[levelNum] ?? 0;
         const bossId = `world3d-boss-${levelNum}`;
         const nextBosses =
@@ -665,13 +749,7 @@ export const useGameStore = create<GameState>()(
             ? [...(s.defeatedBossIds ?? []), bossId]
             : s.defeatedBossIds ?? [];
         set({
-          xp: s.xp + earnedXp,
-          todayXp: nextTodayXp,
-          gems: (s.gems ?? 150) + earnedGems,
-          streak: streakUpdate.streak,
-          streakFreezes: streakUpdate.streakFreezes,
-          lastFreezeSavedDate: streakUpdate.lastFreezeSavedDate,
-          lastPracticeDate: today,
+          ...earn(s, earnedXp, earnedGems),
           world3dStars: {
             ...(s.world3dStars ?? {}),
             [levelNum]: Math.max(prevStars, stars),
@@ -682,32 +760,32 @@ export const useGameStore = create<GameState>()(
       },
 
 
-      saveMap:(name,map)=>set(s=>({savedMaps:{...s.savedMaps,[name]:map}})),
+      saveMap: (name, map, verified = false) =>
+        set((s) => {
+          const verifiedMaps = { ...s.verifiedMaps };
+          if (verified) verifiedMaps[name] = true;
+          else delete verifiedMaps[name];
+          return { savedMaps: { ...s.savedMaps, [name]: map }, verifiedMaps };
+        }),
       saveSpeed:(key,value,accuracy=0)=>set(s=>({accuracyRecords:{...s.accuracyRecords,[key]:Math.max(accuracy,s.accuracyRecords[key]??0)},speedRecords:{...s.speedRecords,[key]:Math.min(value,s.speedRecords[key]??Infinity)}})),
-      claimJob:(id,tier)=>set(s=>{
-        if(s.completedJobs.includes(id))return s;
-        const today=getTodayIso(), xp=125*tier;
-        return {...computeStreakWithFreeze(s,today),lastPracticeDate:today,todayXp:(s.lastPracticeDate===today?s.todayXp:0)+xp,xp:s.xp+xp,gems:s.gems+25*tier,completedJobs:[...s.completedJobs,id]};
-      }),
+      claimJob: (id, tier, clean = false) => {
+        const s = get();
+        if (s.completedJobs.includes(id)) return null;
+        const base = 125 * tier;
+        const bonus = clean ? Math.round(base * 0.25) : 0;
+        const gems = 25 * tier;
+        set({ ...earn(s, base + bonus, gems, { jobs: 1 }), completedJobs: [...s.completedJobs, id] });
+        return { xp: base + bonus, gems, bonus };
+      },
       recordComputeItWin: (levelNum) => {
         const s = get();
         const boostFactor = (s.xpBoostUntil ?? 0) > Date.now() ? 2 : 1;
         const earnedXp = (30 + Math.min(30, Math.floor(levelNum / 5) * 5)) * boostFactor;
         const earnedGems = 10;
-        const today = getTodayIso();
-        const nextTodayXp =
-          s.lastPracticeDate === today ? s.todayXp + earnedXp : earnedXp;
-        const streakUpdate = computeStreakWithFreeze(s, today);
         const prev = s.computeItCompleted ?? [];
         const nextCompleted = prev.includes(levelNum) ? prev : [...prev, levelNum];
         set({
-          xp: s.xp + earnedXp,
-          todayXp: nextTodayXp,
-          gems: (s.gems ?? 150) + earnedGems,
-          streak: streakUpdate.streak,
-          streakFreezes: streakUpdate.streakFreezes,
-          lastFreezeSavedDate: streakUpdate.lastFreezeSavedDate,
-          lastPracticeDate: today,
+          ...earn(s, earnedXp, earnedGems, { cpu: 1 }),
           computeItCompleted: nextCompleted,
         });
         return { earnedXp, earnedGems };
@@ -733,10 +811,25 @@ export const useGameStore = create<GameState>()(
           defeatedBossIds: [],
           world3dStars: {},
           savedMaps:{},accuracyRecords:{},completedJobs:[],speedRecords:{},computeItCompleted: [],
+          verifiedMaps: {},
+          dailyXpHistory: {},
+          dailyActivityDate: null,
+          dailyLessonsCount: 0,
+          dailyJobsCount: 0,
+          dailyCpuCount: 0,
+          dailyBestCombo: 0,
+          claimedDailyQuestIds: [],
+          portfolioSnapshots: [],
+          capstoneStages: {},
         }),
     }),
     {
       name: 'keycraft-studio-v1',
+      version: STORE_VERSION,
+      // Upgrades old shapes; merge (below) then fills every missing field with its default.
+      migrate: (persisted, version) => migrateProfile(persisted, version) as unknown as GameState,
+      // Runs on every load, so a damaged field never reaches a component.
+      merge: (persisted, current) => sanitizeProfile(persisted, current),
     }
   )
 );
