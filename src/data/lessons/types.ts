@@ -37,6 +37,8 @@ export interface BlueprintChallenge extends BaseChallenge {
 export interface CodingChallenge extends BaseChallenge {
   track: 'coding';
   initialFile: CodingInitialFile;
+  /** A complete answer. The help panel reveals it one line at a time. */
+  solution?: string;
   validate: (state: CodingEditorState) => boolean;
 }
 

@@ -1,11 +1,18 @@
 import type {BlueprintNodeData} from '@/engines/blueprints/types';
 import type {Lesson,BlenderChallenge,BlueprintChallenge} from './types';
 import {design,gameplay} from '../season';
-import {modelChecks,kits} from './workshops';
+import {matchesParts,kits} from './workshops';
+import {partLine} from './partSpec';
 import {program,theme} from './programs';
 import {finishes} from '@/engines/blender/groups';
 
-
+const places=['North gate','Sky dock','Harbor','Canyon','Reactor','Observatory','Freight lift','Ice field','Undercity','Hangar','Signal room','Watchtower'];
+const reports=[
+ ['launch complete','is open','reports all clear','is online','lift is moving','crew has arrived','lights are on'],
+ ['alarm raised','is secure','shield is holding','scan finished','guard is on duty','door unlocked','sensor tripped'],
+ ['is safe again','waves cleared','defense complete','run finished','reward delivered','siege is over','patrol returned']
+];
+const missions=['Opening sequence','Night patrol','Supply drop','Gate defense','Rescue run','Power restart','Shuttle launch','Alarm drill','Storm watch'];
 const ranks=['Build','Precision','Master'];
 function model(n:number,i:number,reference?:BlenderChallenge):BlenderChallenge{
  const sample=design([1,101,401][i]+n%24);
@@ -28,21 +35,10 @@ function model(n:number,i:number,reference?:BlenderChallenge):BlenderChallenge{
  const last=parts[kit.length];
  if(i===0)parts.pop();
  last.position[0]=-(20+n%33)/100;
- const xyz=([x,y,z]:number[])=>[x,z,y].map(v=>+v.toFixed(2)).join(', ');
- const lines=parts.map(m=>m.name+' · '+m.type+'   |   XYZ '+xyz(m.position)+'   |   Scale '+xyz(m.scale)+'   |   '+m.finish+
- (m.bevel?' + Bevel':'')+(m.mirrorX?' + Mirror X':'')+(m.insets?.length?' + Inset top 0.2':'')+(m.extrusions.length?' + Extrude top 0.3':''));
- return {...sample,title:ranks[i]+' · '+name,instruction:lines.join('\n'),
+ return {...sample,title:ranks[i]+' · '+name,instruction:'Build the '+name.toLowerCase()+' from '+parts.length+' parts.\n'+parts.map(partLine).join('\n'),
  hint:'Shift+A adds a primitive. Enter XYZ in the inspector, keep rotation at zero and choose a finish. The wireframe is a reference. Names and creation order are up to you.',
  initialScene:{...scene,meshes:[],selectedMeshId:null,selectedIds:[]},
- validate:s=>{
-  const remaining=new Set(s.meshes);
-  for(const p of parts){
-   const match=[...remaining].find(m=>modelChecks({...s,meshes:[{...m,id:p.id}]},[p]).every(([,ok])=>ok));
-   if(!match)return false;
-   remaining.delete(match);
-  }
-  return !remaining.size;
- }};
+ validate:s=>matchesParts(s,parts)};
 }
 export function graph(n:number,i:number){
  const unit=[n%4===0?3:0,n%2?1:5,n%2?9:8][i];
@@ -50,14 +46,19 @@ export function graph(n:number,i:number){
  const c=sample.challenge;
  const nodes=c.initialNodes!;
  const spec=c.testSpecs![0];
- const tag=' / '+(n%99991);
- const trace=JSON.parse(String(spec.value)) as string[];
- trace[trace.length-1]+=tag;
+ const place=places[n%places.length],report=reports[i][Math.floor(n/places.length)%reports[i].length];
  const out=nodes.at(-1)!.data as BlueprintNodeData;
- out.values.message=String(out.values.message)+tag;
+ const draft=String(out.values.message),message=place+' '+report,zone=places[(n+5)%places.length];
+ // The season lab numbers its messages. A scratch project names a place instead, so the log reads naturally.
+ const natural=(text:string)=>text.replace(draft,message).replace(/Zone L\d+/,zone);
+ const trace=(JSON.parse(String(spec.value)) as string[]).map(natural);
+ for(const node of nodes){
+  const values=(node.data as BlueprintNodeData).values;
+  for(const key in values)if(typeof values[key]==='string')values[key]=natural(String(values[key]));
+ }
  const comparison=(nodes.find(node=>node.data.kind==='float_gt')?.data as BlueprintNodeData|undefined)?.values;
  const challenge:BlueprintChallenge={...c,title:ranks[i]+' · '+['Launch sequence','Decision gate','Wave controller'][i],
- instruction:c.instruction.slice(0,-1).replace('Set Zone,','Create string Zone and set it to "Zone L'+(unit*50+1+n%49)+'",')+tag+'.',
+ instruction:natural(c.instruction).replace('Set Zone,','Create string Zone and set it to "'+zone+'",'),
  initialNodes:[],initialEdges:[],hint:'Right-click the grid to add Event BeginPlay. Connect the white execution pins. For a loop, Last Index is one less than the count. Copy vector punctuation exactly, then Compile & Play.',
  testSpecs:[{...spec,label:'Match the execution brief',value:JSON.stringify(trace),scratch:true,comparison:comparison?[Number(comparison.a),Number(comparison.b)]:undefined}]};
  return {challenge,nodes,edges:sample.edges};
@@ -66,12 +67,15 @@ export function graph(n:number,i:number){
 export const lessonSeed=(id:string)=>Array.from(id).reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7);
 export function projectTitle(base:Lesson){
  const seed=lessonSeed(base.id);
- if(base.track==='coding')return theme(seed)[0]+' · '+['Flat bonus','Multiplier','Unit bonus'][Math.floor(seed/72)%3]+' at '+(3+Math.floor(seed/9)%7);
- if(base.track==='blueprints')return ['Training arena','Outpost','Launch bay','Guard tower'][seed%4]+' · '+(seed%99991);
+ if(base.track==='coding'){
+   const [name,,units]=theme(seed);
+   return name+': '+['flat bonus','double','unit bonus'][Math.floor(seed/72)%3]+' from '+(3+Math.floor(seed/9)%7)+' '+units;
+ }
+ if(base.track==='blueprints')return places[seed%places.length]+': '+missions[Math.floor(seed/places.length)%missions.length].toLowerCase();
  if(base.track==='blender'){
    const c=base.challenges[0];
    const ref=c.track==='blender'?c.initialScene?.guide:undefined;
-   return (kits.find(([,k])=>k.every((p,j)=>p.name===ref?.[j]?.name))??kits[seed%kits.length])[0]+' · '+finishes[seed%finishes.length][0]+' · X '+(-(20+seed%33)/100);
+   return (kits.find(([,k])=>k.every((p,j)=>p.name===ref?.[j]?.name))??kits[seed%kits.length])[0]+' in '+finishes[seed%finishes.length][0].toLowerCase();
  }
  return base.title;
 }

@@ -8,6 +8,7 @@ import {
   type BlueprintTestSpec,
 } from '@/engines/blueprints/types';
 import type { BlueprintChallenge, Lesson } from './types';
+import { withNode, withWires } from './blueprintLessons';
 import { getLessonTier } from './briefingHelper';
 
 const CHAPTERS = [
@@ -109,6 +110,11 @@ function execEdge(id: string, source: string, outKey: string, target: string): E
   };
 }
 
+function buildReference(start: BlueprintFlowNode[], kind: BlueprintNodeKind) {
+  const { nodes } = withNode(start, kind);
+  return withWires(nodes, [start[0].id, 'exec', nodes[1].id]);
+}
+
 const BP_BOSSES = [
   { name: 'The Execution Hydra', title: 'Keeper of White Exec Pins', taunt: 'Wire every branch cleanly or watch PIE crash!' },
   { name: 'Null Pointer Specter', title: 'Phantom of Broken Data Pins', taunt: 'Compile with zero errors to banish me!' },
@@ -179,6 +185,7 @@ export function generateExtraBlueprintLessons(): Lesson[] {
         xp: 20 + chapterIdx * 2,
         initialNodes: beginOnly,
         initialEdges: [],
+        coachGraph: withNode(beginOnly, spawn.kind),
         validate: (s) =>
           s.nodes.some(
             (n) =>
@@ -197,6 +204,7 @@ export function generateExtraBlueprintLessons(): Lesson[] {
         xp: 25,
         initialNodes: wireStarterNodes,
         initialEdges: [],
+        coachGraph: withWires(wireStarterNodes, [`${idPrefix}-w-begin`, 'exec', `${idPrefix}-w-target`]),
         validate: (s) =>
           s.edges.some(
             (e) =>
@@ -250,6 +258,7 @@ export function generateExtraBlueprintLessons(): Lesson[] {
         xp: 30,
         initialNodes: playableNodes,
         initialEdges: playableEdges,
+        coachGraph: { nodes: playableNodes, edges: playableEdges },
         validate: (s) => s.compiled && s.logs.some((l) => l.type === 'print'),
       },
     ];
@@ -268,6 +277,7 @@ export function generateExtraBlueprintLessons(): Lesson[] {
             xp: 40,
             initialNodes: beginOnly,
             initialEdges: [],
+            coachGraph: buildReference(beginOnly, 'print_string'),
             testSpecs: [
               { id: 't1', label: 'Spawn Print String node', kind: 'hasNode', value: 'print_string' },
               { id: 't2', label: 'Wire Event BeginPlay Exec pin', kind: 'minEdges', value: 1 },
@@ -287,6 +297,7 @@ export function generateExtraBlueprintLessons(): Lesson[] {
             xp: 45,
             initialNodes: beginOnly,
             initialEdges: [],
+            coachGraph: buildReference(beginOnly, 'add_impulse'),
             testSpecs: [
               { id: 't1', label: 'Spawn Add Impulse node', kind: 'hasNode', value: 'add_impulse' },
               { id: 't2', label: 'Wire Event BeginPlay → Add Impulse', kind: 'minEdges', value: 1 },

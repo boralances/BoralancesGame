@@ -12,7 +12,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { useGameStore, useHydrated } from '@/store/useGameStore';
+import { getTodayIso, useGameStore, useHydrated } from '@/store/useGameStore';
 import { getStudioRank } from '@/data/lessons';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
@@ -51,6 +51,12 @@ export function DuoRightRail() {
   const safeGems = hydrated ? gems ?? 150 : 150;
   const safeFreezes = hydrated ? streakFreezes ?? 1 : 1;
   const boostActive = hydrated && (xpBoostUntil ?? 0) > Date.now();
+
+  const hearts = useGameStore((s) => s.hearts);
+  const practicedOn = useGameStore((s) => s.dailyActivityDate);
+  const now = new Date();
+  const practisedToday = hydrated && practicedOn === getTodayIso(now);
+  const mood = !hydrated ? 'calm' : hearts <= 1 ? 'worried' : practisedToday ? 'happy' : now.getHours() < 6 ? 'sleepy' : 'calm';
 
   const rank = getStudioRank(safeXp);
   return (
@@ -116,7 +122,7 @@ export function DuoRightRail() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <StylizedMascot skin={safeMascot} size="md" floating />
+          <StylizedMascot skin={safeMascot} size="md" floating mood={mood} />
           <div>
             <div className="text-sm font-extrabold text-white">{rank.title}</div>
             <div className="text-xs text-slate-200">

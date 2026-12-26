@@ -122,7 +122,17 @@ export function program(seed:number,stage:number,language:CodingInitialFile['lan
   });
   return error?rows.map(row=>({...row,value:NaN,feedback:error})):rows;
  }
- return {track:'coding',id:'program-'+seed+'-'+stage,title:['Local variables','Conditional bonuses','Accumulation loops'][stage],
+ const end=py||go?'':';';
+ const condition=a+' >= '+limit;
+ const block=stage===2?loop:py?'if '+condition+':':go?'if '+condition+' {':'if ('+condition+') {';
+ const extra=[String(bonus),'total',a+' * '+bonus][variant];
+ const step=stage===1?extra:[b+' + i * '+bonus,b+' + i * i',b+' * (i + 1)'][variant];
+ const solution=[head,
+  '    '+(py?'total = ':go?'total := ':cpp?'int total = ':'let total = ')+(stage===2?'0':a+' * '+b)+end,
+  ...(stage?['    '+block,'        total += '+step+end,...(py?[]:['    }'])]:[]),
+  '    return total'+(stage?'':' + '+extra)+end,
+  ...(py?[]:['}'])].join('\n');
+ return {track:'coding',solution,id:'program-'+seed+'-'+stage,title:['Local variables','Conditional bonuses','Accumulation loops'][stage],
  instruction:head+'\n'+intro+goal,hint,xp:100+stage*50,shortcutTokens:[],
  initialFile:{filename:name+'.'+ext,language:lang,initialCursorLine:1,code:'',test},
  validate:s=>test(s.code).every(r=>r.expected===r.value)};

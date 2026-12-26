@@ -1,4 +1,5 @@
 import {examples} from '../runtimeExamples';
+import {programSolution} from './solutions';
 import type {Lesson,CodingChallenge} from './types';
 import type {CodingLanguage} from '@/store/useGameStore';
 const start=[
@@ -49,6 +50,7 @@ export function pathway(lang:CodingLanguage,library=false):Lesson[]{
   const c:CodingChallenge={id,track:'coding',title,xp:library?130:75,shortcutTokens:[],hint,
    instruction:goal+' Write a complete program. Open How it works for syntax.',
    initialFile:{guide:why+' '+hint,language:lang==='web'?'javascript':lang,filename:'main.'+extension[lang],code:'',initialCursorLine:1,example,output},
+   solution:programSolution(lang,library,i,example),
    validate:s=>s.lastShortcut==='runtime-pass'};
   return {id,track:'coding',unitTitle:library?'Libraries':'Beginner',unitNumber:library?3:1,title,subtitle:goal,estimatedMinutes:8,challenges:[c],
    briefing:{headline:title,whyItMatters:why,concepts:[{label:'Read',explanation:steps[0]},{label:'Write',explanation:goal},{label:'Check',explanation:steps[2]}],stepsSummary:steps,proTip:'Use the example as a reference. You start with an empty file.',

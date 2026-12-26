@@ -17,6 +17,7 @@ export function lessonCues(c:LessonChallenge):Cue[]{
      });
      return [cue('Let’s build '+scene.guide.length+' parts','The outline is your reference. Press Shift + A to add each shape, then type its position and scale in the inspector. Leave rotation at zero.'),...parts,cue('Check your build','Look for unchecked parts in the build checklist. Match the finish and modifiers, then remove any extra shapes.')];
    }
+   if(!scene?.guide?.length)return [cue('Your task',task),cue('Try this',c.hint)];
    return [cue('Find your starting shape',scene?.meshes.length?'Select the object named in the brief from the scene list. Check its outline before you edit.':'Press Shift + A to choose a shape. Use the inspector to set exact values.'),...sentences(task).map((s,i)=>cue(i?'Refine the model':'Make the first change',s)),cue('Check the result',c.hint)];
  }
  if(c.track==='blueprints'){

@@ -13,6 +13,8 @@ export function useReport(track:string,read:Reader,deps:React.DependencyList){
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },deps);
 }
+/** One-off read for event handlers. Components subscribe with useReportReader. */
+export const currentReader=(track:string)=>channels.get(track);
 export function useReportReader(track:string){
  return useSyncExternalStore(subscribe,()=>track==='blueprints'&&channels.get('course')||channels.get(track),()=>undefined);
 }

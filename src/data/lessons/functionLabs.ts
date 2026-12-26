@@ -74,6 +74,7 @@ export function functionLabs(lang:CodingLanguage):Lesson[] {
         shortcutTokens:[],hint:'Use +, -, * and parentheses. Example solution: '+answer,
         initialFile:{filename:name+'.'+ext,language:lang === 'web' ? 'javascript':lang,
           code:prefix+'TODO'+end,initialCursorLine:2,initialCursorColumn:12,test},
+        solution:prefix+answer+end,
         validate:s=>test(s.code).every(row=>row.value===row.expected)
       }]};
   });

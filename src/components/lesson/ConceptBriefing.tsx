@@ -1,7 +1,7 @@
 'use client';
 
 import Sprout from '@/components/icons/Sprout';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -19,6 +19,7 @@ import { getLessonBriefing } from '@/data/lessons/briefingHelper';
 import { getTrackMeta } from '@/data/lessons';
 import { formatShortcutTokens, type OsMode } from '@/lib/keymap';
 import { playError, playWireSnap } from '@/lib/audio';
+import { ModeSwitch, type LessonMode } from './ModeSwitch';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
 interface ConceptBriefingProps {
@@ -26,6 +27,11 @@ interface ConceptBriefingProps {
   osMode: OsMode;
   soundEnabled: boolean;
   onStartPractice: () => void;
+  /** Leave out for lessons that exist in one form only. */
+  mode?: LessonMode;
+  onMode: (mode: LessonMode) => void;
+  /** Steps already finished, when the learner is coming back. */
+  resumeAt?: number;
 }
 
 export function ConceptBriefing({
@@ -33,7 +39,24 @@ export function ConceptBriefing({
   osMode,
   soundEnabled,
   onStartPractice,
+  mode,
+  onMode,
+  resumeAt = 0,
 }: ConceptBriefingProps) {
+  const start = useRef(onStartPractice);
+  start.current = onStartPractice;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.repeat || e.defaultPrevented) return;
+      // A focused control keeps its own Enter.
+      if ((e.target as HTMLElement | null)?.closest?.('a,button,input,select,textarea,summary,[role=dialog]')) return;
+      e.preventDefault();
+      start.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+  const startLabel = resumeAt ? `Resume at step ${resumeAt + 1}` : 'Start practicing';
   const briefing = getLessonBriefing(lesson);
   const track = getTrackMeta(lesson.track);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -104,6 +127,21 @@ export function ConceptBriefing({
             {briefing.headline}
           </h1>
           <p className="text-sm text-slate-300 leading-relaxed">{briefing.whyItMatters}</p></div></div>
+          {mode && <ModeSwitch mode={mode} onChange={onMode} detailed />}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                playWireSnap(soundEnabled);
+                onStartPractice();
+              }}
+              className={`duo-btn ${track.btnClass} px-6 py-3 text-sm`}
+            >
+              {startLabel}
+              <ArrowRight className="w-4 h-4" aria-hidden />
+            </button>
+            <span className="hidden text-xs text-slate-300 sm:inline">or press <kbd className="rounded border border-white/25 px-1.5 py-0.5 font-mono">Enter</kbd></span>
+          </div>
 
           <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
             <Lightbulb className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
@@ -285,7 +323,7 @@ export function ConceptBriefing({
             >
               {isQuizCorrect
                 ? briefing.quiz.explanation
-                : 'Not quite — try another option above or jump straight into hands-on practice!'}
+                : 'Not quite. Try another option, or go straight to practice.'}
             </div>
           )}
         </div>
@@ -301,7 +339,7 @@ export function ConceptBriefing({
             }}
             className={`duo-btn ${track.btnClass} px-7 py-3.5 text-sm`}
           >
-            Start practicing
+            {startLabel}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
