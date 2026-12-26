@@ -5,7 +5,7 @@ import {modelAdvice} from "@/data/lessons/liveCoach";
 import {modelChecks} from '@/data/lessons/workshops';
 import {grouped,selection,selectMesh,finishes} from './groups';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed } from 'lucide-react';
+import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed, Camera, Keyboard, Magnet } from 'lucide-react';
 import { BlenderViewport, type HandleTool, type LightingPreset, type ViewRequest } from './BlenderViewport';
 import {
   createDefaultBlenderScene,
@@ -18,6 +18,9 @@ import {
   type ModalTransformState,
   type ShadingMode,
 } from './types';
+import { SnapshotModal } from './SnapshotModal';
+import { ShortcutSheet } from './ShortcutSheet';
+import type { CaptureFn } from './snapshot';
 import { useGameStore } from '@/store/useGameStore';
 import { playMenuOpen, playWireSnap } from '@/lib/audio';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
@@ -45,6 +48,7 @@ export default function BlenderSandbox({
   onStateChange,
 }: BlenderSandboxProps) {
   const soundEnabled = useGameStore((s) => s.soundEnabled);
+  const osMode = useGameStore((s) => s.osMode);
   const [scene, setScene] = useState<BlenderSceneState>(
     () => initialScene ?? createDefaultBlenderScene()
   );
@@ -64,6 +68,15 @@ export default function BlenderSandbox({
   modalRef.current = modalTransform;
 
   const modelRef = useRef<import('three').Group>(null);
+  const captureRef = useRef<CaptureFn | null>(null);
+  const [snapshot, setSnapshot] = useState<{ image: HTMLCanvasElement | null } | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const openRender = useCallback(() => {
+    setAddMenuOpen(false);
+    setDeleteMenuOpen(false);
+    setShadingPieOpen(false);
+    setSnapshot({ image: captureRef.current?.() ?? null });
+  }, []);
   const [exportStatus,setExportStatus] = useState('Export GLB');
   const exportModel = async () => {
     if (!modelRef.current) return;
@@ -455,16 +468,28 @@ export default function BlenderSandbox({
   // Blender Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (snapshot) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
-      const key = e.key.toLowerCase();
+      // macOS types a symbol for Option + letter, so read the physical key there
+      const key =
+        e.altKey && !e.ctrlKey && /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key)
+          ? e.code.slice(3).toLowerCase()
+          : e.key.toLowerCase();
       const activeModal = modalRef.current;
       const curScene = sceneRef.current;
 
       if((e.ctrlKey || e.metaKey) && (key==='z'||key==='y')) {
         e.preventDefault();
         if(!e.repeat) restore(key==='y'||e.shiftKey);
+        return;
+      }
+
+      const isEditable = target?.isContentEditable || target?.tagName === 'SELECT';
+      if (e.key === 'F12' && !isEditable) {
+        e.preventDefault();
+        if (!activeModal && !e.repeat) openRender();
         return;
       }
 
@@ -550,6 +575,17 @@ export default function BlenderSandbox({
           );
           return;
         }
+        return;
+      }
+
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !isEditable) {
+        e.preventDefault();
+        if (!e.repeat) setSheetOpen((open) => !open);
+        return;
+      }
+      if (sheetOpen && key === 'escape') {
+        e.preventDefault();
+        setSheetOpen(false);
         return;
       }
 
@@ -799,6 +835,9 @@ export default function BlenderSandbox({
     confirmDelete,
     confirmModalTransform,
     deleteMenuOpen,
+    openRender,
+    sheetOpen,
+    snapshot,
     setCameraView,
     soundEnabled,
   ]);
@@ -824,6 +863,16 @@ export default function BlenderSandbox({
               Tab
             </kbd>
           </button>
+          {snapEnabled && (
+            <span
+              title="Snap is on: move 0.25 m, rotate 15°, scale 10%. Extrude snaps to 0.25 m and inset to 5%."
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-orange-400/50 bg-orange-500/20 px-2 py-1 font-mono text-[11px] font-semibold text-orange-200"
+            >
+              <Magnet className="h-3 w-3" aria-hidden />
+              <span className="sr-only">Snap increments</span>
+              0.25m · 15° · 10%
+            </span>
+          )}
 
           <button disabled={!!modalTransform} onClick={() => { setAddMenuOpen(false); setDeleteMenuOpen(false); setShadingPieOpen(v => !v); }} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-200">
             <Eye className="w-3.5 h-3.5 text-cyan-400" />
@@ -863,6 +912,23 @@ export default function BlenderSandbox({
         </div>
 
         <div className="flex items-center gap-1 pointer-events-auto overflow-auto whitespace-nowrap">
+          <button type="button" className="studio-tool flex items-center gap-1.5" title="Render a snapshot (F12)" onClick={openRender}>
+            <Camera className="h-3.5 w-3.5" aria-hidden />
+            Render
+            <kbd className="font-mono text-[10px] text-slate-300">F12</kbd>
+          </button>
+          <button
+            type="button"
+            className="studio-tool flex items-center gap-1.5"
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            aria-expanded={sheetOpen}
+            aria-controls={sheetOpen ? 'blender-shortcuts' : undefined}
+            onClick={() => setSheetOpen((open) => !open)}
+          >
+            <Keyboard className="h-3.5 w-3.5" aria-hidden />
+            <kbd className="font-mono text-[10px] text-slate-300">?</kbd>
+          </button>
           <button disabled={!activeObject} className="studio-tool" title="Frame selection (F)" onClick={()=>setRequest({action:'selection'})}>Focus</button>
           <button className="studio-tool" title="Frame scene (Home)" onClick={()=>setRequest({action:'all'})}>Fit all</button>
           {(
@@ -1404,6 +1470,9 @@ export default function BlenderSandbox({
         </div>
       )}
 
+      {sheetOpen && <ShortcutSheet osMode={osMode} onClose={() => setSheetOpen(false)} />}
+      {snapshot && <SnapshotModal image={snapshot.image} onClose={() => setSnapshot(null)} />}
+
       {/* 3D React Three Fiber Canvas */}
       <div className="model-canvas">
       <BlenderViewport
@@ -1411,6 +1480,7 @@ export default function BlenderSandbox({
         onTransform={(mesh,action)=>commitScene(prev=>({...prev,lastAction:action,
           meshes:prev.meshes.map(m=>m.id===mesh.id?mesh:m)}))}
         modelRef={modelRef}
+        captureRef={captureRef}
         showGrid={showGrid}
         xray={Boolean(scene.xray)}
         lightingPreset={lightingPreset}
