@@ -21,9 +21,11 @@ const art:Record<string,[string,string,string,string]>={
  jump:['#86efac','M2 11l10-9 10 9h-6v8H8v-8Z','M12 5l-5 5h5Z','M5 22h14'],
  scan:['#7dd3fc','M1 12Q12-3 23 12 12 27 1 12Z','M12 7a5 5 0 1 0 .01 0Z','M12 11v2'],
  portal:['#c084fc','M12 1a9 11 0 1 0 .01 0Z','M12 5a5 7 0 1 0 .01 0Z','M12 9v6'],
+ freeze:['#7dd3fc','M12 1l9 5.5v11L12 23l-9-5.5v-11Z','M12 4l5 3-5 3-5-3Z','M12 8v10M8 10.5l8 5M16 10.5l-8 5'],
+ sword:['#cbd5e1','M21 2l-1 6-9 9-4-4 9-9Z','M19.5 3.500l-1 3-7.500 7.500-1-1Z','M5 12l7 7M8 16l-5 5'],
  switch:['#34d399','M7 5h10a7 7 0 0 1 0 14H7A7 7 0 0 1 7 5Z','M16 8a4 4 0 1 0 .01 0Z','']
 };
-const alias:Record<string,string>={ '🌀':'portal','🔘':'switch','🔍':'scan','🌃':'neon','🌆':'neon','🌌':'neon','🦉':'owl','🤖':'bot','🐉':'dragon','🐱‍🚀':'cat','🧙‍♂️':'mage','💎':'gem','❤':'heart','❤️':'heart','🔥':'fire','⚡':'bolt','🏆':'trophy','💀':'skull','☀️':'sun','🌅':'sunset','🌙':'moon','🦘':'jump','🧊':'gem','💥':'fire','💔':'heart','🧙':'mage','🦊':'cat','🚀':'jump','🎮':'bot','🎨':'portal','✍️':'job','🛡️':'heart','⚔️':'skull','👻':'mage','💡':'sun','♾️':'switch','🗝️':'job','⚑':'job'};
+const alias:Record<string,string>={ '🌀':'portal','🔘':'switch','🔍':'scan','🌃':'neon','🌆':'neon','🌌':'neon','🦉':'owl','🤖':'bot','🐉':'dragon','🐱‍🚀':'cat','🧙‍♂️':'mage','💎':'gem','❤':'heart','❤️':'heart','🔥':'fire','⚡':'bolt','🏆':'trophy','💀':'skull','☀️':'sun','🌅':'sunset','🌙':'moon','🦘':'jump','🧊':'freeze','💥':'fire','💔':'heart','🧙':'mage','🦊':'cat','🚀':'jump','🎮':'bot','🎨':'portal','✍️':'job','🛡️':'heart','⚔️':'sword','👻':'mage','💡':'sun','♾️':'switch','🗝️':'job','⚑':'job'};
 export function StudioIcon({name,size='1.2em'}:{name:string;size?:number|string}){
  const key=alias[name]??name;
  const [color,shape,light,detail]=art[key]??art.star;

@@ -1,24 +1,11 @@
 'use client';
 
-import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
+import { COURSE_LABELS, isActivePath, studioNavigation } from '@/data/navigation';
+import { StudioText } from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import {
-  BookOpen,
-  Box,
-  Code2,
-  Cpu,
-  FlaskConical,
-  Home,
-  Music, MousePointerClick,
-  PenTool,
-  Search,
-  ShoppingBag,
-  Sliders,
-  Workflow,
-  Zap,
-} from 'lucide-react';
+import { Box, Code2, Music, PenTool, Search, Workflow } from 'lucide-react';
 import { useGameStore, useHydrated, type TrackId } from '@/store/useGameStore';
 import { TRACKS } from '@/data/lessons';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
@@ -90,22 +77,6 @@ export function DuoSidebar() {
     .filter((id) => safeEnabled.includes(id))
     .map((id) => TRACKS.find((t) => t.id === id))
     .filter((t): t is (typeof TRACKS)[number] => Boolean(t));
-
-  const navItems = [
-    { href: '/', label: 'Dashboard', icon: <Home className="w-5 h-5 text-[#58CC02]" />, active: pathname === '/' },
-    { href: '/world3d', label: '3D Quest 2K', icon: <Box className="w-5 h-5 text-emerald-400" />, active: pathname.startsWith('/world3d')&&pathname!=='/world3d/create' },
-    { href:'/portfolio',label:'Portfolio',icon:<StudioIcon name="trophy"/>,active:pathname==='/portfolio'},
-    { href:'/jobs', label:'Studio Jobs', icon:<StudioIcon name="job"/>, active: pathname === '/jobs' },
-    { href:'/world3d/create', label:'Level Builder', icon:<StudioIcon name="portal"/>, active: pathname === '/world3d/create' },
-    { href: '/compute-it', label: 'Compute It!', icon: <Cpu className="w-5 h-5 text-violet-400" />, active: pathname === '/compute-it' },
-    { href: '/writing/writing-p1-c1', label: 'Typing drills', icon: <BookOpen className="w-5 h-5 text-pink-400" />, active: pathname.startsWith('/writing') },
-    { href: '/cps', label: 'CPS tester', icon: <MousePointerClick size={20} className='text-cyan-300'/>, active: pathname === '/cps' },
-    { href: '/blitz', label: 'Blitz 60s', icon: <Zap className="w-5 h-5 text-amber-400" />, active: pathname === '/blitz' },
-    { href: '/shop', label: 'Shop & trophies', icon: <ShoppingBag className="w-5 h-5 text-fuchsia-400" />, active: pathname === '/shop' },
-    { href: '/ide', label: 'KeyCraft IDE', icon: <Code2 className="w-5 h-5 text-emerald-400" />, active: pathname === '/ide' },
-    { href: `/sandbox/${safeTrack}`, label: 'Sandbox', icon: <FlaskConical className="w-5 h-5 text-cyan-400" />, active: pathname.startsWith('/sandbox') },
-    { href: '/customize', label: 'Customize', icon: <Sliders className="w-5 h-5 text-sky-400" />, active: pathname === '/customize' },
-  ];
 
   return (
     <aside className="kc-rail hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-screen border-r border-white/[0.08] bg-[#090d18]/95 px-4 py-5 justify-between">
@@ -180,7 +151,7 @@ export function DuoSidebar() {
                 >
                   <span className="flex items-center gap-2">
                     {TRACK_ICONS[t.id]}
-                    <span>{{blender:"Blender",blueprints:"Unreal Blueprints",coding:"VS Code",writing:"Typing"}[t.id]}</span>
+                    <span>{COURSE_LABELS[t.id]}</span>
                   </span>
                   {active&&<span className="kc-dot"/>}
                 </button>
@@ -189,22 +160,25 @@ export function DuoSidebar() {
           </div>
         </div>
         <nav aria-label="Studio navigation">
-          {[['/','/portfolio','/jobs'],['/ide','/sandbox','/world3d/create'],['/world3d','/compute-it','/writing','/cps','/blitz'],['/shop','/customize']].map((group,i)=><details key={i} open={i<2||group.some(path=>pathname===path||pathname.startsWith(path+'/'))}>
-            <summary>{['Workspace','Create','Practice','Personal'][i]}</summary>
-            {group.map(path=>navItems.find(item=>item.href===path||item.href.startsWith(path+'/'))!).map((item) => (
-            <Link
-              key={item.label}
-              href={item.href} aria-current={item.active ? "page" : undefined}
-              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition ${
-                item.active
-                  ? 'bg-cyan-400/10 border-cyan-300/25 text-cyan-100'
-                  : 'border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </Link>
-          ))}</details>)}
+          {studioNavigation(safeTrack).map(({ group, items }, i) => (
+            <details key={group} open={i < 2 || items.some((item) => isActivePath(item.id, pathname))}>
+              <summary>{group}</summary>
+              {items.map((item) => {
+                const active = isActivePath(item.id, pathname);
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className="flex items-center gap-3 border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white transition"
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </details>
+          ))}
         </nav>
 
 

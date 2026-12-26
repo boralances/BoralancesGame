@@ -11,6 +11,7 @@ import {
   Infinity as InfinityIcon,
   MousePointerClick,
   Music,
+  Rocket,
   Search,
   ShoppingBag,
   Sliders,
@@ -73,6 +74,7 @@ export function CommandPalette() {
     const base: CommandItem[] = [
       { id: 'home', label: 'Home — Skill Tree', subtitle: 'Return to main learning path', icon: <Home className="w-4 h-4 text-emerald-400" />, run: () => go('/') },
       { id:'portfolio',label:'Creator Portfolio',subtitle:'Skill radar, projects and records',icon:<Cpu/>,run:()=>go('/portfolio') },
+      { id:'capstone', label:'Capstone Projects',subtitle:'Build a game across all three engines',icon:<Rocket/>,run:()=>go('/capstone') },
       { id:'jobs', label:'Studio Jobs',subtitle:'Career and client contracts',icon:<Cpu/>,run:()=>go('/jobs') },
       { id:'world3d/create', label:'Level Builder',subtitle:'Create and share a quest',icon:<Cpu/>,run:()=>go('/world3d/create') },
       { id: 'compute-it', label: 'Compute It! Minigame', subtitle: '500-level reverse-coding CPU puzzle', icon: <Cpu className="w-4 h-4 text-violet-400" />, run: () => go('/compute-it') },
@@ -133,6 +135,7 @@ export function CommandPalette() {
       onClick={() => setOpen(false)}
     >
       <div
+        role="dialog" aria-modal="true" aria-label="Quick jump"
         className="w-full max-w-lg rounded-2xl bg-[#0c1324] border border-white/15 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -154,6 +157,7 @@ export function CommandPalette() {
           <button
             type="button"
             onClick={() => setOpen(false)}
+            aria-label="Close quick jump"
             className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
           >
             <X className="w-4 h-4" />

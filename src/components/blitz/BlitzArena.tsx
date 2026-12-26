@@ -2,12 +2,11 @@
 
 import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ArrowLeft, Flame, Gem, Play, RotateCcw, Snowflake, Timer, Trophy, Zap } from 'lucide-react';
+import { Flame, Gem, Play, RotateCcw, Snowflake, Timer, Trophy, Zap } from 'lucide-react';
+import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { playError, playLessonComplete, playStepSuccess } from '@/lib/audio';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
-import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
 
 interface BlitzPrompt {
@@ -125,33 +124,18 @@ export function BlitzArena() {
   };
 
   return (
+    <>
+    <StudioPageHeader
+      trackBadge="Reflex practice"
+      title="Blitz 60s"
+      subtitle="Answer shortcut prompts for one minute. Combos earn more gems."
+      actions={
+        <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center gap-1.5">
+          <Trophy className="w-4 h-4" /> Best: {safeBest}
+        </div>
+      }
+    />
     <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="p-2.5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div>
-            <h1 className="text-2xl font-extrabold text-white flex items-center gap-2">
-              <Zap className="w-6 h-6 text-amber-400" />
-              60-Second Shortcut Blitz
-            </h1>
-            <p className="text-xs text-slate-400">
-              Rapid-fire Blender, UE5 Blueprint, and Reflex prompts. Build a 5x combo to farm Gems!
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <HeartsPill compact />
-          <div className="px-3.5 py-2 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center gap-1.5">
-            <Trophy className="w-4 h-4" /> Best: {safeBest}
-          </div>
-        </div>
-      </div>
-
       {/* Live Stats Strip */}
       <div className="grid grid-cols-3 gap-3">
         <div className="duo-card p-4 text-center">
@@ -270,5 +254,6 @@ export function BlitzArena() {
         )}
       </div>
     </div>
+    </>
   );
 }

@@ -2,21 +2,21 @@
 
 import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useState } from 'react';
-import Link from 'next/link';
 import {
-  ArrowLeft,
-  Check,
   Flame,
   Gem,
   Heart,
   KeyRound,
   ShoppingBag,
   Sparkles,
-  Trophy,
+  Trophy as TrophyIcon,
   Zap,
 } from 'lucide-react';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { playLessonComplete, playSecretUnlock, playStepSuccess } from '@/lib/audio';
+import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
+import { TrophyCabinet } from './TrophyCabinet';
+import { TROPHIES, type Trophy } from '@/data/trophies';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
 const MASCOT_SKINS = [
@@ -33,18 +33,12 @@ export function ShopAndTrophies() {
   const [toast, setToast] = useState<string | null>(null);
 
   const gems = useGameStore((s) => s.gems);
-  const xp = useGameStore((s) => s.xp);
-  const streak = useGameStore((s) => s.streak);
   const streakFreezes = useGameStore((s) => s.streakFreezes);
   const xpBoostUntil = useGameStore((s) => s.xpBoostUntil);
   const secretVaultUnlocked = useGameStore((s) => s.secretVaultUnlocked);
   const mascotSkin = useGameStore((s) => s.mascotSkin);
   const unlockedSkins = useGameStore((s) => s.unlockedSkins);
   const claimedAchievementIds = useGameStore((s) => s.claimedAchievementIds);
-  const completedLessonIds = useGameStore((s) => s.completedLessonIds);
-  const writingPageStars = useGameStore((s) => s.writingPageStars);
-  const defeatedBossIds = useGameStore((s) => s.defeatedBossIds);
-  const blitzHighScore = useGameStore((s) => s.blitzHighScore);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
 
   const buyShopItem = useGameStore((s) => s.buyShopItem);
@@ -52,17 +46,11 @@ export function ShopAndTrophies() {
   const claimAchievement = useGameStore((s) => s.claimAchievement);
 
   const safeGems = hydrated ? gems ?? 150 : 150;
-  const safeXp = hydrated ? xp : 0;
-  const safeStreak = hydrated ? streak : 1;
   const safeFreezes = hydrated ? streakFreezes ?? 1 : 1;
   const safeSecret = hydrated ? Boolean(secretVaultUnlocked) : false;
   const safeMascot = hydrated ? mascotSkin || '🦉' : '🦉';
   const safeSkins = hydrated ? unlockedSkins ?? ['🦉'] : ['🦉'];
   const safeClaimed = hydrated ? claimedAchievementIds ?? [] : [];
-  const safeCompleted = hydrated ? completedLessonIds.length : 0;
-  const safeWritingPages = hydrated ? Object.keys(writingPageStars ?? {}).length : 0;
-  const safeBosses = hydrated ? (defeatedBossIds ?? []).length : 0;
-  const safeBlitz = hydrated ? blitzHighScore ?? 0 : 0;
   const boostActive = hydrated && (xpBoostUntil ?? 0) > Date.now();
 
   const flashToast = (msg: string) => {
@@ -85,56 +73,34 @@ export function ShopAndTrophies() {
     flashToast(res.message);
   };
 
-  const achievements = [
-    { id: 'first-steps', title: 'First Spark', desc: 'Earn at least 50 XP', progress: Math.min(safeXp, 50), target: 50, reward: 20 },
-    { id: 'xp-hunter', title: 'XP Hunter', desc: 'Reach 500 Total XP', progress: Math.min(safeXp, 500), target: 500, reward: 50 },
-    { id: 'lesson-1', title: 'Sandbox Explorer', desc: 'Complete 1 full lesson', progress: Math.min(safeCompleted, 1), target: 1, reward: 25 },
-    { id: 'lesson-10', title: 'Studio Veteran', desc: 'Complete 10 lessons', progress: Math.min(safeCompleted, 10), target: 10, reward: 80 },
-    { id: 'writer-1', title: 'Touch Typist', desc: 'Finish 1 Writing page', progress: Math.min(safeWritingPages, 1), target: 1, reward: 20 },
-    { id: 'writer-25', title: 'Keyboard Sprinter', desc: 'Finish 25 Writing pages', progress: Math.min(safeWritingPages, 25), target: 25, reward: 75 },
-    { id: 'boss-1', title: 'Boss Slayer', desc: 'Defeat your first Boss Battle', progress: Math.min(safeBosses, 1), target: 1, reward: 60 },
-    { id: 'blitz-500', title: 'Reflex Ace', desc: 'Score 500+ in 60s Blitz Arcade', progress: Math.min(safeBlitz, 500), target: 500, reward: 50 },
-    { id: 'secret-vault', title: 'Vault Seeker', desc: 'Unlock the Secret Shadow Vault', progress: safeSecret ? 1 : 0, target: 1, reward: 75 },
-    { id: 'streak-3', title: 'On Fire', desc: 'Reach a 3-day streak', progress: Math.min(safeStreak, 3), target: 3, reward: 40 },
-  ];
+  const handleClaim = (trophy: Trophy) => {
+    if (!claimAchievement(trophy.id, trophy.reward)) return;
+    playLessonComplete(soundEnabled);
+    flashToast(`Claimed ${trophy.reward} gems for ${trophy.title}.`);
+  };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="p-2.5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div>
-            <h1 className="text-2xl font-extrabold text-white flex items-center gap-2">
-              <ShoppingBag className="w-6 h-6 text-fuchsia-400" />
-              Gem Shop &amp; Trophy Cabinet
-            </h1>
-            <p className="text-xs text-slate-400">
-              Spend Gems on power-ups, Mascot Skins, or the Secret Shadow Vault Key.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
+    <>
+    <StudioPageHeader
+      trackBadge="Rewards"
+      title="Shop & Trophies"
+      subtitle="Spend gems on power-ups and mascot skins, and claim gems for your milestones."
+      actions={
+        <>
           {boostActive && (
-            <div className="px-3 py-1.5 rounded-2xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center gap-1.5">
-              <Zap className="w-4 h-4" /> 2x XP ACTIVE
-            </div>
+            <span className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center gap-1.5">
+              <Zap className="w-4 h-4" /> 2x XP active
+            </span>
           )}
-          <div className="px-4 py-2 rounded-2xl bg-sky-500/20 border-2 border-sky-400/50 text-sky-200 font-extrabold text-sm flex items-center gap-2">
-            <Gem className="w-4 h-4 text-sky-300" />
-            {safeGems} Gems
-          </div>
-        </div>
-      </div>
-
+          <span className="px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-200 font-extrabold text-sm flex items-center gap-2">
+            <Gem className="w-4 h-4" /> {safeGems} gems
+          </span>
+        </>
+      }
+    />
+    <div className="max-w-7xl mx-auto px-4 sm:px-5 py-6 space-y-6">
       {toast && (
-        <div className="duo-card p-3 border-emerald-400/60 bg-emerald-500/15 text-emerald-200 text-sm font-extrabold text-center">
+        <div role="status" className="duo-card p-3 border-emerald-400/60 bg-emerald-500/15 text-emerald-200 text-sm font-extrabold text-center">
           <StudioText text={toast}/>
         </div>
       )}
@@ -163,7 +129,7 @@ export function ShopAndTrophies() {
             tab === 'trophies' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:text-white'
           }`}
         >
-          <Trophy className="w-4 h-4" /> Achievements ({safeClaimed.length}/{achievements.length})
+          <TrophyIcon className="w-4 h-4" /> Trophies ({TROPHIES.filter((t) => safeClaimed.includes(t.id)).length}/{TROPHIES.length})
         </button>
       </div>
 
@@ -317,69 +283,9 @@ export function ShopAndTrophies() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {achievements.map((ach) => {
-            const pct = Math.min(100, Math.round((ach.progress / ach.target) * 100));
-            const done = ach.progress >= ach.target;
-            const claimed = safeClaimed.includes(ach.id);
-            return (
-              <div
-                key={ach.id}
-                className={`duo-card p-4 flex items-center justify-between gap-4 ${
-                  claimed ? 'border-emerald-500/40 bg-emerald-500/10' : ''
-                }`}
-              >
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-extrabold text-white">{ach.title}</span>
-                    <span className="text-[11px] font-mono text-sky-300 font-bold">
-                      +{ach.reward} <StudioIcon name="💎"/>
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-400">{ach.desc}</div>
-                  <div className="duo-progress-bar h-2">
-                    <div
-                      className="duo-progress-fill bg-gradient-to-r from-[#58CC02] to-[#89E219]"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="text-[10px] font-mono text-slate-400">
-                    {ach.progress} / {ach.target}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={!done || claimed}
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    if (claimAchievement(ach.id, ach.reward)) {
-                      playLessonComplete(soundEnabled);
-                      flashToast(`Claimed +${ach.reward} 💎 for ${ach.title}!`);
-                    }
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold shrink-0 flex items-center gap-1 ${
-                    claimed
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                      : done
-                      ? 'duo-btn-gold'
-                      : 'bg-white/5 text-slate-500 cursor-not-allowed'
-                  }`}
-                >
-                  {claimed ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" /> Claimed
-                    </>
-                  ) : done ? (
-                    'CLAIM'
-                  ) : (
-                    'LOCKED'
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        <TrophyCabinet onClaim={handleClaim} />
       )}
     </div>
+    </>
   );
 }

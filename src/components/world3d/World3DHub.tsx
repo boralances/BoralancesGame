@@ -59,17 +59,8 @@ export function World3DHub() {
           <div className="flex items-center gap-4">
             <StylizedMascot skin={safeMascot} size="lg" floating />
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono font-extrabold text-emerald-200">
-                <Sparkles className="w-3.5 h-3.5" />
-                20 worlds to explore
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2">
-                <Box className="w-7 h-7 text-emerald-400" />
-                3D Quest 2K
-              </h1>
-              <p className="text-sm text-slate-200 leading-relaxed">
-                Pick a map and guide your hero to the exit. Start with blocks, or write your own commands. Your coach can walk you through each turn.
-              </p>
+              <h2 className="text-xl font-extrabold text-white">Continue your quest</h2>
+              <p className="text-sm text-slate-200 leading-relaxed">Your coach can walk you through each turn.</p>
             </div>
           </div>
 

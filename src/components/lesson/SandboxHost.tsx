@@ -13,6 +13,8 @@ import type {
 import type { CodingEditorState, CodingInitialFile } from '@/engines/coding/types';
 import type { WritingChallengeConfig, WritingState } from '@/engines/writing/types';
 
+import { SandboxErrorBoundary } from '@/components/common/SandboxErrorBoundary';
+
 function EngineSkeleton({ label }: { label: string }) {
   return (
     <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#0b1020] text-slate-300">
@@ -57,7 +59,22 @@ interface SandboxHostProps {
   onWritingState?: (state: WritingState) => void;
 }
 
-export function SandboxHost({
+const ENGINE_LABELS: Record<TrackId, string> = {
+  blender: 'Blender viewport',
+  blueprints: 'Blueprint graph',
+  coding: 'Code editor',
+  writing: 'Typing room',
+};
+
+export function SandboxHost(props: SandboxHostProps) {
+  return (
+    <SandboxErrorBoundary label={ENGINE_LABELS[props.track]}>
+      <Engine {...props} />
+    </SandboxErrorBoundary>
+  );
+}
+
+function Engine({
   track,
   resetSignal,
   blenderInitial,

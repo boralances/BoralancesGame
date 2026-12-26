@@ -7,10 +7,7 @@ import {
   Code2,
   Flame,
   Gem,
-  Heart,
-  Shield,
   Sliders,
-  Sparkles,
   Volume2,
   VolumeX,
   Zap,
@@ -19,19 +16,13 @@ import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { getStudioRank } from '@/data/lessons';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
+import { DailyQuests } from './DailyQuests';
 import { StylizedMascot } from '@/components/brand/StylizedMascot';
 
 export function DuoRightRail() {
   const hydrated = useHydrated();
   const xp = useGameStore((s) => s.xp);
-  const todayXp = useGameStore((s) => s.todayXp);
-  const dailyXpGoal = useGameStore((s) => s.dailyXpGoal);
   const streak = useGameStore((s) => s.streak);
-  const hearts = useGameStore((s) => s.hearts);
-  const maxHearts = useGameStore((s) => s.maxHearts);
-  const maxCombo = useGameStore((s) => s.maxCombo);
-  const completedLessonIds = useGameStore((s) => s.completedLessonIds);
-  const writingPageStars = useGameStore((s) => s.writingPageStars);
   const defeatedBossIds = useGameStore((s) => s.defeatedBossIds);
   const osMode = useGameStore((s) => s.osMode);
   const setOsMode = useGameStore((s) => s.setOsMode);
@@ -50,16 +41,9 @@ export function DuoRightRail() {
   }, [detectOsOnce]);
 
   const safeXp = hydrated ? xp : 0;
-  const safeTodayXp = hydrated ? todayXp : 0;
-  const safeGoal = hydrated ? dailyXpGoal : 250;
   const safeStreak = hydrated ? streak : 1;
-  const safeHearts = hydrated ? hearts : 5;
-  const safeCombo = hydrated ? maxCombo : 0;
   const safeOs = hydrated ? osMode : 'windows';
   const safeSound = hydrated ? soundEnabled : true;
-  const safeCompletedCount = hydrated
-    ? completedLessonIds.length + Object.values(writingPageStars ?? {}).filter(n => n > 0).length
-    : 0;
   const safeBossesSlain = hydrated ? (defeatedBossIds ?? []).length : 0;
   const safeAvatar = hydrated ? avatarIcon : '⚡';
   const safeName = hydrated ? avatarName : 'Creator';
@@ -69,10 +53,6 @@ export function DuoRightRail() {
   const boostActive = hydrated && (xpBoostUntil ?? 0) > Date.now();
 
   const rank = getStudioRank(safeXp);
-  const questXpPct = Math.min(100, Math.round((safeTodayXp / Math.max(1, safeGoal)) * 100));
-  const questLevelsPct = Math.min(100, Math.round((safeCompletedCount / 3) * 100));
-  const questComboPct = Math.min(100, Math.round((safeCombo / 3) * 100));
-
   return (
     <aside className="hidden xl:flex w-80 shrink-0 flex-col sticky top-0 h-screen overflow-y-auto p-5 space-y-4 border-l border-white/[0.08] bg-[#090d18]/90">
       {/* Clean 4-Stat Top Strip */}
@@ -82,7 +62,7 @@ export function DuoRightRail() {
           <span>{safeStreak}</span>
           {safeFreezes > 0 && (
             <span className="text-[10px] font-mono text-sky-300 bg-sky-500/15 px-1.5 py-0.5 rounded-md">
-              <StudioIcon name="🧊"/>{safeFreezes}
+              <StudioIcon name="freeze"/>{safeFreezes}
             </span>
           )}
         </div>
@@ -140,68 +120,14 @@ export function DuoRightRail() {
           <div>
             <div className="text-sm font-extrabold text-white">{rank.title}</div>
             <div className="text-xs text-slate-200">
-              <StudioText text={String(safeAvatar ?? "")}/> {safeName} • <StudioIcon name="⚔️"/> {safeBossesSlain} Bosses Slain
+              <StudioText text={String(safeAvatar ?? "")}/> {safeName} • <StudioIcon name="sword"/> {safeBossesSlain} Bosses Slain
             </div>
           </div>
         </div>
       </div>
 
-      {/* Quests Card */}
-      <div className="duo-card p-4 space-y-3.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-extrabold uppercase tracking-wider text-white">
-            Daily Quests
-          </span>
-          <Sparkles className="w-4 h-4 text-[#FFC800]" />
-        </div>
-
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-slate-200">Daily XP</span>
-              <span className="text-[#58CC02] font-mono">
-                {safeTodayXp}/{safeGoal}
-              </span>
-            </div>
-            <div className="duo-progress-bar">
-              <div className="duo-progress-fill" style={{ width: `${questXpPct}%` }} />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-slate-200">Finish 3 lessons or pages</span>
-              <span className="text-sky-300 font-mono">
-                {Math.min(3, safeCompletedCount)}/3
-              </span>
-            </div>
-            <div className="duo-progress-bar">
-              <div
-                className="duo-progress-fill"
-                style={{
-                  width: `${questLevelsPct}%`,
-                  background: 'linear-gradient(90deg, #1cb0f6, #38bdf8)',
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-slate-200">Best combo</span>
-              <span className="text-amber-300 font-mono">{Math.min(3, safeCombo)}/3</span>
-            </div>
-            <div className="duo-progress-bar">
-              <div
-                className="duo-progress-fill"
-                style={{
-                  width: `${questComboPct}%`,
-                  background: 'linear-gradient(90deg, #ff9600, #ffc800)',
-                }}
-              />
-            </div>
-          </div>
-        </div>
+      <div className="duo-card p-4">
+        <DailyQuests />
       </div>
 
       {/* Quick Studio Shortcuts */}
