@@ -46,18 +46,11 @@ export function codingRoadmap(lang: CodingLanguage): RoadmapStage[] {
   const capstones = lang === 'web' ? CAPSTONES : [];
   return [
     {
-      id: 'editor',
-      title: 'Editor and multi-cursor speed',
-      summary: 'Move, copy, comment and rename code without the mouse.',
-      skills: ['Move lines', 'Multi-cursor', 'Comment toggle'],
-      stops: named(drills, `code-${lang}-`).map(lessonStop),
-    },
-    {
       id: 'basics',
       title: 'First programs and control flow',
       summary: 'Print output, store values, branch and repeat.',
       skills: FILES[lang],
-      stops: named(labs, `lab-${lang}-start-`).map(lessonStop),
+      stops: [...named(labs, 'lab-'+lang+'-start-'), ...named(labs, 'lab-'+lang+'-input-')].map(lessonStop),
     },
     {
       id: 'library',
@@ -73,19 +66,27 @@ export function codingRoadmap(lang: CodingLanguage): RoadmapStage[] {
       skills: ['Unit tests', 'Edge cases', 'Return values'],
       stops: [
         ...named(drills, `project-${lang}-`),
-        ...labs.filter((l) => new RegExp(`^lab-${lang}-\\d+$`).test(l.id)),
+        ...labs.filter((l) => Number(l.id.split("-").pop()) < 10 && new RegExp(`^lab-${lang}-\\d+$`).test(l.id)),
       ].map(lessonStop),
     },
     {
       id: 'projects',
-      title: 'Full interactive projects',
-      summary: 'Build something complete that people can click, play and share.',
-      skills: lang === 'web' ? ['HTML', 'CSS', 'DOM events', 'Game logic'] : ['Your own files', 'Real input'],
+      title: 'Production scenarios',
+      summary: 'Test retry policies, monitor latency and plan deployments against edge cases.',
+      skills: lang === 'web' ? ['HTML', 'CSS', 'DOM events', 'Game logic'] : ['Scheduling', 'Telemetry', 'Dynamic programming'],
       stops: [
+        ...labs.filter(l => /^lab-\w+-\d+$/.test(l.id) && Number(l.id.split('-').pop()) >= 10).map(lessonStop),
         ...named(labs, 'lab-site-').map(lessonStop),
         ...capstones.map((c) => ({ id: `capstone-${c.id}`, title: `${c.title} capstone`, href: `/capstone?project=${c.id}` })),
       ],
       empty: `There is no guided ${LABEL[lang]} project yet. The IDE has a ${LABEL[lang]} starter project you can grow into your own.`,
+    },
+    {
+      id: 'editor',
+      title: 'VS Code shortcuts',
+      summary: 'Move declarations, duplicate entries and remove debug code.',
+      skills: ['Move lines', 'Duplicate lines', 'Comment toggle', 'Multi-cursor', 'Rename'],
+      stops: named(drills, `code-${lang}-`).map(lessonStop),
     },
   ];
 }

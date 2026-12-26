@@ -13,8 +13,13 @@ const HEADING: Record<Exclude<TrackId, 'writing'>, string> = {
 };
 
 function stageName(p: Lesson, i: number): string {
-  if (p.track !== 'coding') return i < 3 ? 'Foundations' : i < 6 ? 'Advanced builds' : 'Master projects';
+  if (p.track === 'blender') {
+    if (p.unitTitle === 'First steps') return 'First steps · One cube at a time';
+    i -= 4;
+  }
+  if (p.track !== 'coding') return i < 3 ? 'Beginner · Start from scratch' : i < 6 ? 'Intermediate · Build a project' : i < 9 ? 'Advanced · Combine skills' : 'Professional · Final builds';
   if (p.id.includes('-start-')) return 'First programs';
+  if (p.id.includes('-input-')) return 'Console input';
   if (p.id.includes('-library-')) return 'Library workshop';
   if (p.id.includes('-text-')) return 'Text processing';
   if (p.id.startsWith('lab-site-')) return 'Website capstones';
@@ -31,6 +36,9 @@ export function GuidedProjects({ projects, track, done }: { projects: Lesson[]; 
   });
   return (
     <section className="learn-route" aria-label="Guided projects">
+      {track !== 'coding' && <p className="text-base leading-6 text-slate-300 mb-4">
+        {track === 'blender' ? 'Start with an empty scene. Learn to place shapes and apply materials, then assemble detailed models.' : 'Start with a blank graph. Wire your first movement, then build playable courses with custom controls.'}
+      </p>}
       <div className="route-head">
         <h2>{HEADING[track]}</h2>
         <div className="route-meter" role="img" aria-label={`${passed} of ${projects.length} complete`}>

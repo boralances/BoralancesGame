@@ -1,3 +1,4 @@
+import { gameLabs } from './gameLabs';
 import {pathway} from './languagePath';
 import {functionSolution,SITE_SOLUTIONS} from './solutions';
 import {partLine} from './partSpec';
@@ -24,7 +25,17 @@ export const topics=[
  ['Digit parser','digits','Count how many times digit b occurs in the decimal representation of a. Zero has one digit. Return 0 for b above 9.','Use a string or extract the last digit with remainder 10.',(a:number,b:number)=>[...String(a)].filter(c=>+c===b).length],
  ['Equipment objects','defense','Represent armor a and shield b in a record. Return twice the armor plus shield, capped at 30.','Use a dictionary, object or struct and read its fields to compute the score.',(a:number,b:number)=>Math.min(30,2*a+b)],
  ['Shared grid','gcd','Return the greatest common divisor of a and b. For (0,0) return 0.','Repeatedly replace the pair with b and the remainder of a divided by b. Stop when b is zero.',(a:number,b:number)=>{while(b){const t=b;b=a%b;a=t}return a}],
- ['Path planning','paths','A robot takes steps of length 1 or 2. Count ways to travel distance a and multiply by b. There is one empty route.','Build up from one route each at distances 0 and 1. Each later count is the sum of the previous two.',(a:number,b:number)=>{let p=1,q=1;for(let i=0;i<a;i++)[p,q]=[q,p+q];return p*b}]
+ ['Path planning','paths','A robot takes steps of length 1 or 2. Count ways to travel distance a and multiply by b. There is one empty route.','Build up from one route each at distances 0 and 1. Each later count is the sum of the previous two.',(a:number,b:number)=>{let p=1,q=1;for(let i=0;i<a;i++)[p,q]=[q,p+q];return p*b}],
+ ["Refund ledger","refund","Refund a units at price b minus a single processing fee of 4. Never return a negative amount.","Check small orders before subtracting the fee.",(a:number,b:number)=>Math.max(0,a*b-4)],
+ ["Rate limiter","overflowCount","Count requests above quota b out of a arrivals.","At the quota there is no excess.",(a:number,b:number)=>Math.max(0,a-b)],
+ ["Queue batching","batches","Return batches needed for a jobs at capacity b. Include partial batches. Return 0 for zero capacity.","Count how often you can remove a batch while jobs remain.",(a:number,b:number)=>b?Math.ceil(a/b):0],
+ ["Ring buffer","previousSlot","Move backward a positions from index zero in a ring of size b. Return 0 for an empty ring.","Subtract the remainder from the size and wrap once more.",(a:number,b:number)=>b?(b-a%b)%b:0],
+ ["Retry scheduler","backoff","For a retries, start at 1 second and double each delay up to a ceiling of b. Return total wait.","Clamp each delay before adding it.",(a:number,b:number)=>Array.from({length:a},(_,i)=>Math.min(b,2**i)).reduce((x,y)=>x+y,0)],
+ ["Latency monitor","spikes","Count samples in [a, b, 4, 9] strictly above their mean.","Compare four times each sample to the sum.",(a:number,b:number)=>[a,b,4,9].filter(x=>4*x>a+b+13).length],
+ ["Telemetry checksum","digitSum","Add the decimal digits of both readings a and b. Return the last digit of the sum.","Extract digits with remainder 10.",(a:number,b:number)=>[...String(a)+String(b)].reduce((n,x)=>n+Number(x),0)%10],
+ ["Storage allocation","storageCost","Charge 2 per unit for the first b units of usage a and 5 for each remaining unit.","Split usage into two tiers.",(a:number,b:number)=>2*Math.min(a,b)+5*Math.max(0,a-b)],
+ ["Service synchronization","syncTime","Two services run every a and b minutes. Find their first shared positive run time. Return 0 if either is disabled (zero).","Step through multiples of one interval until both divide evenly.",(a:number,b:number)=>a&&b?Array.from({length:b},(_,i)=>a*(i+1)).find(x=>x%b===0)!:0],
+ ["Deployment planner","rollouts","Count ways to release a changes in groups of one or three. Multiply by b regions. An empty release has one plan per region.","Use counts 1, 1, 1 for sizes 0 through 2. Combine counts one and three steps back.",(a:number,b:number)=>(()=>{let x=1,y=1,z=1;for(let i=0;i<a;i++) [x,y,z]=[y,z,x+z];return x*b})()]
 ] as const;
 const examples=[[0,0],[1,0],[0,3],[7,2],[9,9],[11,1],[12,3],[15,8],[16,13]];
 function coding(lang:CodingLanguage){
@@ -117,16 +128,65 @@ assets.push(
  ...Array.from({length:5},(_,i):Part=>['Vent '+i,'cube',-.61,-.62+i*.21,.67,.31,.09,.08,5,true]),
  ['Fins','cube',-.65,-1.12,.93,.1,.54,.9,2,true],['Spoiler','cube',0,-1.12,1.41,1.74,.43,.1,5],['Light','sphere',-.39,1.43,.59,.17,.29,.15,4,true],['Thruster','sphere',-1.15,-1.02,.75,.42,.21,.42,4,true]]]
 );
-export const sculptures=assets.map(([title,parts],i)=>{
+const starterModels: [string,Part[]][] = [
+ ['Display base', [['Base','cylinder',0,0,.25,2,2,.5,1]]],
+ ['Crystal pedestal', [['Base','cylinder',0,0,.25,2,2,.5,1],['Crystal','sphere',0,0,1,1,1,1,3]]],
+ ['Signal tower', [['Foot','cube',0,0,.1,1,1,.2,5],['Pole','cylinder',0,0,1,.2,.2,1.6,1],['Light','sphere',0,0,2,.4,.4,.4,4]]],
+];
+
+function buildModel([title,parts]: [string,Part[]], index:string){
+
  const guide=parts.map(([name,type,x,y,z,w,d,h,f,mirrorX]):BlenderMesh=>{
   const [finish,color,roughness,metalness]=finishes[f];
   return {id:name,name,type,position:[x,z,y],rotation:[0,0,0],scale:[w,h,d],mirrorX,finish,color,roughness,metalness,extrusions:[],bevel:type==='cube'};
  });
- const c:BlenderChallenge={...basics,id:'asset-'+i,title,track:'blender',hint:'Use the inspector. Bevel every cube. Mirror only the marked parts. Scroll the measurements to see every piece.',
+ const c:BlenderChallenge={...basics,id:'asset-'+index,title,track:'blender',hint:'Use the inspector. Bevel every cube. Mirror only the marked parts. Scroll the measurements to see every piece.',
  instruction:'Build the '+title.toLowerCase()+' from '+guide.length+' parts.\n'+guide.map(partLine).join('\n'),
  initialScene:{...createDefaultBlenderScene(),guide,meshes:[],selectedMeshId:null,shading:'material'},
  validate:s=>matchesParts(s,guide)};
- return project(c.id,title,'Build all '+guide.length+' parts from a blank scene using the measurements and finish list.',[c]);
+ return project(c.id,title,'Start with an empty scene. Add each shape, set its dimensions and choose a finish.',[c]);
+}
+
+const firstSteps = [
+ ['Your first cube', 'Click + Mesh and choose Cube. Leave it just as it appears.', 'A mesh is a shape in your scene. You can also open the menu with Shift + A.'],
+ ['Make it wider', 'Add a cube. Open Inspector, change Scale X to 2 and press Enter.', 'Scale changes size. X controls width. Leave the other fields alone.'],
+ ['Lift the cube', 'Add a cube. Open Inspector, set Move Z to 2 and press Enter.', 'Position moves the shape. Z controls height. The cube stays the same size.'],
+ ['Soften the edges', 'Add a cube. Open Inspector and turn on Bevel.', 'Bevel rounds sharp corners. You do not need to change any numbers.']
+].map(([title,instruction,hint],i)=>{
+ const id='asset-intro-'+i;
+ const cube:BlenderMesh={id,name:'Cube',type:'cube',position:[0,i===2?2:.55,0],
+   scale:[i===1?2:1,1,1],rotation:[0,0,0],color:'#94a3b8',extrusions:[],bevel:i===3};
+ const c:BlenderChallenge={id,title,instruction,hint,track:'blender',xp:30,shortcutTokens:[],
+   initialScene:{...createDefaultBlenderScene(),guide:[cube],meshes:[],selectedMeshId:null,selectedIds:[]},
+   validate:scene=>matchesParts(scene,[cube])};
+ const lesson=project(id,title,instruction,[c]);
+ if(lesson.briefing){
+   lesson.briefing.stepsSummary=['Open + Mesh and select Cube.',i ? instruction.slice(12) : 'Look for the cube in the center of your scene.', 'Check the green tick beside Cube.'];
+   lesson.briefing.whyItMatters=hint;
+   lesson.briefing.quiz={question:'Which shape do you start with?',options:['Sphere','Cube','Cone'],correctIndex:1,explanation:instruction};
+ }
+ return {...lesson,unitTitle:'First steps',estimatedMinutes:i?2:1};
+});
+
+export const sculptures=[
+ ...firstSteps,
+ ...starterModels.map((model,i)=>({...buildModel(model,'start-'+i),estimatedMinutes:4+i*3})),
+ ...assets.map((model,i)=>buildModel(model,String(i)))
+];
+
+const firstGraphs = gameLabs.slice(0,3).map((lesson,i)=>{
+ const base = lesson.challenges[0];
+ if(base.track!=='blueprints') throw new Error('Expected a Blueprint lesson');
+ const id='graph-start-'+i;
+ const instruction=[
+   'Add Event BeginPlay and two Step forward nodes. Connect their white pins in a chain to move two tiles.',
+   'Add Event BeginPlay and connect it to Leap two tiles. Jump over the gap onto the flag.',
+   'Start with Event BeginPlay. Connect Step forward, Pick up crystal and a second Step forward, in that order.'
+ ][i];
+ const entry=project(id,lesson.title,instruction,[{...base,id,initialNodes:[],initialEdges:[],
+   instruction:instruction+' Run Test & Check.',hint:'Right-click the empty grid to add each node. Drag from a white output to the next white input.'}]);
+ if(entry.briefing) entry.briefing.stepsSummary=['Right-click the grid to add Event BeginPlay.',instruction,'Run Test & Check to verify your route.'];
+ return {...entry,estimatedMinutes:4+i};
 });
 export const games=['S.*~.*F','S~*.*~.*F','S*~.*~*.*~F','S#*~.*#F','S*#~.*#*F','S#*~#*#~*.*F','S*~~.#*F','S#*>.*~*F','S*~~#*>.*#F'].map((map,i)=>{
  const title=['Courier island','Skyline rescue','Crystal vault','Switchback ridge','Neon crossing','Orbital slalom','Canyon dash','Glacier drift','Hyperdrive finals'][i];
@@ -135,8 +195,29 @@ export const games=['S.*~.*F','S~*.*~.*F','S*~.*~*.*~F','S#*~.*#F','S*#~.*#*F','
  hint:'Right-click to add events and actions. Use the white execution pins. Each jump covers two tiles.',
  initialNodes:[],initialEdges:[],testSpecs:[{id:'play-'+i,kind:'interactive',label:title,value:map,scratch:true}],validate:s=>s.lastAction==='course-won'&&!!s.allTestsPassed}]);
 });
+const inputLabs = [
+ ['Greet a player','Read one name and print Hello followed by a space and the name.','Ada','Hello Ada','name = input()\nprint("Hello", name)','input() returns a string. Use a comma in print to separate the words.'],
+ ['Double a number','Read an integer and print twice its value.','14','28','number = int(input())\nprint(number * 2)','Convert the text with int before multiplying.'],
+ ['Checkout total','Read quantity and unit price on separate lines. Print their product.','3\n15','45','quantity = int(input())\nprice = int(input())\nprint(quantity * price)','Each input() consumes the next line.'],
+ ['Split a score','Read two integers from one line and print their sum.','12 7','19','left, right = input().split()\nprint(int(left) + int(right))','Split on spaces, then convert each value.'],
+ ['Guard division','Read two integers on separate lines. Print their quotient, or undefined if the second is zero.','9\n0','undefined','a = int(input())\nb = int(input())\nif b == 0:\n    print("undefined")\nelse:\n    print(a / b)','Check the denominator before dividing.'],
+ ['Command calculator','Read an integer, an operator (+ or -) and another integer on separate lines. Print the result.','23\n-\n5','18','a = int(input())\nop = input()\nb = int(input())\nif op == "+":\n    print(a + b)\nelse:\n    print(a - b)','Compare the operator with "+" and select the calculation explicitly.']
+].map(([title,goal,stdin,output,solution,hint],i)=>{
+ const id='python-input-'+i;
+ const instruction=goal+' Use input() without a prompt. The runner supplies these lines:\n'+stdin;
+ const c:CodingChallenge={id,title,track:'coding',xp:90,shortcutTokens:[],instruction,hint,solution,
+   initialFile:{filename:'main.py',language:'python',initialCursorLine:1,code:'',guide:hint,example:'value = input()\nprint(value)',stdin,output},
+   validate:s=>s.lastShortcut==='runtime-pass'};
+ const entry=project(id,title,goal,[c]);
+ if(entry.briefing){
+   entry.briefing.stepsSummary=[instruction,hint,'Run the program. Expected output: '+output];
+   entry.briefing.proTip='The IDE also accepts your own values in its console.';
+ }
+ return {...entry,unitTitle:'Console input',estimatedMinutes:5};
+});
+
 function course(lang:CodingLanguage){
- return [...pathway(lang),...coding(lang).slice(0,5),...pathway(lang,true),...textLabs(lang),...coding(lang).slice(5),...(lang==='web'?sites:[])];
+ return [...pathway(lang),...(lang==='python'?inputLabs:[]),...coding(lang).slice(0,5),...pathway(lang,true),...textLabs(lang),...coding(lang).slice(5),...(lang==='web'?sites:[])];
 }
-export const tracks={python:course('python'),go:course('go'),cpp:course('cpp'),web:course('web'),blender:sculptures,blueprints:games};
+export const tracks={python:course('python'),go:course('go'),cpp:course('cpp'),web:course('web'),blender:sculptures,blueprints:[...firstGraphs,...games]};
 export const labs=Object.values(tracks).flat();

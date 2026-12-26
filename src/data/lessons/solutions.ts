@@ -12,6 +12,16 @@ const asScript = (cpp: string) =>
   cpp.replace(/\bint /g, 'let ').replace(/= a \/ 10;/g, '= Math.floor(a / 10);').replace('return a / b;', 'return Math.floor(a / b);');
 
 const FUNCTIONS: Record<string, Body> = {
+  refund: {"python":"return max(0,a*b-4)","go":"if a*b<4 {return 0};return a*b-4","cpp":"if(a*b<4)return 0; return a*b-4;"},
+  overflowCount: {"python":"return max(0,a-b)","go":"if a<b {return 0};return a-b","cpp":"if(a<b)return 0; return a-b;"},
+  batches: {"python":"return (a+b-1)//b if b else 0","go":"if b==0{return 0};return (a+b-1)/b","cpp":"if(!b)return 0; return (a+b-1)/b;","web":"return b ? Math.ceil(a/b) : 0;"},
+  previousSlot: {"python":"return (b-a%b)%b if b else 0","go":"if b==0{return 0};return (b-a%b)%b","cpp":"if(!b)return 0; return (b-a%b)%b;"},
+  backoff: {"python":"s=0\nd=1\nfor i in range(a):\n    d=min(d,b)\n    s+=d\n    d*=2\nreturn s","go":"s:=0;d:=1;for a>0 {if d>b{d=b};s+=d;d*=2;a--};return s","cpp":"int s=0; int d=1; while(a>0){if(d>b)d=b; s+=d; d*=2; a--;} return s;"},
+  spikes: {"python":"return sum(1 for x in (a,b,4,9) if 4*x>a+b+13)","go":"s:=a+b+13;n:=0;for _,x:=range []int{a,b,4,9}{if 4*x>s{n++}};return n","cpp":"int s=a+b+13; int n=0; if(4*a>s)n++; if(4*b>s)n++; if(16>s)n++; if(36>s)n++; return n;"},
+  digitSum: {"python":"return sum(int(x) for x in str(a)+str(b))%10","go":"s:=0;for a>0||b>0{s+=a%10+b%10;a/=10;b/=10};return s%10","cpp":"int s=0; while(a||b){s+=a%10+b%10;a/=10;b/=10;} return s%10;","web":"return [...String(a)+String(b)].reduce((n,x)=>n+Number(x),0)%10;"},
+  storageCost: {"python":"return 2*min(a,b)+5*max(0,a-b)","go":"if a<=b{return 2*a};return 2*b+5*(a-b)","cpp":"if(a<=b)return 2*a; return 2*b+5*(a-b);"},
+  syncTime: {"python":"if not a or not b:\n    return 0\nn=a\nwhile n%b:\n    n+=a\nreturn n","go":"if a==0||b==0{return 0};n:=a;for n%b!=0{n+=a};return n","cpp":"if(!a||!b)return 0; int n=a; while(n%b)n+=a; return n;"},
+  rollouts: {"python":"x,y,z=1,1,1\nfor i in range(a):\n    x,y,z=y,z,x+z\nreturn x*b","go":"x,y,z:=1,1,1;for a>0{x,y,z=y,z,x+z;a--};return x*b","cpp":"int x=1; int y=1; int z=1; while(a>0){int t=x+z;x=y;y=z;z=t;a--;} return x*b;"},
   invoice: {
     python: 'if a > 0:\n    return a * b + 4\nreturn 0',
     go: 'if a > 0 {\n    return a*b + 4\n}\nreturn 0',

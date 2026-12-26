@@ -46,3 +46,23 @@ export function controls(nodes:import('./types').BlueprintFlowNode[],edges:impor
  }
  return bindings;
 }
+
+/** Breadth-first search over playable states, including the remaining crystals. */
+export function courseRoute(map:string, lanes:number[], bindings:Record<string,string>, initial:BlueprintLogEntry[]=[]){
+ const queue=[{log:initial,keys:[] as string[]}];
+ const seen=new Set<string>();
+ for(let i=0;i<queue.length && i<5000;i++){
+   const {log,keys}=queue[i];
+   const state=playCourse(map,log,lanes);
+   if(state.won)return keys;
+   if(!['Reach the flag','Collect all crystals'].includes(state.detail))continue;
+   const key=[state.position,state.lane,...state.gems].join(',');
+   if(seen.has(key))continue;
+   seen.add(key);
+   for(const [button,message] of Object.entries(bindings)){
+     const event:BlueprintLogEntry={type:'exec',id:String(log.length),timestamp:'',message};
+     queue.push({log:[...log,event],keys:[...keys,button]});
+   }
+ }
+ return null;
+}

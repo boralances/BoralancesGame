@@ -234,7 +234,7 @@ async function runSolutions() {
       const f = c.initialFile;
       if (f.site !== undefined) continue;
       const source = f.runCases ? wrap(f.language, c.solution, f.runCases.map((r) => r.label)) : c.solution;
-      const out = await execute(f.language, source);
+      const out = await execute(f.language, source, f.stdin);
       assert.equal(out.trim(), f.runCases ? f.runCases.map((r) => r.expected).join('\n') : f.output, `${c.id}\n${c.solution}`);
       ok++;
     }

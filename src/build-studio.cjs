@@ -24,7 +24,28 @@ w({mode:'production',target:'web',entry:path.join(offline,'entry.jsx'),devtool:f
  dir=path.dirname(dir);
  }
  }
- const html='<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft Studio</title><style>'+css+':root{--jakarta:system-ui;--jetbrains:Consolas}</style></head><body class="font-sans antialiased bg-[#070a14] text-slate-100 min-h-screen overflow-x-hidden"><div id="app">Opening KeyCraft Studio…</div>'+script(engine)+script(read(path.join(out,'studio.js')))+'<template>'+[...licenses].join('\n').replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
+ // Keep the app self-contained and decode only the UI bundle at startup.
+ const bundle=read(path.join(out,'studio.js'));
+ new (require('node:vm').Script)(bundle);
+ const packed=require('node:zlib').gzipSync(bundle,{level:9}).toString('base64');
+ const restore=async function(){
+   const data=document.getElementById('studio-gzip');
+   try{
+     const bytes=Uint8Array.from(atob(data.textContent),c=>c.charCodeAt(0));
+     data.remove();
+     const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+     const app=document.createElement('script');
+     app.textContent=await new Response(stream).text();
+     document.body.appendChild(app);
+   }catch{
+     document.getElementById('app').textContent='Could not open Studio. Try a current browser with gzip decompression support.';
+   }
+ };
+ const boot='<script type="application/octet-stream" id="studio-gzip">'+packed+'</script>'+script('('+restore.toString()+')()');
+ const html='<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft Studio</title><style>'+css+':root{--jakarta:system-ui;--jetbrains:Consolas}</style></head><body class="font-sans antialiased bg-[#070a14] text-slate-100 min-h-screen overflow-x-hidden"><div id="app">Opening KeyCraft Studio…</div>'+script(engine)+boot+'<template>'+[...licenses].join('\n').replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
+ if(Buffer.byteLength(html)>24000000)throw Error('Studio exceeds the 24 MB upload limit');
  fs.writeFileSync('public/KeyCraft-Studio.html',html);
+ fs.mkdirSync('publish',{recursive:true});
+ fs.writeFileSync('publish/index.html',html);
  console.log('Full studio bytes',Buffer.byteLength(html));
 });

@@ -1,0 +1,74 @@
+'use client';
+import React,{useEffect,useRef,useState} from 'react';
+import {fingertips,keyboard,type Point,type Tip} from './fingers';
+
+export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
+ const video=useRef<HTMLVideoElement>(null);
+ const [points,setPoints]=useState<Point[]>([]);
+ const [message,status]=useState('Starting camera…');
+ const [dots,draw]=useState<Point[]>([]);
+ const emit=useRef(send);
+ emit.current=send;
+ const calibration=useRef(points);
+ calibration.current=points;
+ useEffect(()=>{
+   let stop=false,frame=0,last=-1,stream:MediaStream|undefined;
+   let model:import('@mediapipe/tasks-vision').HandLandmarker|undefined;
+   const cam=video.current!;
+   const cleanup=()=>{
+     stop=true;cancelAnimationFrame(frame);
+     stream?.getTracks().forEach(t=>t.stop());
+     model?.close(); model=undefined;
+     cam.srcObject=null;
+   };
+   async function start(){
+     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:960}},audio:false});
+     if(stop)return cleanup();
+     cam.srcObject=stream;
+     await cam.play();
+     status('Loading hand tracking…');
+     const {FilesetResolver,HandLandmarker}=await import('@mediapipe/tasks-vision');
+     if(stop)return;
+     model=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks('/hand'),{
+       baseOptions:{modelAssetPath:'/hand/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,
+       minHandDetectionConfidence:.7,minHandPresenceConfidence:.7,minTrackingConfidence:.65
+     });
+     if(stop)return cleanup();
+     function scan(now:number){
+       if(stop||!model)return;
+       if(cam.readyState>=2 && now-last>60 && !document.hidden){
+         last=now;
+         try{
+           const hands=model.detectForVideo(cam,now).landmarks;
+           const tips=fingertips(hands,calibration.current);
+           draw(hands.flatMap(h=>[4,8,12,16,20].map(i=>h[i])));
+           emit.current(tips);
+           status(!keyboard(calibration.current)?'Calibrate the keyboard below':tips.length?'Tracking '+tips.length+' fingertips':'Waiting for hands');
+         }catch{status('Tracking interrupted. Restart the camera.');cleanup();return}
+       }
+       frame=requestAnimationFrame(scan);
+     }
+     frame=requestAnimationFrame(scan);
+   }
+   start().catch(()=>{if(!stop)status('Camera unavailable. Check HTTPS, permission and model access, then reopen.');cleanup()});
+   return cleanup;
+ },[]);
+ const valid=keyboard(points);
+ return <div className="space-y-2 text-sm">
+   <p>Mount the phone above a QWERTY keyboard with the number row at the top. Keep the keys and both hands in view.</p>
+   <div className="relative mx-auto max-w-lg">
+     <video ref={video} className="w-full rounded-xl bg-black" autoPlay playsInline muted
+       onPointerDown={e=>{
+         if(points.length>=4||!video.current?.videoWidth)return;
+         const b=e.currentTarget.getBoundingClientRect();
+         setPoints([...points,{x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}]);
+       }}/>
+     {[...points,...dots].map((p,i)=><span key={i} className="absolute pointer-events-none rounded-full border border-black" style={{
+       width:12,height:12,background:i<points.length?'#fbbf24':'#5eead4',left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
+     }}/>)}
+   </div>
+   <p className="text-teal-200">{message}</p>
+   <div className="flex flex-wrap gap-3 items-center"><strong>{points.length<4?'Tap the center of '+['Q','P','Z','/'][points.length]+' in the video':valid?'Calibration complete':'Perspective too steep. Level the phone and retry.'}</strong>
+   <button className="studio-tool" onClick={()=>{setPoints([]);send([])}}>Recalibrate</button></div>
+ </div>
+}

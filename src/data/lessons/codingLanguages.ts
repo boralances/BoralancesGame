@@ -73,10 +73,10 @@ function buildLanguageLessons(lang: CodingLanguage, topics: LangTopic[]): Lesson
     cpp: { name: 'Segfault Dragon', title: 'Guardian of Memory', taunt: 'Master C++ refactoring or face a core dump!' },
   };
 
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 220; i++) {
     const levelNum = i + 1;
-    const t = topics[Math.floor(i / 10) % topics.length];
-    const stage = (i % 10) + 1;
+    const t = topics[i >= 200 ? Math.floor((i - 200) / 2) : Math.floor(i / 10) % topics.length];
+    const stage = i >= 200 ? 21 + i % 2 : i % 10 + (i >= 100 ? 11 : 1);
     const isBoss = levelNum % 10 === 0;
     const b = bossByLang[lang];
     const v = `${t.varName}_${stage}`;
@@ -204,11 +204,43 @@ function buildLanguageLessons(lang: CodingLanguage, topics: LangTopic[]): Lesson
       },
     ];
 
+    if (i >= 100) {
+      const [move, debug, list, cleanup] = challenges;
+      move.initialFile.initialCursorLine = 2;
+      move.title = 'Move the calculation below its inputs';
+      move.instruction = 'Use Alt + Down to move total below the declaration of ' + v + '.';
+      move.shortcutTokens = ['Alt', 'Down'];
+      move.hint = 'Start on line 2 and move the calculation down one line.';
+      const original = debug.initialFile.code;
+      debug.initialFile.code = original.replace('\n  ', '\n  ' + commentPrefix + ' ');
+      debug.title = 'Restore diagnostic output';
+      debug.instruction = 'Uncomment the diagnostic on line 2 using Mod + /.';
+      debug.hint = 'Toggle the existing comment once to restore the log.';
+      debug.validate = state => state.code.replace(/\s/g,'') === original.replace(/\s/g,'');
+      const lines = list.initialFile.code.split('\n');
+      const target = i >= 200 ? 4 : 3;
+      if (i >= 200) {
+        lines.splice(1, 1, lines[1].replace(v,'baseline'), lines[1], lines[1].replace(v,'fallback'));
+        challenges.reverse();
+      }
+      const unique = lines.join('\n');
+      lines.splice(target-1, 0, lines[target-2]);
+      list.initialFile.code = lines.join('\n');
+      list.initialFile.initialCursorLine = target;
+      list.title = 'Remove a duplicate entry';
+      list.instruction = 'Delete the repeated item on line ' + target + '. Preserve the rest of the collection.';
+      list.hint = 'Use Mod + Shift + K on the second copy.';
+      list.shortcutTokens = ['Mod','Shift','K'];
+      list.validate = state => state.code.trim().replace(/\r/g,'') === unique;
+      const kept = cleanup.initialFile.code.split('\n').filter((_,n)=>n!==1);
+      cleanup.validate = state => state.code.trim().replace(/\r/g,'') === kept.join('\n');
+    }
+
     lessons.push({
       id: `${prefix}-${levelNum}`,
       track: 'coding',
       unitNumber: Math.floor(i / 10) + 1,
-      unitTitle: t.chapter,
+      unitTitle: i >= 200 ? 'Code review' : i >= 100 ? 'Refactoring · ' + t.chapter : t.chapter,
       tier: getLessonTier(Math.min(249, levelNum - 1)),
       isBoss,
       bossMeta: isBoss
@@ -220,12 +252,45 @@ function buildLanguageLessons(lang: CodingLanguage, topics: LangTopic[]): Lesson
             taunt: b.taunt,
           }
         : undefined,
-      title: isBoss ? `BOSS LV ${levelNum}: ${b.name}` : `Lv ${levelNum}: ${t.topic} #${stage}`,
+      title: isBoss ? `BOSS LV ${levelNum}: ${b.name}` : `Lv ${levelNum}: ${i >= 200 ? "Review · " : i >= 100 ? "Refactor · " : ""}${t.topic} #${stage}`,
       subtitle: `${t.chapter} — ${t.file}`,
       estimatedMinutes: 3,
       challenges,
     });
   }
+
+  // Pair multi-cursor edits with a cleanup pass. Keep earlier level IDs stable.
+  const names = ['score','shield','duration','capacity','balance','distance','speed','damage','energy','retries'];
+  names.forEach((name, index) => {
+    const n = 221 + index;
+    const id = prefix + '-' + n;
+    const filename = name + '.' + {python:'py',go:'go',web:'js',cpp:'cpp'}[lang];
+    const language = lang === 'web' ? 'javascript' : lang;
+    const rename = (variant:number): CodingChallenge => {
+      const old = variant ? 'tmp' : 'val';
+      const replacement = variant ? name + 'Limit' : name;
+      const start = {python:'', web:'let ', go:'', cpp:'int '}[lang];
+      const end = lang==='web'||lang==='cpp' ? ';' : '';
+      const assign = lang==='go' ? ' := ' : ' = ';
+      const lines = [start+old+assign+(index+3)+end, old+' += '+(index+1)+end];
+      if (variant) lines.push(old+' *= 2'+end);
+      if (index>=5) lines.push(old+' -= 1'+end);
+      const code = lines.join('\n');
+      const expected = code.replaceAll(old,replacement);
+      return {
+        id:id+'-rename-'+variant, track:'coding',title:'Rename '+old+' to '+replacement,
+        instruction:'Select all '+lines.length+' occurrences of '+old+' with Mod + D, then type '+String.fromCharCode(96)+replacement+String.fromCharCode(96)+'. Keep the calculations intact.',
+        shortcutTokens:['Mod','D'],xp:40,
+        hint:'Start on '+old+'. Press Ctrl+D (Cmd+D on Mac) '+lines.length+' times, then type '+replacement+' once.',
+        initialFile:{filename,language,code,initialCursorLine:1,initialCursorColumn:start.length+1},
+        validate:state=>state.code.replace(/\s/g,'')===expected.replace(/\s/g,'')
+      };
+    };
+    lessons.push({id,track:'coding',title:'Lv '+n+': Refactor '+name+' with multiple cursors',
+      subtitle:'Rename variables across a calculation without changing the logic.',
+      unitNumber:23,unitTitle:'Multi-cursor refactoring',tier:getLessonTier(n-1),estimatedMinutes:4,
+      challenges:[rename(0),rename(1)]});
+  });
 
   return lessons;
 }

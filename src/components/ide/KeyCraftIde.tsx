@@ -273,9 +273,11 @@ export default function KeyCraftIde() {
   const [mini,setMini] = useState(false);
   const run=useRef<AbortController|null>(null);
   const [runState, setRunState] = useState<RunState>(IDLE);
-  const busy = runState.phase === 'running';
+  const [prompt, setPrompt] = useState<{lines:string; label:string} | null>(null);
+  const busy = runState.phase === 'running' || runState.phase === 'input';
   /** Ends the current run at once. Clearing the ref makes its late result a no-op. */
   const endRun = (next: RunState) => {
+    setPrompt(null);
     run.current?.abort();
     run.current = null;
     setRunState(next);
@@ -377,6 +379,10 @@ export default function KeyCraftIde() {
 
   const files = filesByLang[lang];
   const activeFile = files[activeFileIdx] ?? files[0];
+
+  useEffect(() => {
+    if (run.current || prompt) endRun(IDLE);
+  }, [lang,activeFile.name,activeFile.content]);
 
   const starter = STARTER_PROJECTS[lang].find((file) => file.name === activeFile.name);
 
@@ -485,7 +491,7 @@ export default function KeyCraftIde() {
     setLogs([`Switched to ${next.toUpperCase()}. Click Run to execute.`]);
   };
 
-  const handleRun = async () => {
+  const handleRun = async (lines = stdin) => {
     setFocus(false);
     const { soundEnabled, volume } = savedSound();
     setMasterVolume(volume);
@@ -501,7 +507,7 @@ export default function KeyCraftIde() {
     run.current=controller;setLogs(['Starting runtime…']);
     const start=performance.now();
     try {
-      const result = await execute(lang, activeFile.content, stdin, controller.signal);
+      const result = await execute(lang, activeFile.content, lines, controller.signal, '', lang === 'python');
       if (run.current !== controller) return;
       const output = result.trimEnd();
       setLogs(output ? output.split('\n') : ['Finished without output.']);
@@ -509,8 +515,18 @@ export default function KeyCraftIde() {
       playTestResults(soundEnabled, 1, 1);
     } catch (err) {
       if (run.current !== controller) return;
-      playError(soundEnabled);
       const { stdout, report } = splitRunError(lang, err as RunError);
+      if (lang === 'python' && /EOFError: no more input\s*$/.test(report)) {
+        const output = stdout.split('\n');
+        const label = output.pop() || 'Enter a value';
+        setLogs(output);
+        setPrompt({ lines, label });
+        setInputOpen(false);
+        setRunState({phase:'input'});
+        run.current = null;
+        return;
+      }
+      playError(soundEnabled);
       const [at] = parseDiagnostics(lang, report, activeFile.content);
       setLogs(stdout.trimEnd() ? stdout.trimEnd().split('\n') : []);
       setRunError({ ...explainError(lang, report), ...(at && { message: at.message, hint: at.hint }), raw: report, file: activeFile.name, at });
@@ -528,7 +544,7 @@ export default function KeyCraftIde() {
   /** Capture phase, so Monaco does not also insert a line. F5 still reloads when focus is outside the IDE. */
   const handleRunKeys = (e: React.KeyboardEvent) => {
     const wanted = e.key === 'F5' ? !e.ctrlKey && !e.metaKey && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
-    if (!wanted) return;
+    if (!wanted || prompt) return;
     e.preventDefault();
     e.stopPropagation();
     if (!e.repeat) handleRun();
@@ -939,7 +955,22 @@ export default function KeyCraftIde() {
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto p-3 font-mono text-xs space-y-1.5">
+              {prompt && <form className="shrink-0 bg-cyan-950/50 border-b border-cyan-400/30 p-3 space-y-2"
+                onSubmit={event=>{
+                  event.preventDefault();
+                  const answer = String(new FormData(event.currentTarget).get('answer') ?? '');
+                  const prefix = prompt.lines && !prompt.lines.endsWith('\n') ? prompt.lines+'\n' : prompt.lines;
+                  void handleRun(prefix+answer+'\n');
+                }}>
+                <label htmlFor="python-answer" className="block text-cyan-100 font-mono break-words max-h-20 overflow-auto">{prompt.label}</label>
+                <div className="flex gap-2">
+                  <input id="python-answer" autoFocus autoComplete="off" spellCheck={false} name="answer"
+                    placeholder="Type a value" className="min-w-0 flex-1 rounded-lg border border-cyan-400/60 bg-slate-950 px-3 py-2 text-base text-white"/>
+                  <button type="submit" className="rounded-lg bg-cyan-200 text-slate-950 px-3 font-semibold">Enter</button>
+                </div>
+                <p className="text-xs text-slate-300">Enter reruns Python with your answers. Stop cancels.</p>
+              </form>}
+              <div className="flex-1 overflow-y-auto p-3 font-mono text-sm space-y-1.5">
                 {runError && (
                   <ErrorPanel
                     message={runError.message}

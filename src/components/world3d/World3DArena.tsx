@@ -3,7 +3,8 @@ import {useReport} from "@/components/lesson/liveFeed";
 import {questAdvice} from "@/data/lessons/liveCoach";
 
 import {StepCoach} from '@/components/lesson/StepCoach';
-import {routeCues} from '@/data/lessons/coachSteps';
+import Sprout from '@/components/icons/Sprout';
+import {routeCues,routePlan} from '@/data/lessons/coachSteps';
 import {heading,sense} from '@/engines/world3d/skills';
 import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -58,10 +59,9 @@ import {
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { translateBlocks, type CodeLanguage } from '@/engines/world3d/blockProgram';
-import { CORE_COMMANDS, findHelpers } from '@/engines/world3d/commands';
 import { FACING_NAMES, crashReport } from '@/engines/world3d/questInfo';
 import { BlockList } from './BlockList';
-import { CommandBar } from './CommandBar';
+import { LevelCommandBar } from './LevelCommandBar';
 import { RunTimeline } from './RunTimeline';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
@@ -92,15 +92,11 @@ const World3DBlueprintEditor = dynamic(
   }
 );
 
-const isCore = (type: string) => CORE_COMMANDS.some((c) => c.type === type);
 
 /** One line of hero code for a command. */
 const codeFor = (type: WorldAction, language: CodeLanguage) => translateBlocks([{ id: '', type }], language).trimEnd();
 
-const LOOP_SNIPPET: Record<CodeLanguage, string> = {
-  python: 'for i in range(2):\n    hero.move()',
-  js: 'for (let i = 0; i < 2; i++) {\n  hero.move();\n}',
-};
+
 
 /** One compiled run: every frame is known up front, so playback and scrubbing share it. */
 interface QuestRun {
@@ -147,8 +143,6 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   const setBlocks=(update:(prev:BlockInstruction[])=>BlockInstruction[])=>changeHistory(h=>({
     past:[...h.past.slice(-49),h.now],now:update(h.now),future:[]
   }));
-  const [helpersOpen,setHelpersOpen]=useState(false);
-  const [helperSearch,setHelperSearch]=useState('');
   /** Code replaced by the last translation, so it can be brought back. */
   const [translated,setTranslated]=useState<{language:CodeLanguage;replaced:string}|null>(null);
   const addNode=useRef<((type:WorldAction)=>void)|null>(null);
@@ -208,6 +202,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
     return ()=>clearInterval(timer);
   },[replaying,fastMode]);
 
+  const plan = useMemo(() => routePlan(level,exercise), [level,exercise]);
   const previewCompile = useMemo(() => {
     if (mode === 'blocks') return compileBlocks(blocks);
     if (mode === 'python') return compilePython(pythonCode);
@@ -227,13 +222,8 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   useReport('quest',(_,steps)=>{
     const advice=questAdvice(level,exercise,mode,previewCompile,steps);
     if(mode==='blueprints'&&gap)return {...advice,note:'A node is disconnected. Drag the highlighted Out pin to the highlighted In pin.',target:gap,wrong:true};
-    const next=advice.target.startsWith('cmd-')?advice.target.slice(4):'';
-    if(next&&!isCore(next)){
-      if(!helpersOpen)return {...advice,note:'Open Smart helpers. '+advice.note,target:'helpers'};
-      if(!findHelpers(helperSearch).some(c=>c.type===next))return {...advice,note:'Clear your search to see the next command. '+advice.note,target:'filter'};
-    }
     return advice;
-  },[level,exercise,mode,previewCompile,gap,helpersOpen,helperSearch]);
+  },[level,exercise,mode,previewCompile,gap]);
   const resetHero = useCallback(() => {
     setRun(null);highlightAt(-1);
     cursor.current=0;setFrameIndex(0);
@@ -256,7 +246,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   }, [level.start.dir, level.start.x, level.start.z]);
 
   useEffect(() => {
-    highlightAt(-1);changeHistory({past:[],now:[],future:[]});setHelperSearch('');setTranslated(null);
+    highlightAt(-1);changeHistory({past:[],now:[],future:[]});setTranslated(null);
     setPythonCode(level.starterPython);
     setJsCode(level.starterJs);
     setBpActions([]);
@@ -466,7 +456,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   const victoryDialog = useDialogFocus<HTMLDivElement>(!!victory && victoryOpen, () => setVictoryOpen(false));
 
   return (
-    <div className="quest-room h-screen w-screen flex flex-col overflow-hidden text-slate-100">
+    <div className="quest-room h-dvh w-screen flex flex-col overflow-hidden text-slate-100">
       {/* Top Bar */}
       <header className="shrink-0 h-14 px-3 sm:px-4 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -519,7 +509,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
       </header>
 
       {/* Main Split Workspace */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+      <div className="quest-workspace flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
         {/* Left: 3D Viewport + Console */}
         <div className="lg:col-span-7 relative flex flex-col min-h-[300px] border-b lg:border-b-0 lg:border-r border-white/10">
           <div className="flex-1 relative min-h-0">
@@ -781,9 +771,15 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             </div>
           </div>
 
+          <button type="button" className="self-start text-sm text-teal-200 underline underline-offset-4 py-1"
+            onClick={() => {
+              const panel = document.getElementById('level-commands');
+              panel?.focus({preventScroll:true});
+              panel?.scrollIntoView({block:'start'});
+            }}>Jump to commands ↓</button>
           <StepCoach compact key={levelNumber+'-'+exercise+'-'+mode} track="quest" steps={routeCues(level,exercise,mode)} brief={level.conceptTip}/>
           {/* Clean Segmented 4-Mode Switcher */}
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070b16] border border-white/10 text-xs font-bold">
+          <div className="quest-modes grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#070b16] border border-white/10 text-xs font-bold">
             {(
               [
                 { id: 'blocks', label: 'Blocks', icon: <Puzzle className="w-3.5 h-3.5" /> },
@@ -812,18 +808,16 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
             ))}
           </div>
 
-          <CommandBar
+          <LevelCommandBar
             disabled={running}
-            helpersOpen={helpersOpen}
-            onHelpersOpen={(open) => { setHelpersOpen(open); if (!open) setHelperSearch(''); }}
-            search={helperSearch}
-            onSearch={setHelperSearch}
+            plan={plan}
+            actions={previewCompile.error ? [] : previewCompile.actions}
             onAdd={addCommand}
-            onAddLoop={language ? () => appendCode(LOOP_SNIPPET[language]) : undefined}
+            onRepeat={language ? type => appendCode(translateBlocks([{id:'pair',type,count:2}], language)) : undefined}
           />
           {errorBanner && (
             <div role="alert" className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200">
-              <StudioText text={String(errorBanner ?? "")}/>
+              <div className="flex items-center gap-2"><Sprout size={40} mood="care"/><StudioText text={String(errorBanner ?? "")}/></div>
             </div>
           )}
 
@@ -947,6 +941,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
       {victory && victoryOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
           <div ref={victoryDialog} role="dialog" aria-modal="true" aria-label="Level cleared" tabIndex={-1} className="relative duo-card max-w-md w-full p-7 text-center space-y-5 border-amber-400/50 bg-[#0c1224]/95 shadow-[0_0_60px_rgba(251,191,36,0.3)]">
+            <div className="flex justify-center"><Sprout size={58} happy/></div>
             <RewardBurst />
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 mx-auto flex items-center justify-center text-slate-950 shadow-lg">
               <Trophy className="w-9 h-9" />

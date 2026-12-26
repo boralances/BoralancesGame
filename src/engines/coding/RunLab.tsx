@@ -219,7 +219,7 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
    const program=cases?makeProgram(lang,code,cases.map(c=>c.label),mark):code;
    const start=performance.now();
    try{
-    const text=await execute(lang,program,'',ctrl.signal,mark);
+    const text=await execute(lang,program,file.stdin ?? '',ctrl.signal,mark);
     if(job.current!==ctrl)return;
     finish(start);
     setOpen(true);

@@ -47,17 +47,19 @@ const plain="catch(e){throw typeof e==='string'?e:String(e)}";
 // Output is handed over line by line, so flush() pushes out a last line that has no line break.
 // The built-in input() waits for a terminal's Enter key and would never return here.
 const pythonInput=`import builtins
-def _kc_input(prompt=''):
+def _kc_input(prompt='', *, echo=False):
     import sys
     print(prompt, end='')
     line = sys.stdin.readline()
     if not line:
         raise EOFError('no more input')
+    if echo:
+        print(line, end='')
     return line[:-1] if line[-1] == '\\n' else line
 builtins.input = _kc_input
 del _kc_input, builtins`;
 const bodies:Record<Runtime,string>={
- python:"const input=new TextEncoder().encode(!stdin||stdin.endsWith('\\n')?stdin:stdin+'\\n');let i=0;const compiled=await WebAssembly.compile(wasm);const mp=await loadMicroPython({instantiateWasm:(imports,ready)=>ready(new WebAssembly.Instance(compiled,imports)),heapsize:4194304,stdin:()=>input[i++]??null,stdout:s=>{if(!s.endsWith('\\0'))write(s+'\\n');else if(s.length>1)write(s.slice(0,-1))},stderr:s=>write(s+'\\n')});mp.runPython("+JSON.stringify(pythonInput)+");const flush=()=>{try{mp.runPython('import builtins;builtins.print(chr(0))')}catch{}};try{mp.runPython(code);flush()}catch(e){flush();throw String(e).replace(/ {2}File \"<stdin>\", line \\d+, in _kc_input\\n/,'')}",
+ python:"const input=new TextEncoder().encode(!stdin||stdin.endsWith('\\n')?stdin:stdin+'\\n');let i=0;const compiled=await WebAssembly.compile(wasm);const mp=await loadMicroPython({instantiateWasm:(imports,ready)=>ready(new WebAssembly.Instance(compiled,imports)),heapsize:4194304,stdin:()=>input[i++]??null,stdout:s=>{if(!s.endsWith('\\0'))write(s+'\\n');else if(s.length>1)write(s.slice(0,-1))},stderr:s=>write(s+'\\n')});mp.runPython("+JSON.stringify(pythonInput)+".replace('echo=False',terminal?'echo=True':'echo=False'));const flush=()=>{try{mp.runPython('import builtins;builtins.print(chr(0))')}catch{}};try{mp.runPython(code);flush()}catch(e){flush();throw String(e).replace(/ {2}File \"<stdin>\", line \\d+, in _kc_input\\n/,'')}",
  go:"const go=new Go();const r=await WebAssembly.instantiate(wasm,go.importObject);go.run(r.instance);setStdin(stdin);globalThis.fs.writeSync=(fd,b)=>{write(new TextDecoder().decode(b));return b.length};try{const res=yaegi.eval(code);if(!res.success)throw 'Error: '+res.error;if(res.output)write(res.output)}"+plain,
  // Blanking comments and std:: instead of deleting them keeps the engine's line and column numbers true.
  cpp:"const blank=s=>s.replace(/[^\\n]/g,' ');const clean=code.replace(/\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|\\/\\/[^\\n]*|\\/\\*[^]*?\\*\\//g,s=>s.startsWith('/*')?blank(s):s).replace(/\\bstd::(?=cout|cin|endl|cerr|fixed|setprecision)/g,blank);let result;try{result=require(0).run(clean,stdin,{stdio:{write}})}"+plain+"if(result)throw 'Error: Exit status '+result;",
@@ -66,7 +68,7 @@ const bodies:Record<Runtime,string>={
  typescript:"globalThis.exports={};const r=ts.transpileModule(code,{reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.None,sourceMap:true}});const at=n=>{const p=ts.getLineAndCharacterOfPosition(ts.createSourceFile('a.ts',code,99),n);return [p.line+1,p.character+1]};const bad=r.diagnostics[0];if(bad){const from=at(bad.start),to=at(bad.start+bad.length);throw 'SyntaxError: '+ts.flattenDiagnosticMessageText(bad.messageText,' ')+'\\n    at program:'+from.join(':')+(to[0]===from[0]&&to[1]>from[1]?'-'+to[1]:'')}const map=[...ts.decodeMappings(JSON.parse(r.sourceMapText).mappings)].filter(m=>m.sourceLine!==undefined);await execJS(r.outputText.replace(/\\/\\/# sourceMappingURL=.*\\s*$/,''),(line,column)=>{const m=map.findLast(m=>m.generatedLine===line-1&&m.generatedCharacter<column);return m&&[m.sourceLine+1,m.sourceCharacter+1]});"
 };
 const harness=String.raw`
-;globalThis.onmessage=async ({data:{code,stdin,wasm,mark}})=>{
+;globalThis.onmessage=async ({data:{code,stdin,wasm,mark,terminal}})=>{
  let text='',room=64000,marked=false;
  // A line holding the lab's private mark gets a time stamp and always fits, however much was printed before it.
  function write(v){
@@ -140,7 +142,7 @@ const harness=String.raw`
 /** A failed run keeps what the program printed before it stopped. */
 export type RunError=Error&{stdout?:string};
 /** `mark` is a random word. The worker puts a time in ms and "|" after it wherever the program prints it. */
-export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSignal,mark=''):Promise<string>{
+export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSignal,mark='',terminal=false):Promise<string>{
  if(signal?.aborted)throw Error('Stopped');
  const [source,wasm]=await abortable(runtime(lang),signal);
  if(signal?.aborted)throw Error('Stopped');
@@ -178,7 +180,7 @@ export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSig
        w.onmessage=({data})=>{
          if(w!==worker||closed)return;
          if(data?.channel==='ready'&&!started){
-           clearTimeout(startup);started=true;w.postMessage({program,code,stdin,wasm,mark});
+           clearTimeout(startup);started=true;w.postMessage({program,code,stdin,wasm,mark,terminal});
          }else if(data?.channel==='kc-exit')finish(data.error,data.text);
        };
        w.onerror=e=>{e.preventDefault();if(w===worker)failed(e.message)};

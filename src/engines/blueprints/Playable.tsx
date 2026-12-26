@@ -2,7 +2,7 @@ import {useReport} from "@/components/lesson/liveFeed";
 import {tip} from "@/data/lessons/liveCoach";
 import CourseStage from './CourseStage';
 import React,{useEffect,useState} from 'react';
-import {playCourse} from './runner';
+import {playCourse,courseRoute} from './runner';
 import type {BlueprintLogEntry} from './types';
 
 export default function Playable({map:brief,bindings,close,win}:{map:string;bindings:Record<string,string>;close:()=>void;win:(logs:BlueprintLogEntry[])=>void}){
@@ -15,11 +15,15 @@ export default function Playable({map:brief,bindings,close,win}:{map:string;bind
  const ready=['*','~','#','>'].every(t=>Array.from(map).filter(x=>x===t).length===need(t))&&map.includes('~~')===dash;
  const [log,setLog]=useState<BlueprintLogEntry[]>([]);
  const level=playCourse(map,log,advanced?lanes:[]);
+ const [hint,showHint]=useState(false);
+ const par=React.useMemo(()=>ready?courseRoute(map,advanced?lanes:[],bindings):null,[map,ready,lanes,advanced,bindings]);
+ const route=React.useMemo(()=>hint&&!editing?courseRoute(map,advanced?lanes:[],bindings,log):null,[map,advanced,lanes,bindings,hint,editing,log]);
  const ended=level.won||!['Reach the flag','Collect all crystals'].includes(level.detail)||(level.position>=map.length-1&&!bindings.ArrowLeft);
  useReport('course',(_,steps)=>{
   const i=steps.length-1;
   if(editing){
-   if(ready)return tip(i-1,'Tile counts match. Start your playtest.','start');
+   if(ready && par)return tip(i-1,'Tile counts match. Start your playtest.','start');
+   if(ready&&map===brief)return tip(i-1,'Check which key triggers each move. The current controls cannot finish this layout.','start',true);
    const j=Array.from(brief).findIndex((t,k)=>map[k]!==t);
    const labels:Record<string,string>={'.':'Floor','*':'Gem','~':'Gap','#':'Wall','>':'Slide'};
    return tip(i-1,steps[i-1].body+' One layout uses '+labels[brief[j]]+' at tile '+(j+1)+'.','tile-'+j);
@@ -31,7 +35,7 @@ export default function Playable({map:brief,bindings,close,win}:{map:string;bind
   if(level.gems.has(j))return advanced&&lanes[j]!==level.lane?tip(i,'Switch lanes to reach this gem.','KeyQ'):tip(i,'Collect the crystal before moving on.','KeyE');
   if(map[goal]==='#'&&lanes[goal]===level.lane)return tip(i,'Switch lanes before the barrier.','KeyQ');
   return tip(i,dist===3?'Dash across both gaps.':dist===2?'Leap over the gap.':'Step forward one tile.',dist===3?'KeyD':dist===2?'Space':'ArrowRight');
- },[map,editing,log,lanes]);
+ },[map,editing,log,lanes,par]);
  const action=(key:string)=>{
    if(editing||ended||!bindings[key])return;
    setLog(old=>[...old,{id:String(old.length),type:'exec',timestamp:'',message:bindings[key]}]);
@@ -59,7 +63,9 @@ export default function Playable({map:brief,bindings,close,win}:{map:string;bind
     <div className="flex gap-1">{[...map].map((t,i)=><button className="studio-tool flex-1 min-w-0" data-guide={"tile-"+i} key={i} disabled={t==='S'||t==='F'}
       onClick={()=>setMap(map.slice(0,i)+(t==='.'?'*':t==='*'?'~':advanced&&t==='~'?'#':ice&&t==='#'?'>':'.')+map.slice(i+1))}>{t==='.'?'Floor':t==='*'?'Gem':t==='~'?'Gap':t==='#'?'Wall':t==='>'?'Slide':t}</button>)}</div>
     {advanced&&<div className="flex gap-1">{[...map].map((t,i)=><button className="flex-1 text-xs text-teal-300" key={i} disabled={!['*','#'].includes(t)} onClick={()=>setLanes(lanes.map((l,j)=>i===j?1-l:l))}>{['*','#'].includes(t)?lanes[i]?'B':'A':'·'}</button>)}</div>}
-    <button data-guide="start" disabled={!ready} className="studio-tool disabled:opacity-50" onClick={()=>edit(false)}>Start playtest</button>
+    {ready && <p role="status" className={par?'text-teal-200':'text-amber-200'}>{par?'Playable / Best possible run: '+par.length+' actions':'No route with these controls. Move a barrier or gem, or rewire the controls.'}</p>}
+    <button className="studio-tool mr-2" onClick={()=>{setMap(brief);setLanes(Array.from(brief,t=>t==='#'?1:0))}}>Load example layout</button>
+    <button data-guide="start" disabled={!ready||!par} className="studio-tool disabled:opacity-50" onClick={()=>edit(false)}>Start playtest</button>
   </div>:<>
   <div className="flex flex-wrap gap-2">
    <button className="studio-tool" onClick={()=>{setLog([]);edit(true)}}>Edit tiles</button>
@@ -67,6 +73,12 @@ export default function Playable({map:brief,bindings,close,win}:{map:string;bind
    <button className="studio-tool" data-guide="back" disabled={!log.length} onClick={()=>setLog(old=>old.slice(0,-1))}>Z · Undo</button>
    <button className="studio-tool" onClick={()=>setLog([])}>R · Restart</button>
    {level.won&&<button className="studio-tool" data-guide="finish" onClick={()=>win(log)}>Finish project</button>}
+  </div>
+  <div className="flex flex-wrap items-center gap-3 text-sm text-sky-100">
+    <progress aria-label="Course progress" max={map.length-1} value={Math.min(level.position,map.length-1)}/>
+    <strong>{level.won && log.length===par?.length?'Perfect route!':'Target: '+par?.length+' actions'}</strong>
+    {!level.won&&<button className="studio-tool" aria-pressed={hint} onClick={()=>showHint(!hint)}>{hint?'Hide route hint':'Route hint'}</button>}
+    {hint&&!level.won&&<span role="status">{route?.length?'Next: '+route[0].replace('Key','')+' / '+route.length+' remaining':'Undo a move to get back on track.'}</span>}
   </div>
   <p className="text-sm text-slate-200">{log.length} actions · Crystals remaining · {level.gems.size} · {log.at(-1)?.message??'Ready'}</p></>}
  </section></div>

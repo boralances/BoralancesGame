@@ -52,21 +52,21 @@ for(const lang of ['python','cpp','go','web']){
   if(f.site!==undefined)continue;
   if(!f.runCases){
     const i=Number(lesson.id.split('-').pop());
-    let code=starts[lang][i];
+    let code=f.stdin!==undefined ? c.solution : starts[lang][i];
     if(lesson.id.includes('-library-')){
       code=f.example;
       const edits=adaptations[lang][i];
       for(let j=0;j<edits.length;j+=2)code=code.replace(edits[j],edits[j+1]);
     }
     try{
-      const out=await execute(f.language,code);
+      const out=await execute(f.language,code,f.stdin);
       assert.equal(out.trim(),f.output);
       assert(c.validate({code,lastShortcut:'runtime-pass'}));ok++;
     }catch(e){failed++;console.log(lesson.id,String(e).slice(0,170))}
     continue;
   }
   const index=Number(lesson.id.split('-').pop())+(lesson.id.includes('-text-')?10:0);
-  const code=c.instruction.split('\n')[0]+'\n    '+answers[lang][index].replaceAll('\n','\n    ')+(lang==='python'?'':'\n}');
+  const code=index>=10&&!lesson.id.includes("-text-")?c.solution:c.instruction.split('\n')[0]+'\n    '+answers[lang][index].replaceAll('\n','\n    ')+(lang==='python'?'':'\n}');
   try{
    const out=await execute(f.language,wrap(f.language,code,f.runCases.map(r=>r.label)));
    assert.equal(out.trim(),f.runCases.map(r=>r.expected).join('\n'));
@@ -75,5 +75,5 @@ for(const lang of ['python','cpp','go','web']){
   }catch(e){failed++;console.log(lesson.id,String(e).slice(0,210))}
  }
 }
-console.log({ok,failed});if(failed||ok!==116)process.exitCode=1;
+console.log({ok,failed});if(failed||ok!==162)process.exitCode=1;
 })().catch(e=>{console.log(String(e).slice(0,300));process.exitCode=1});

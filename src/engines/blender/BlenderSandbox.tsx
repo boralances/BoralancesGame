@@ -940,7 +940,7 @@ export default function BlenderSandbox({
         }
       }}
       {...files.dropHandlers}
-      className="model-studio relative w-full h-full bg-[#141822] overflow-hidden select-none"
+      data-first-steps={initialScene?.guide?.[0]?.id.startsWith("asset-intro-")} className="model-studio relative w-full h-full bg-[#141822] overflow-hidden select-none"
     >
       {/* Blender 4.x Top Viewport Header */}
       <div inert={!!modalTransform} className="model-header z-20 flex flex-wrap items-center justify-between gap-2">
@@ -1186,7 +1186,7 @@ export default function BlenderSandbox({
             const next=match?.checks.find(([,ok])=>!ok)?.[0];
             return <div key={target.id} className={match?.complete?'text-teal-300':'text-slate-300'}>
               {match?.complete?'✓ ':'○ '}{index+1}. {target.name} · {target.type}
-              {!match?.complete&&<div className="pl-3 text-sky-200 leading-relaxed">XYZ {[target.position[0],target.position[2],target.position[1]].join(' / ')}<br/>Scale {[target.scale[0],target.scale[2],target.scale[1]].join(' / ')}<br/>{target.finish}{target.bevel?' · Bevel':''}{target.mirrorX?' · Mirror X':''}</div>}
+              {!match?.complete&&!target.id.startsWith("asset-intro-")&&<div className="pl-3 text-sky-200 leading-relaxed">XYZ {[target.position[0],target.position[2],target.position[1]].join(' / ')}<br/>Scale {[target.scale[0],target.scale[2],target.scale[1]].join(' / ')}<br/>{target.finish}{target.bevel?' · Bevel':''}{target.mirrorX?' · Mirror X':''}</div>}
               {next&&match.distance<.12&&<div className="pl-3 text-amber-200">Check {next.toLowerCase()}</div>}
             </div>;
           })}

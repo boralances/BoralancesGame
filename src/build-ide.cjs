@@ -62,6 +62,7 @@ function script(s){
 const notes=['JSCPP/LICENSE','lodash/LICENSE','printf/LICENSE','pegjs-util/README.md','typescript/LICENSE.txt','typescript/ThirdPartyNoticeText.txt','react/LICENSE','react-dom/LICENSE','scheduler/LICENSE','monaco-editor/LICENSE','monaco-editor/ThirdPartyNotices.txt','lucide-react/LICENSE','@monaco-editor/react/LICENSE','@monaco-editor/loader/LICENSE','state-local/LICENSE'].map(f=>'node_modules/'+f).filter(f=>fs.existsSync(f)).concat(['go','yaegi','micropython'].map(n=>'src/offline/'+n+'-license.txt')).map(read).join('\n');
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft IDE</title><style>'+style+read(vs+'editor/editor.main.css')+':root{--jakarta:system-ui;--jetbrains:Consolas}body{margin:0;background:#070a14;color:white;font-family:system-ui}#app{height:100dvh}</style><body><div id="app">Opening KeyCraft IDE…</div>'+script(engine)+script(runtime)+'<template>'+notes.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
 fs.mkdirSync('public',{recursive:true});
+if(Buffer.byteLength(html)>24000000)throw Error('IDE exceeds the 24 MB upload limit');
 fs.writeFileSync('public/KeyCraft-IDE.html',html);
 console.log('Standalone HTML bytes:',Buffer.byteLength(html));
 

@@ -830,3 +830,105 @@ html[data-reduced-motion="true"] .kc-node, html[data-reduced-motion="true"] .kc-
  .home-tabs button{flex-direction:column;gap:2px;padding:7px 4px;font-size:12.5px}
  .help-panel{position:absolute;inset:auto 0 0;z-index:46;width:auto;height:auto;max-height:58%;border:0;border-top:2px solid #5eead4;border-radius:18px 18px 0 0;box-shadow:0 -12px 40px #050811b3}
 }
+
+/* Dashboard reading rhythm and keyboard navigation */
+.kc-dashboard {background:#0d1320;color:#eff4fc;line-height:1.55}
+.kc-dashboard main {container-type:inline-size}
+.kc-dashboard main :is(.liquid-glass,.duo-card,.course-tile,.learn-route,.home-tabs) {
+  background:#151e2e;border:1px solid #304057;border-radius:14px;box-shadow:none
+}
+.kc-dashboard main .course-cover {border-radius:16px;padding:clamp(20px,4cqi,32px)}
+.kc-dashboard main .course-cover p,.kc-dashboard .welcome-note p {font-size:1rem;line-height:1.6;color:#cbd7e9;max-width:58ch}
+.kc-dashboard main .course-tile {padding:14px;text-align:left}
+.kc-dashboard main .course-tile[aria-pressed=true] {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,#151e2e);box-shadow:none}
+.kc-dashboard main .course-tile .font-mono {font-size:.8rem}
+.kc-dashboard main :is(.studio-tool,.duo-btn) {border-radius:10px;box-shadow:none;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+.kc-dashboard main :is(button,a,summary,input,select):focus-visible {outline:3px solid #7dd3fc;outline-offset:3px}
+.kc-dashboard .learn-route {padding:clamp(14px,3cqi,26px)}
+.kc-dashboard .learn-route summary {display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:1rem;background:#1e2b40;border:1px solid #34465e;border-radius:10px;padding:14px;font-weight:650}
+.kc-dashboard .learn-route summary span:before {content:none}
+.kc-dashboard .learn-route summary small {display:block;color:#9fc1e4;font-size:.775rem;letter-spacing:.07em;text-transform:uppercase;margin-bottom:3px}
+.kc-dashboard .learn-route details[open] summary {background:#153739;border-color:#33877e}
+.kc-dashboard .learn-route details[open] summary small {color:#83e5ce}
+.kc-dashboard .learn-route summary b {margin-left:auto;font-size:.82rem;font-weight:600}
+.kc-dashboard .learn-route summary:after {content:'+';font-size:1.2rem}
+.kc-dashboard .learn-route details[open] summary:after {content:'−'}
+.kc-dashboard .learn-route a.studio-tool {display:flex;background:#101929;color:#e4ecfa;font-size:.94rem;font-weight:550;text-align:left;padding:12px;gap:12px;border:1px solid #314259}
+.kc-dashboard .learn-route a.studio-tool:is(:hover,[aria-current=step]) {background:#193333;border-color:#55d6bf}
+.kc-dashboard .learn-route progress {width:100%;height:6px;margin:18px 0;accent-color:#5eead4}
+.kc-dashboard .learn-route progress::-webkit-progress-value {background:#5eead4}
+.route-search {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.route-search :is(input,select) {background:#0e1726;color:#eef5ff;border:1px solid #44556d;border-radius:9px;padding:10px 12px;font-size:1rem;min-height:46px;color-scheme:dark}
+.route-search input {flex:1 1 210px;min-width:0}
+.route-search button {color:#81e4d3;padding:9px}
+@container (max-width:600px) {
+  .kc-dashboard main .course-cover>.relative {width:100%}
+  .kc-dashboard main .course-cover>svg {opacity:.09}
+  .kc-dashboard .learn-route ul.grid {grid-template-columns:1fr}
+  .kc-dashboard .learn-route summary {padding:10px;gap:6px;font-size:.94rem}
+  .kc-dashboard .learn-route summary b {padding:2px 5px}
+  .kc-dashboard .route-head .duo-btn {width:100%}
+  .route-search select {flex:auto}
+}
+
+/* Quest editor uses its own width, including when docked beside the map. */
+.quest-program {container-type:inline-size;scroll-padding-block:12px 84px;font-size:15px}
+.quest-program > * {flex-shrink:0}
+.quest-program .text-xs {font-size:.875rem;line-height:1.45}
+.quest-modes button {min-height:44px;flex-wrap:wrap;font-size:.875rem}
+.quest-commands {padding:12px;background:#101928;border:1px solid #36465c;border-radius:14px;line-height:1.45}
+.quest-keys {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.quest-keys button {padding:9px 10px;min-height:46px;overflow-wrap:anywhere}
+.quest-keys button:enabled:hover {filter:brightness(1.25)}
+.quest-program :is(button,textarea,summary):focus-visible {outline:3px solid #7dd3fc;outline-offset:2px}
+@container(max-width:440px){
+  .quest-modes {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .quest-keys {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .quest-keys button {padding:8px;font-size:14px}
+  .quest-keys button>span:first-child {flex-wrap:wrap;gap:5px}
+}
+@media(max-width:1023px){
+  .quest-room {overflow-y:auto}
+  .quest-room .quest-workspace {flex:none;grid-template-rows:clamp(320px,46dvh,540px) auto}
+  .quest-workspace .quest-program {overflow:visible}
+}
+@media(min-width:1024px){
+  .quest-workspace {grid-template-rows:minmax(0,1fr)}
+}
+
+/* Put the two first tools at the front, including on narrow screens. */
+.model-studio[data-first-steps=true] .model-header [data-guide=add],
+.model-studio[data-first-steps=true] .model-header [data-guide=inspector] {
+  order:-1; min-height:40px; padding-inline:14px; font-size:15px; color:#b7fff0; border-color:#41998b
+}
+.model-studio[data-first-steps=true] .model-header [data-guide=add] {
+  background:#86efda; color:#0c302a; font-weight:750
+}
+.model-studio[data-first-steps=true] [data-guide=shape-cube] {background:#184b49;color:white}
+.typing-room .practice-heading,.typing-room .practice-coach {flex-wrap:wrap}
+.typing-room .practice-stats {max-width:100%; margin-inline-start:auto}
+.typing-room .typing-tape[data-large=true] {font-size:clamp(28px,3.2vw,44px);line-height:1.65}
+.typing-tape[data-paused=true] {opacity:.55}
+.typing-review {display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-bottom:12px;color:#cefae5;font-size:15px}
+.typing-review kbd {display:inline-block;color:#fff1cf;background:#332c25;border:1px solid #8c7352;padding:4px 8px;border-radius:7px;margin:3px}
+.typing-review button {padding:9px 14px;background:#17483b;border:1px solid #4ca28b;border-radius:10px;font-weight:650}
+.typing-room .typing-sheet button {min-height:36px;font-size:14px}
+.typing-sheet>div>div {flex-wrap:wrap}
+.typing-room button:focus-visible {outline:3px solid #9be9ff;outline-offset:2px}
+@media(max-width:560px){
+  .typing-room .practice-stats>div {padding:0 5px}
+  .typing-room .practice-stats dd {font-size:16px}
+  .typing-room .sticky {max-height:52dvh;overflow-y:auto}
+}
+
+@media(prefers-reduced-motion:no-preference){
+ .kc-sprout .sprout-eyes,.kc-sprout .sprout-arm {transform-origin:center;transform-box:fill-box}
+ .kc-sprout[data-mood=idle] .sprout-eyes {animation:sproutBlink 5s infinite}
+ .kc-sprout[data-mood=party] .sprout-arm {animation:sproutWave .32s ease-in-out 6 alternate}
+ .kc-sprout[data-mood=care] {animation:sproutNod .38s ease-in-out 2 alternate}
+ .kc-sprout[data-mood=sleep] {animation:sproutRest 2s ease-in-out infinite alternate}
+}
+@keyframes sproutBlink {0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+@keyframes sproutWave {to{transform:rotate(35deg) translateY(-7px)}}
+@keyframes sproutNod {to{transform:rotate(-9deg)}}
+@keyframes sproutRest {to{transform:translateY(4px) scale(.95)}}

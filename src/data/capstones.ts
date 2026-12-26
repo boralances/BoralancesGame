@@ -164,10 +164,11 @@ class GraphPlan {
       title,
       track: 'blueprints',
       instruction,
-      hint: 'White pins set the order. Drag from a pin until the target pin lights up. Keep the supplied values, then choose Test & Check.',
+      hint: 'White pins set the order. Drag from a pin until the target pin lights up. One node is missing. Read the brief and add it from the right-click menu. Set its value, then choose Test & Check.',
       xp: 0,
       shortcutTokens: [],
-      initialNodes: this.nodes,
+      initialNodes: this.nodes.slice(0,-1),
+      // Supply the reference only to the coach. Learners add the final node themselves.
       initialEdges: [],
       coachGraph: { nodes: this.nodes, edges: this.edges },
       testSpecs: [
@@ -220,7 +221,7 @@ function turretDefense(): Capstone {
     inRange,
     'true',
     (seq) => plan.print(seq, 'then0', 'Fire plasma'),
-    (seq) => plan.print(plan.delay(seq, 'then1', 0.4), 'completed', 'Reloaded')
+    (seq) => plan.print(plan.print(plan.delay(seq, 'then1', 0.4), 'completed', 'Reloaded'), 'exec', 'Arm next shot')
   );
   return {
     id,
@@ -238,7 +239,7 @@ function turretDefense(): Capstone {
     ),
     graph: plan.challenge(
       'Range check and firing',
-      'Start at BeginPlay. Connect 30 > 18 to Branch Condition. From True, run Sequence. Then 0 prints Fire plasma. Then 1 delays 0.4 s, then prints Reloaded.'
+      'Start at BeginPlay. Connect 30 > 18 to Branch Condition. From True, run Sequence. Then 0 prints Fire plasma. Then 1 delays 0.4 s, then prints Reloaded followed by Arm next shot.'
     ),
     code: codeStage(
       id,
@@ -254,7 +255,9 @@ function cyberVault(): Capstone {
   const id = 'cyber-vault';
   const plan = new GraphPlan(id);
   const flip = plan.flipFlop(plan.begin, 'exec');
-  plan.print(plan.move(flip, 'a', '(160, 0, 0)'), 'exec', 'Airlock open');
+  const opened = plan.print(plan.move(flip, 'a', '(160, 0, 0)'), 'exec', 'Airlock open');
+  plan.sequence(opened,'exec',seq=>plan.print(seq,'then0','Lock outer door'),
+    seq=>plan.print(plan.delay(seq,'then1',0.3),'completed','Pressure stable'));
   return {
     id,
     title: 'Biometric Airlock Door',
@@ -271,7 +274,7 @@ function cyberVault(): Capstone {
     ),
     graph: plan.challenge(
       'Door toggle',
-      'Start at BeginPlay. Trigger FlipFlop. From A, set the actor location to (160, 0, 0), then print Airlock open.'
+      'Start at BeginPlay. Trigger FlipFlop. From A, set the actor location to (160, 0, 0), then print Airlock open. Follow with a Sequence. Then 0 prints Lock outer door. Then 1 waits 0.3 s before printing Pressure stable.'
     ),
     code: codeStage(
       id,
@@ -287,7 +290,9 @@ function hoverPad(): Capstone {
   const id = 'hover-pad';
   const plan = new GraphPlan(id);
   const overlap = plan.compare(plan.begin, 2, 1);
-  plan.print(plan.delay(plan.impulse(overlap, 'true', '(0, 0, 900)'), 'exec', 0.5), 'completed', 'Pad recharged');
+  const ready = plan.print(plan.delay(plan.impulse(overlap, 'true', '(0, 0, 900)'), 'exec', 0.5), 'completed', 'Pad recharged');
+  const pulse = plan.loop(ready,'exec',3,body=>plan.print(body,'body','Pulse'));
+  plan.print(pulse,'completed','Launch cleared');
   return {
     id,
     title: 'Anti-Grav Launch Pad',
@@ -304,7 +309,7 @@ function hoverPad(): Capstone {
     ),
     graph: plan.challenge(
       'Overlap trigger and boost',
-      'Start at BeginPlay. The trigger radius is 2 and the pod is 1 away. Connect 2 > 1 to Branch Condition. From True, apply Impulse (0, 0, 900). Delay 0.5 s, then print Pad recharged.'
+      'Start at BeginPlay. The trigger radius is 2 and the pod is 1 away. Connect 2 > 1 to Branch Condition. From True, apply Impulse (0, 0, 900). Delay 0.5 s, then print Pad recharged. Loop three times, printing Pulse in the body. Print Launch cleared from Completed.'
     ),
     code: codeStage(
       id,
@@ -320,7 +325,8 @@ function lootChest(): Capstone {
   const id = 'loot-chest';
   const plan = new GraphPlan(id);
   const hasKey = plan.compare(plan.begin, 1, 0);
-  plan.print(hasKey, 'true', 'Loot tier: Epic');
+  const loot = plan.print(hasKey, 'true', 'Loot tier: Epic');
+  plan.sequence(loot,'exec',seq=>plan.print(seq,'then0','Consume key'),seq=>plan.print(seq,'then1','Save inventory'));
   plan.print(hasKey, 'false', 'Chest locked', false);
   return {
     id,
@@ -338,7 +344,7 @@ function lootChest(): Capstone {
     ),
     graph: plan.challenge(
       'Key check and loot tier',
-      'Start at BeginPlay. The player holds 1 key. Connect 1 > 0 to Branch Condition. From True, print Loot tier: Epic. From False, print Chest locked.',
+      'Start at BeginPlay. The player holds 1 key. Connect 1 > 0 to Branch Condition. From True, print Loot tier: Epic. Follow with a Sequence. Then 0 prints Consume key and Then 1 prints Save inventory. From False, print Chest locked.',
       [{ id: `${id}-both`, label: 'Both Branch outputs are wired', kind: 'minEdges', value: plan.edges.length }]
     ),
     code: codeStage(
@@ -357,7 +363,7 @@ function solarRelay(): Capstone {
   const loop = plan.loop(plan.begin, 'exec', 4, (body) =>
     plan.print(plan.delay(body, 'body', 0.2), 'completed', 'Telemetry packet')
   );
-  plan.print(loop, 'completed', 'Uplink complete');
+  plan.sequence(loop,'completed',seq=>plan.print(seq,'then0','Verify checksum'),seq=>plan.print(seq,'then1','Uplink complete'));
   return {
     id,
     title: 'Orbital Solar Relay',
@@ -374,7 +380,7 @@ function solarRelay(): Capstone {
     ),
     graph: plan.challenge(
       'Telemetry loop',
-      'Start at BeginPlay. Loop 4 times. Body delays 0.2 s, then prints Telemetry packet. Completed prints Uplink complete.'
+      'Start at BeginPlay. Loop 4 times. Body delays 0.2 s, then prints Telemetry packet. Completed runs a Sequence. Then 0 prints Verify checksum and Then 1 prints Uplink complete.'
     ),
     code: codeStage(
       id,
@@ -393,7 +399,7 @@ function reactorBoss(): Capstone {
   plan.sequence(
     overheated,
     'true',
-    (seq) => plan.print(seq, 'then0', 'Emergency coolant on'),
+    (seq) => { const pump=plan.loop(seq,'then0',3,body=>plan.print(body,'body','Coolant pulse')); plan.print(pump,'completed','Emergency coolant on'); },
     (seq) => plan.print(plan.delay(seq, 'then1', 0.5), 'completed', 'Core stable')
   );
   return {
@@ -415,7 +421,7 @@ function reactorBoss(): Capstone {
     ),
     graph: plan.challenge(
       'Overheat response',
-      'Start at BeginPlay. Connect 900 > 750 to Branch Condition. From True, run Sequence. Then 0 prints Emergency coolant on. Then 1 delays 0.5 s, then prints Core stable.'
+      'Start at BeginPlay. Connect 900 > 750 to Branch Condition. From True, run Sequence. Then 0 loops three times, printing Coolant pulse in the body. Completed prints Emergency coolant on. Then 1 delays 0.5 s, then prints Core stable.'
     ),
     code: codeStage(
       id,

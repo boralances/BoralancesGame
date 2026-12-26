@@ -534,7 +534,9 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
     lesson.track === 'coding' && getCodingLessonsByLanguage(l).some(item=>item.id===lesson.id));
   const trackLessons = lang ? getCodingLessonsByLanguage(lang) : getLessonsByTrack(lesson.track);
   const series=Object.values(tracks).find(list=>list.some(l=>l.id===lesson.id))??trackLessons;
-  const nextLesson=series[series.findIndex(l=>l.id===lesson.id)+1];
+  const nextLesson=series[series.findIndex(l=>l.id===lesson.id)+1] ??
+    (series !== trackLessons && (lesson.track === 'blender' || lesson.track === 'blueprints')
+      ? trackLessons.find(l => !useGameStore.getState().completedLessonIds.includes(l.id)) : undefined);
 
   return (
     <div className="studio-session h-dvh w-full flex flex-col overflow-hidden bg-[#070a14]" data-course={lesson.track}>
@@ -921,7 +923,7 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
                 {nextLesson && (
                   <Link
-                    href={`/lesson/${nextLesson.id}`}
+                    href={`/lesson/${nextLesson.id}${mode === "studio" && hasTwoModes(nextLesson.id) ? "?mode=studio" : ""}`}
                     className="duo-btn duo-btn-emerald flex-1 py-3 text-sm"
                   >
                     Next Lesson

@@ -2,6 +2,7 @@ import React from 'react';
 
 export type RunState =
   | { phase: 'idle' }
+  | { phase: 'input' }
   | { phase: 'running'; wasm: boolean }
   | { phase: 'finished'; ms: number }
   | { phase: 'stopped' }
@@ -10,6 +11,7 @@ export type RunState =
 export const IDLE: RunState = { phase: 'idle' };
 
 const TONES: Record<RunState['phase'], string> = {
+  input: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200',
   idle: 'bg-white/5 border-white/10 text-slate-300',
   running: 'bg-amber-500/15 border-amber-400/40 text-amber-200',
   finished: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200',
@@ -19,6 +21,8 @@ const TONES: Record<RunState['phase'], string> = {
 
 function label(state: RunState) {
   switch (state.phase) {
+    case 'input':
+      return 'Waiting for input';
     case 'running':
       return state.wasm ? 'Running WASM…' : 'Running…';
     case 'finished':

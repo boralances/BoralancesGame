@@ -9,6 +9,9 @@ export function lessonCues(c:LessonChallenge):Cue[]{
  const task=c.instruction.trim();
  if(c.track==='blender'){
    const scene=c.initialScene;
+   if(c.id.startsWith('asset-intro-')) return [
+     cue('Open the shape menu','Click + Mesh. You can also press Shift + A.'),
+     cue('Choose Cube',c.instruction),cue('Check your cube',c.hint)];
    if(scene?.guide?.length&&!scene.meshes.length){
      const xyz=(v:number[])=>[v[0],v[2],v[1]].map(n=>Number(n.toFixed(3))).join(', ');
      const parts=scene.guide.map(p=>{

@@ -19,6 +19,19 @@ interface CodingRoadmapProps {
 export function CodingRoadmap({ lang, langLabel, done, saved }: CodingRoadmapProps) {
   const stages = useMemo(() => codingRoadmap(lang), [lang]);
   const all = stages.flatMap((s) => s.stops);
+  const [query, search] = useState('');
+  const [status, filter] = useState('all');
+  const term = query.trim().toLowerCase();
+  const egg = term === '42' || term === 'sudo';
+  const visible = stages.map(stage => ({
+    ...stage,
+    stops: stage.stops.filter(stop =>
+      (status === 'all' || (status === 'done' ? done.has(stop.id) :
+        !done.has(stop.id) && (status !== 'saved' || saved.has(stop.id)))) &&
+      (!term || egg || [stage.title, ...stage.skills, stop.title].join(' ').toLowerCase().includes(term)))
+  }));
+  const matches = visible.reduce((n, stage) => n + stage.stops.length, 0);
+  const filtering = (!!term && !egg) || status !== 'all';
   const resume = all.find((s) => saved.has(s.id) && !done.has(s.id));
   const next = resume ?? all.find((s) => !done.has(s.id));
   return (
@@ -42,17 +55,30 @@ export function CodingRoadmap({ lang, langLabel, done, saved }: CodingRoadmapPro
           </Link>
         </div>
       </div>
+      <progress aria-label="Course completion" max={all.length} value={all.filter(s=>done.has(s.id)).length}/>
+      <div className="route-search">
+        <input type="search" aria-label="Find a lesson" placeholder="Find a lesson or skill…" value={query} onChange={e=>search(e.target.value)}/>
+        <select aria-label="Lesson progress" value={status} onChange={e=>filter(e.target.value)}>
+          <option value="all">All lessons</option><option value="todo">Remaining</option>
+          <option value="saved">In progress</option><option value="done">Completed</option>
+        </select>
+        {(query || filtering) && <button onClick={()=>{search('');filter('all')}}>Reset</button>}
+      </div>
+      <p role="status" className="text-sm text-slate-300 mt-2">
+        {egg && <span className="text-amber-200">{term==='42' ? '★ The answer to life, the universe and everything.' : '🐧 Permission granted. You are now root of your own learning path.'} </span>}
+        {filtering && (matches ? matches+' matching lessons' : 'No matches. Try another skill or reset the filters.')}
+      </p>
       <ol className="mt-4">
-        {stages.map((stage, i) => (
-          <Stage key={lang + stage.id} stage={stage} number={i + 1} lang={lang} done={done} saved={saved} nextId={next?.id} />
+        {visible.map((stage, i) => stage.stops.length > 0 && (
+          <Stage key={[lang,stage.id,status,term].join(":")} expanded={filtering} stage={stage} number={i + 1} lang={lang} done={done} saved={saved} nextId={next?.id} />
         ))}
       </ol>
     </section>
   );
 }
 
-function Stage({ stage, number, lang, done, saved, nextId }: {
-  stage: RoadmapStage; number: number; lang: CodingLanguage; done: Set<string>; saved: Set<string>; nextId?: string;
+function Stage({ expanded, stage, number, lang, done, saved, nextId }: {
+  expanded: boolean; stage: RoadmapStage; number: number; lang: CodingLanguage; done: Set<string>; saved: Set<string>; nextId?: string;
 }) {
   const { stops } = stage;
   const count = stops.filter((s) => done.has(s.id)).length;
@@ -62,9 +88,9 @@ function Stage({ stage, number, lang, done, saved, nextId }: {
   const page = turned ?? Math.max(0, Math.floor(at / PAGE_SIZE));
   return (
     <li>
-      <details open={at >= 0}>
+      <details open={expanded || at >= 0}>
         <summary>
-          <span>{number}. {stage.title}</span>
+          <span><small>{["Beginner","Intermediate","Advanced","Professional","Practice"][number-1]}</small>{stage.title}</span>
           <b>{!stops.length ? 'IDE' : count === stops.length ? 'Complete' : `${count} / ${stops.length}`}</b>
         </summary>
         <div className="space-y-3 px-1 py-3">
@@ -79,7 +105,7 @@ function Stage({ stage, number, lang, done, saved, nextId }: {
               {stage.empty} <Link className="font-bold text-cyan-200 underline" href={`/ide?lang=${lang}`}>Open the IDE</Link>
             </p>
           )}
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <ul className="grid gap-2 xl:grid-cols-2">
             {stops.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((s) => (
               <li key={s.id}>
                 <Link href={s.href} aria-current={s.id === nextId ? 'step' : undefined}

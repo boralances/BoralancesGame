@@ -337,13 +337,19 @@ async function checkGraph(c,edges){
  const {getLessonById}=require('./data/lessons');
  const {controls,playCourse}=require('./engines/blueprints/runner');
  const {createBlueprintNode}=require('./engines/blueprints/nodeCatalog');
- assert.equal(labs.length,142);
+ assert.equal(labs.length,198);
  for(const entry of labs)for(const c of entry.challenges){
    const steps=lessonCues(c);
    assert(steps.length>=3&&steps.every(s=>s.title&&s.body),entry.id);
  }
- console.log('Coach guides verified for 142 projects and all Quest modes');
+ console.log('Coach guides verified for 198 projects and all Quest modes');
  for(const lab of labs)assert.equal(getLessonById(lab.id),lab);
+ const cube={type:'cube',id:'new',name:'Cube.001',position:[0,.55,0],rotation:[0,0,0],scale:[1,1,1],color:'#94a3b8',extrusions:[]};
+ for(const [i,change] of [{},{scale:[2,1,1]},{position:[0,2,0]},{bevel:true}].entries()){
+   const c=sculptures[i].challenges[0];
+   assert.equal(c.validate({...c.initialScene,meshes:[cube]}),i===0);
+   assert(c.validate({...c.initialScene,meshes:[{...cube,...change}]}));
+ }
  for(const lab of sculptures){
   const c=lab.challenges[0],s=c.initialScene;
   assert(!c.validate(s));
@@ -381,7 +387,7 @@ async function checkGraph(c,edges){
   assert(!c.validate({code:''}));
   assert(c.initialFile.output!==undefined&&c.initialFile.example||c.initialFile.site!==undefined||c.initialFile.runCases.length>=9);
  }
- console.log('142 project entries, model assembly and interactive input graphs passed');
+ console.log('198 project entries, model assembly and interactive input graphs passed');
 }
 
 const SUITES=['studio','blender','blueprint-ui','ue5','diagnostics','quest','lesson-ux','foley'];
