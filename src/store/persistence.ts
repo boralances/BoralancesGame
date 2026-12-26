@@ -12,6 +12,16 @@ const oneOf = (...allowed: string[]): Check => (v) => allowed.includes(v as stri
 const nullableString: Check = (v) => v === null || isString(v);
 const isTrack = oneOf('blender', 'blueprints', 'coding', 'writing');
 
+const isTriple: Check = (v) => Array.isArray(v) && v.length === 3 && v.every(isNumber);
+const isMesh: Check = (v) =>
+  isObject(v) &&
+  isString(v.id) &&
+  isString(v.type) &&
+  isTriple(v.position) &&
+  isTriple(v.rotation) &&
+  isTriple(v.scale) &&
+  Array.isArray(v.extrusions);
+
 /** Fields whose valid values are narrower than the type of their default. */
 const FIELD_CHECKS: Record<string, Check> = {
   lastPracticeDate: nullableString,
@@ -52,6 +62,16 @@ const ENTRY_CHECKS: Record<string, Check> = {
   codingProgress: (v) =>
     isObject(v) && isNumber(v.step) && isNumber(v.xp) && Array.isArray(v.times) && v.times.every(isNumber),
   capstoneStages: (v) => Array.isArray(v) && v.every(isNumber),
+  capstoneWork: (v) =>
+    isObject(v) &&
+    (v.code === undefined || isString(v.code)) &&
+    (v.meshes === undefined || (Array.isArray(v.meshes) && v.meshes.every(isMesh))) &&
+    (v.graph === undefined ||
+      (isObject(v.graph) &&
+        Array.isArray(v.graph.nodes) &&
+        v.graph.nodes.every((n) => isObject(n) && isObject(n.data) && isObject(n.position)) &&
+        Array.isArray(v.graph.edges) &&
+        v.graph.edges.every(isObject))),
   portfolioSnapshots: (v) =>
     isObject(v) &&
     isString(v.id) &&
@@ -108,6 +128,8 @@ export function profileData(state: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(state).filter(([, v]) => typeof v !== 'function'));
 }
 
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 export type ProfileSummary = { ok: true; text: string } | { ok: false; text: string };
 
 /** Validate an exported file before it replaces anything. */
@@ -126,6 +148,6 @@ export function inspectProfile(json: string, known: object): ProfileSummary {
   const jobs = Array.isArray(raw.completedJobs) ? clean.completedJobs.length : 0;
   return {
     ok: true,
-    text: `${clean.avatarName}: ${clean.xp.toLocaleString('en-US')} XP, ${clean.completedLessonIds.length} lessons and ${jobs} contracts`,
+    text: `${clean.avatarName}: ${clean.xp.toLocaleString('en-US')} XP, ${count(clean.completedLessonIds.length, 'lesson')} and ${count(jobs, 'contract')}`,
   };
 }
