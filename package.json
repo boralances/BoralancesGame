@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:unit": "node src/project-tests.cjs && node src/lesson-execution-tests.cjs",
+    "test:runtime": "node src/runtime-tests.cjs && node src/worker-recovery-tests.cjs",
+    "build:standalone": "node src/build-ide.cjs && node src/build-studio.cjs",
+    "test:all": "npm run test:unit && npm run test:runtime && npm run build && npm run build:standalone && node src/offline-execution-tests.cjs"
   },
   "dependencies": {
     "@micropython/micropython-webassembly-pyscript": "^1.29.0-6",

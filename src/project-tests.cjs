@@ -383,3 +383,5 @@ async function checkGraph(c,edges){
  }
  console.log('142 project entries, model assembly and interactive input graphs passed');
 }
+
+require('./studio-tests.cjs')().catch(e=>{console.error(e);process.exitCode=1});
