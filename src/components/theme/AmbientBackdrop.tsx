@@ -2,6 +2,11 @@
 
 import React from 'react';
 
+/** Fine noise over the gradients. Without it, 8-bit screens show visible colour bands. */
+const GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="180" height="180" filter="url(#n)"/></svg>'
+)}")`;
+
 export function AmbientBackdrop() {
   return (
     <div
@@ -13,6 +18,7 @@ export function AmbientBackdrop() {
       }}
     >
       <div className="absolute inset-0 bg-studio-grid opacity-40" />
+      <div className="absolute inset-0" style={{ backgroundImage: GRAIN, opacity: 0.024 }} />
     </div>
   );
 }

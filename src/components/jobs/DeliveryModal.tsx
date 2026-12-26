@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, Star, X } from 'lucide-react';
+import { RewardBurst } from '@/components/common/RewardBurst';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { career, careerProgress, type board } from '@/data/jobs';
 import { clientReview } from '@/data/clientReviews';
@@ -30,6 +31,7 @@ export function DeliveryModal({ delivery, onNext, onClose }: DeliveryModalProps)
 
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/75 p-4">
+      <RewardBurst />
       <div
         ref={ref}
         role="dialog"

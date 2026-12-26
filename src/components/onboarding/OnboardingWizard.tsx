@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -59,7 +59,30 @@ export function OnboardingWizard() {
   const [primaryFocus, setPrimaryFocus] = useState<'game' | 'design' | 'code'>('game');
   const [codingLanguage, setCodingLanguage] = useState<CodingLanguage>('python');
 
-  if (!hydrated || onboardingCompleted) return null;
+  const open = hydrated && !onboardingCompleted;
+  const total = primaryFocus === 'code' || step === 4 ? 4 : 3;
+  const dialog = useRef<HTMLDivElement>(null);
+
+  // The number keys press the choice with that number, so mouse and keyboard run the same code.
+  useEffect(() => {
+    if (!open) return;
+    dialog.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const choice = /^[1-4]$/.test(e.key)
+        ? dialog.current?.querySelectorAll<HTMLButtonElement>('[data-choice]')[Number(e.key) - 1]
+        : undefined;
+      // Nothing behind the wizard may react to keys while it is open.
+      e.stopPropagation();
+      if (!choice) return;
+      e.preventDefault();
+      choice.click();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, step]);
+
+  if (!open) return null;
 
   const finish = (
     focus: 'game' | 'design' | 'code',
@@ -75,16 +98,16 @@ export function OnboardingWizard() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060e]/85 backdrop-blur-xl p-4 overflow-y-auto">
-      <div className="liquid-glass-strong max-w-2xl w-full rounded-3xl p-6 sm:p-8 border-cyan-400/35 shadow-[0_0_80px_rgba(56,189,248,0.2)] space-y-6">
+    <div className="fixed inset-0 z-[80] flex bg-[#04060e]/85 backdrop-blur-xl p-4 overflow-y-auto">
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label="Set up KeyCraft Studio" tabIndex={-1} style={{ outline: 'none' }} className="m-auto liquid-glass-strong max-w-2xl w-full rounded-3xl p-6 sm:p-8 border-cyan-400/35 shadow-[0_0_80px_rgba(56,189,248,0.2)] space-y-6">
         {/* Progress Dots */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-mono font-bold text-cyan-300">
             <Sparkles className="w-4 h-4" />
-            <span>KeyCraft Studio Setup • Step {step} of {primaryFocus === 'code' || step === 4 ? 4 : 3}</span>
+            <span>KeyCraft Studio setup, step {step} of {total}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            {[1, 2, 3, 4].map((n) => (
+            {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
               <span
                 key={n}
                 className={`h-2 rounded-full transition-all ${
@@ -112,7 +135,7 @@ export function OnboardingWizard() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {LEVELS.map((lv) => (
-                <button
+                <button data-choice
                   key={lv.id}
                   type="button"
                   onClick={(e) => {
@@ -161,7 +184,7 @@ export function OnboardingWizard() {
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
+              <button data-choice
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -179,7 +202,7 @@ export function OnboardingWizard() {
                   Puts the 10-Finger Writing Academy at #1 in your learning path.
                 </p>
               </button>
-              <button
+              <button data-choice
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -225,7 +248,7 @@ export function OnboardingWizard() {
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
+              <button data-choice
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -237,10 +260,10 @@ export function OnboardingWizard() {
                 <Gamepad2 className="w-7 h-7 text-cyan-300" />
                 <div className="text-base font-extrabold text-white">Game Dev</div>
                 <div className="text-[11px] font-mono text-cyan-200">Unreal Engine 5 Blueprints</div>
-                <p className="text-xs text-slate-300">300 levels + Build &amp; Test Labs.</p>
+                <p className="text-xs text-slate-300">Wire game logic and test it live.</p>
               </button>
 
-              <button
+              <button data-choice
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -252,10 +275,10 @@ export function OnboardingWizard() {
                 <Box className="w-7 h-7 text-orange-300" />
                 <div className="text-base font-extrabold text-white">3D Designing</div>
                 <div className="text-[11px] font-mono text-orange-200">Blender 4.x WebGL</div>
-                <p className="text-xs text-slate-300">250 levels + Edit Mode Extrude.</p>
+                <p className="text-xs text-slate-300">Model props in a 3D viewport.</p>
               </button>
 
-              <button
+              <button data-choice
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
@@ -294,12 +317,12 @@ export function OnboardingWizard() {
                 Choose your programming language
               </h2>
               <p className="text-xs text-slate-300 mt-1">
-                Each language has 100 unique interactive levels plus full support in KeyCraft IDE.
+                Each language has its own lessons and runs in KeyCraft IDE.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {LANGUAGES.map((lang) => (
-                <button
+                <button data-choice
                   key={lang.id}
                   type="button"
                   onClick={(e) => {
@@ -333,6 +356,16 @@ export function OnboardingWizard() {
             </div>
           </div>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <p className="hidden sm:block text-xs text-slate-300">Press 1 to {step === 2 ? 2 : step === 4 ? 4 : 3} to choose.</p>
+          <button
+            type="button"
+            className="ml-auto min-h-11 px-3 text-sm font-bold text-slate-200 underline underline-offset-4 hover:text-white"
+            onClick={() => completeOnboarding({ skillLevel, startWithWriting: false, primaryFocus: 'game', codingLanguage })}
+          >
+            Skip and explore the studio
+          </button>
+        </div>
       </div>
     </div>
   );
