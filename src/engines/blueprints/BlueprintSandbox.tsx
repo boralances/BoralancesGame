@@ -9,7 +9,6 @@ import Playable from './Playable';
 import {controls} from './runner';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addEdge,
   Background,
   BackgroundVariant,
   Controls,
@@ -22,6 +21,8 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type OnConnectEnd,
+  type OnConnectStart,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
@@ -30,11 +31,13 @@ import {
   Hammer,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   Search,
   Square,
   Terminal,
   Trash2,
+  Undo2,
   XCircle,
 } from 'lucide-react';
 import { BlueprintNode } from './BlueprintNode';
@@ -46,8 +49,26 @@ import {
   executeBlueprintGraph,
 } from './blueprintEvaluator';
 import {
+  createHistory,
+  logicKey,
+  recordHistory,
+  redoHistory,
+  takeSnapshot,
+  undoHistory,
+  type GraphHistory,
+} from './history';
+import {
+  connectionForSpawn,
+  connectPins,
+  createPendingPin,
+  highlightActiveWire,
+  isCompatibleConnection,
+  templatesForPin,
+  variableActionsForPin,
+  type PendingPin,
+} from './wiring';
+import {
   PIN_COLORS,
-  parseHandlePinType,
   type BlueprintActorSim,
   type BlueprintFlowNode,
   type BlueprintGraphState,
@@ -84,6 +105,21 @@ function defaultInitialNodes(): BlueprintFlowNode[] {
   ];
 }
 
+/** Pane clicks this soon after a wire drop belong to the drop itself. */
+const WIRE_DROP_CLICK_MS = 100;
+
+/** Text fields keep their native undo; checkboxes have none, so the graph handles them. */
+function hasNativeUndo(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement) return target.type !== 'checkbox';
+  return target instanceof HTMLTextAreaElement || target.isContentEditable;
+}
+
+function pointerPosition(event: MouseEvent | TouchEvent): { x: number; y: number } | null {
+  const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+  return point ? { x: point.clientX, y: point.clientY } : null;
+}
+
 function BlueprintCanvasInner({
   initialNodes,
   initialEdges,
@@ -93,6 +129,7 @@ function BlueprintCanvasInner({
 }: BlueprintSandboxProps) {
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const osMode = useGameStore((s) => s.osMode);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
   const [trace,setTrace]=useState<string[]>([]);
   const [traceOpen,setTraceOpen]=useState(false);
   const [priorLayout,setPriorLayout]=useState<Map<string,{x:number;y:number}>|null>(null);
@@ -137,6 +174,7 @@ function BlueprintCanvasInner({
     screenX: number;
     screenY: number;
     flowPos: { x: number; y: number };
+    pin?: PendingPin;
   } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -157,6 +195,34 @@ function BlueprintCanvasInner({
   edgesRef.current = edges;
   compiledRef.current = compiled;
   logsRef.current = logs;
+
+  const pendingPinRef = useRef<PendingPin | null>(null);
+  const wireDropAtRef = useRef(0);
+  const historyRef = useRef<GraphHistory | null>(null);
+  historyRef.current ??= createHistory(takeSnapshot(nodes, edges));
+  const wasDraggingRef = useRef(false);
+  const [historyDepth, setHistoryDepth] = useState({ undo: 0, redo: 0 });
+
+  const commitHistory = useCallback((history: GraphHistory) => {
+    historyRef.current = history;
+    const undo = history.past.length;
+    const redo = history.future.length;
+    setHistoryDepth((prev) => (prev.undo === undo && prev.redo === redo ? prev : { undo, redo }));
+  }, []);
+
+  // Record every document edit, whichever control made it. A drag or resize is recorded once, on release.
+  // Declared before the reset effect so a reset always has the last word on the history.
+  useEffect(() => {
+    if (nodes.some((n) => n.dragging || n.resizing)) {
+      wasDraggingRef.current = true;
+      return;
+    }
+    const coalesce = !wasDraggingRef.current;
+    wasDraggingRef.current = false;
+    const history = historyRef.current!;
+    const next = recordHistory(history, takeSnapshot(nodes, edges), { coalesce });
+    if (next !== history) commitHistory(next);
+  }, [nodes, edges, commitHistory]);
 
   const showToast = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
     setToast({ text, tone });
@@ -248,6 +314,7 @@ function BlueprintCanvasInner({
     const startEdges = initialEdges ?? [];
     setTrace([]);
     setPriorLayout(null);
+    commitHistory(createHistory(takeSnapshot(startNodes, startEdges)));
     setNodes(startNodes);
     setEdges(startEdges);
     setCompiled(false);
@@ -257,59 +324,143 @@ function BlueprintCanvasInner({
     setContextMenu(null);
     runId.current++;resume.current?.();resume.current=null;pause(false);step.current=false;setWire("");stopPlayRef.current = true;
     setIsPlaying(false);
-  }, [initialNodes, initialEdges, resetSignal, hydrateNodeCallbacks, setNodes, setEdges]);
+  }, [initialNodes, initialEdges, resetSignal, commitHistory, hydrateNodeCallbacks, setNodes, setEdges]);
 
-  const spawnNodeAt = useCallback(
-    (kind: BlueprintNodeKind, flowPos: { x: number; y: number }, actionTag: string) => {
+  const placeNode = useCallback(
+    (node: BlueprintFlowNode, actionTag: string, pin?: PendingPin) => {
       playWireSnap(soundEnabled);
-      const created = hydrateNodeCallbacks([createBlueprintNode(kind, flowPos)])[0];
+      const created = hydrateNodeCallbacks([node])[0];
       const nextNodes = [...nodesRef.current, created];
+      const sourceExists = pin && nodesRef.current.some((n) => n.id === pin.nodeId);
+      const connection = sourceExists ? connectionForSpawn(pin, created) : null;
+      const nextEdges = connection ? connectPins(edgesRef.current, connection) : edgesRef.current;
       setNodes(nextNodes);
+      if (connection) setEdges(nextEdges);
       setCompiled(false);
-      emitState(nextNodes, edgesRef.current, false, logsRef.current, actionTag);
+      emitState(nextNodes, nextEdges, false, logsRef.current, actionTag);
     },
-    [emitState, hydrateNodeCallbacks, setNodes, soundEnabled]
+    [emitState, hydrateNodeCallbacks, setEdges, setNodes, soundEnabled]
   );
 
-  const isValidConnection = useCallback((connection: Connection | Edge): boolean => {
-    if (connection.source === connection.target) return false;
-    const srcType = parseHandlePinType(connection.sourceHandle);
-    const dstType = parseHandlePinType(connection.targetHandle);
-    return Boolean(srcType && dstType && srcType === dstType);
-  }, []);
+  const spawnNodeAt = useCallback(
+    (
+      kind: BlueprintNodeKind,
+      flowPos: { x: number; y: number },
+      actionTag: string,
+      pin?: PendingPin
+    ) => placeNode(createBlueprintNode(kind, flowPos), actionTag, pin),
+    [placeNode]
+  );
+
+  const rejectConnection = useCallback(() => {
+    playError(soundEnabled);
+    showToast('Incompatible pin types! Match pin colors/shapes.', 'error');
+  }, [showToast, soundEnabled]);
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      if (!isValidConnection(connection)) {
-        playError(soundEnabled);
-        showToast('Incompatible pin types! Match pin colors/shapes.', 'error');
+      if (!isCompatibleConnection(connection)) {
+        rejectConnection();
         return;
       }
       playWireSnap(soundEnabled);
-      const pinType = parseHandlePinType(connection.sourceHandle) ?? 'exec';
-      const stroke = PIN_COLORS[pinType];
-      const styledEdge: Edge = {
-        ...connection,
-        id: `e-${connection.source}-${connection.sourceHandle}-${connection.target}-${connection.targetHandle}-${Date.now()}`,
-        animated: pinType === 'exec',
-        style: {
-          stroke,
-          strokeWidth: pinType === 'exec' ? 2.6 : 2,
-        },
-      };
-      const nextEdges = addEdge(styledEdge, edgesRef.current.filter(e=>pinType==='exec'
-        ? e.source!==connection.source||e.sourceHandle!==connection.sourceHandle
-        : e.target!==connection.target||e.targetHandle!==connection.targetHandle));
+      const nextEdges = connectPins(edgesRef.current, connection);
       setEdges(nextEdges);
       setCompiled(false);
       emitState(nodesRef.current, nextEdges, false, logsRef.current, 'connect-pin');
     },
-    [emitState, isValidConnection, setEdges, showToast, soundEnabled]
+    [emitState, rejectConnection, setEdges, soundEnabled]
+  );
+
+  const openNodeMenu = useCallback(
+    (point: { x: number; y: number }, pin?: PendingPin) => {
+      playMenuOpen(soundEnabled);
+      const rect = containerRef.current?.getBoundingClientRect();
+      setSearchQuery('');
+      setContextMenu({
+        screenX: point.x - (rect?.left ?? 0),
+        screenY: point.y - (rect?.top ?? 0),
+        flowPos: screenToFlowPosition(point),
+        pin,
+      });
+    },
+    [screenToFlowPosition, soundEnabled]
+  );
+
+  const onConnectStart = useCallback<OnConnectStart>((_event, { nodeId, handleId, handleType }) => {
+    pendingPinRef.current = createPendingPin(nodeId, handleId, handleType);
+    setContextMenu(null);
+  }, []);
+
+  // Dropping a wire on empty canvas offers the nodes that can take it
+  const onConnectEnd = useCallback<OnConnectEnd>(
+    (event, connectionState) => {
+      const pin = pendingPinRef.current;
+      pendingPinRef.current = null;
+      const point = pointerPosition(event);
+      if (!pin || !point || connectionState.isValid) return;
+
+      // Touch events keep the element they started on, so look up what is under the finger.
+      const dropped = document.elementFromPoint(point.x, point.y);
+      if (!dropped || !containerRef.current?.contains(dropped)) return;
+      if (dropped.closest('.react-flow__node-blueprintNode')) {
+        const onOtherPin =
+          dropped.closest('.react-flow__handle') &&
+          connectionState.toNode &&
+          connectionState.toNode.id !== pin.nodeId;
+        if (onOtherPin) rejectConnection();
+        return;
+      }
+      if (!dropped.closest('.react-flow__pane')) return;
+
+      wireDropAtRef.current = performance.now();
+      openNodeMenu(point, pin);
+    },
+    [openNodeMenu, rejectConnection]
+  );
+
+  const travelHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const history = historyRef.current;
+      if (!history || isPlaying || bindings) return;
+      if (nodesRef.current.some((n) => n.dragging || n.resizing)) return;
+      const next = direction === 'undo' ? undoHistory(history) : redoHistory(history);
+      if (next === history) return;
+
+      const { present } = next;
+      const sameLogic =
+        logicKey(present) === logicKey({ nodes: nodesRef.current, edges: edgesRef.current });
+      const nextCompiled = compiledRef.current && sameLogic;
+      const nextNodes = hydrateNodeCallbacks(present.nodes);
+      commitHistory(next);
+      setNodes(nextNodes);
+      setEdges(present.edges);
+      setCompiled(nextCompiled);
+      setPriorLayout(null);
+      setContextMenu(null);
+      // An undone import can bring back variables that the import replaced.
+      updateVariables((prev) => {
+        const restored = present.nodes
+          .filter((n) => n.data.kind === 'get_var' || n.data.kind === 'set_var')
+          .map((n) => (n.data as BlueprintNodeData).values)
+          .filter((values) => !(String(values.name) in prev));
+        if (!restored.length) return prev;
+        return {
+          ...prev,
+          ...Object.fromEntries(
+            restored.map((values) => [String(values.name), values.type as typeof varType])
+          ),
+        };
+      });
+      emitState(nextNodes, present.edges, nextCompiled, logsRef.current, direction);
+    },
+    [bindings, commitHistory, emitState, hydrateNodeCallbacks, isPlaying, setEdges, setNodes]
   );
 
   // Safeguard 2: Always use screenToFlowPosition for B/S/D + Left Click
   const onPaneClick = useCallback(
     (e: React.MouseEvent) => {
+      if (performance.now() - wireDropAtRef.current < WIRE_DROP_CLICK_MS) return;
       setContextMenu(null);
       const held = heldKeyRef.current;
       if (!held) return;
@@ -329,16 +480,23 @@ function BlueprintCanvasInner({
   const onPaneContextMenu = useCallback(
     (e: React.MouseEvent | MouseEvent) => {
       e.preventDefault();
-      playMenuOpen(soundEnabled);
-      const rect = containerRef.current?.getBoundingClientRect();
-      const screenX = rect ? e.clientX - rect.left : e.clientX;
-      const screenY = rect ? e.clientY - rect.top : e.clientY;
-      const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-      setSearchQuery('');
-      setContextMenu({ screenX, screenY, flowPos });
+      openNodeMenu({ x: e.clientX, y: e.clientY });
     },
-    [screenToFlowPosition, soundEnabled]
+    [openNodeMenu]
   );
+
+  // Mod + Z -> Undo, Mod + Shift + Z or Mod + Y -> Redo
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || hasNativeUndo(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      e.preventDefault();
+      travelHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [travelHistory]);
 
   // UE5 Keyboard Shortcuts: B/S/D hold, C comment, Q align, Mod+D duplicate, Delete
   useEffect(() => {
@@ -487,8 +645,20 @@ function BlueprintCanvasInner({
     }
   }, [emitState, showToast, soundEnabled]);
 
+  const menuPin = contextMenu?.pin;
+  const menuTemplates = useMemo(
+    () => (menuPin ? templatesForPin(NODE_CATALOG, menuPin) : NODE_CATALOG),
+    [menuPin]
+  );
   const signature=JSON.stringify([nodes.map(n=>[n.id,n.data.kind,n.data.values]),edges.map(e=>[e.source,e.sourceHandle,e.target,e.targetHandle])]);
-  useReport('blueprints',(c,steps)=>graphAdvice(nodes,edges,!!contextMenu,searchQuery,testResults?.find(r=>!r.passed)?.detail,c,steps),[signature,contextMenu,searchQuery,testResults]);
+  useReport('blueprints',(c,steps)=>{
+    const failure=testResults?.find(r=>!r.passed)?.detail;
+    const advise=(menu:boolean)=>graphAdvice(nodes,edges,menu,searchQuery,failure,c,steps);
+    const advice=advise(!!contextMenu);
+    // A pin-filtered menu may not list the node the coach wants; ask for the canvas instead.
+    const hidden=menuPin&&advice?.target.startsWith('node-')&&!menuTemplates.some(t=>'node-'+t.kind===advice.target);
+    return hidden?advise(false):advice;
+  },[signature,contextMenu,searchQuery,testResults]);
   const priorSignature=useRef(signature);
   useEffect(()=>{
     if(priorSignature.current===signature)return;
@@ -496,9 +666,10 @@ function BlueprintCanvasInner({
     if(testSpecs?.some(t=>t.kind==='scenario')){
       setTestResults(null);if(testSpecs.some(t=>t.scratch))setLogs([]);
       emitState(nodesRef.current,edgesRef.current,false,[],'edited');
-      if(isPlaying){runId.current++;resume.current?.();resume.current=null;pause(false);setWire('');setIsPlaying(false)}
+      if(isPlaying){runId.current++;resume.current?.();resume.current=null;pause(false);setWire('');setIsPlaying(false);
+        setNodes(prev=>prev.map(n=>n.data.isExecuting?{...n,data:{...n.data,isExecuting:false}}:n))}
     }
-  },[signature,emitState,testSpecs,isPlaying]);
+  },[signature,emitState,testSpecs,isPlaying,setNodes]);
   const handlePlay = useCallback(async () => {
     if (isPlaying) return;
     if(game){
@@ -527,7 +698,7 @@ function BlueprintCanvasInner({
 
     const token=++runId.current;
     const finalLogs = await executeBlueprintGraph(nodesRef.current, edgesRef.current, {
-      onWire:setWire,
+      onWire:(id)=>{if(token===runId.current)setWire(id)},
       beforeStep:async(id,path,vars)=>{
         if(token!==runId.current)return;setWatch(path.join(' → ')+' · '+JSON.stringify(vars));
         if(step.current||nodesRef.current.find(n=>n.id===id)?.data.breakpoint){
@@ -587,19 +758,25 @@ function BlueprintCanvasInner({
     );
   }, [setNodes]);
 
-  const filteredCatalog = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return NODE_CATALOG;
-    return NODE_CATALOG.filter(
-      (n) => n.title.toLowerCase().includes(q) || n.category.toLowerCase().includes(q)
-    );
-  }, [searchQuery]);
+  const query = searchQuery.trim().toLowerCase();
+  const filteredCatalog = menuTemplates.filter(
+    (n) => n.title.toLowerCase().includes(query) || n.category.toLowerCase().includes(query)
+  );
+  const variableActions = (menuPin ? variableActionsForPin(variables, menuPin) : []).filter(
+    ({ name, setter }) => `${setter ? 'set' : 'get'} ${name}`.toLowerCase().includes(query)
+  );
+  const shownEdges = useMemo(
+    () => highlightActiveWire(edges, wire, reducedMotion),
+    [edges, wire, reducedMotion]
+  );
+  const shortcutKey = osMode === 'mac' ? 'Cmd' : 'Ctrl';
+  const historyLocked = isPlaying || bindings !== null;
 
   return (
     <div ref={containerRef} className="graph-room relative w-full h-full bg-[#111521] select-none">
       {/* UE5 Blueprint Top Toolbar */}
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="flex items-center gap-2 pointer-events-auto max-w-full overflow-x-auto py-1 [&>*]:shrink-0 [&>*]:whitespace-nowrap">
           <button
             type="button"
             onClick={(e) => {
@@ -678,7 +855,27 @@ function BlueprintCanvasInner({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 pointer-events-auto">
+        <div className="flex items-center gap-1.5 pointer-events-auto max-w-full overflow-x-auto py-1 [&>*]:shrink-0 [&>*]:whitespace-nowrap">
+          <button
+            type="button"
+            className="studio-tool disabled:opacity-40"
+            aria-label="Undo"
+            title={`Undo (${shortcutKey}+Z)`}
+            disabled={historyLocked || historyDepth.undo === 0}
+            onClick={() => travelHistory('undo')}
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            className="studio-tool disabled:opacity-40"
+            aria-label="Redo"
+            title={`Redo (${shortcutKey}+Shift+Z)`}
+            disabled={historyLocked || historyDepth.redo === 0}
+            onClick={() => travelHistory('redo')}
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
           <select
             disabled={testSpecs?.some(s=>s.scratch)} aria-label="Blueprint Templates"
             defaultValue=""
@@ -774,6 +971,7 @@ function BlueprintCanvasInner({
               const startNodes = hydrateNodeCallbacks(initialNodes ?? defaultInitialNodes());
               setTrace([]);
               setPriorLayout(null);
+              commitHistory(createHistory(takeSnapshot(startNodes, initialEdges ?? [])));
               setNodes(startNodes);
               setEdges(initialEdges ?? []);
               setCompiled(false);
@@ -880,7 +1078,7 @@ function BlueprintCanvasInner({
         <div
           style={{
             left: Math.min(contextMenu.screenX, (containerRef.current?.clientWidth ?? 600) - 250),
-            top: Math.min(contextMenu.screenY, (containerRef.current?.clientHeight ?? 400) - 260),
+            top: Math.max(8, Math.min(contextMenu.screenY, (containerRef.current?.clientHeight ?? 400) - 310)),
           }}
           className="absolute z-30 w-60 liquid-glass-strong rounded-2xl p-2 shadow-2xl border-cyan-400/40"
         >
@@ -899,15 +1097,21 @@ function BlueprintCanvasInner({
               className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
           </div>
+          {menuPin && (
+            <p className="px-2 pb-1.5 text-[11px] text-slate-300 flex items-center gap-1.5">
+              <i className="size-2 rounded-full" style={{ background: PIN_COLORS[menuPin.pinType] }} />
+              {menuPin.direction === 'out' ? 'Accepts' : 'Provides'} {menuPin.pinType}
+            </p>
+          )}
           <div className="max-h-52 overflow-y-auto space-y-0.5">
-            {!filteredCatalog.length && <p className="p-3 text-xs text-slate-400">No matching actions</p>}
+            {!filteredCatalog.length && !variableActions.length && <p className="p-3 text-xs text-slate-400">No matching actions</p>}
             {filteredCatalog.map((item) => (
               <button
                 data-guide={"node-"+item.kind} key={item.kind}
                 type="button"
                 onClick={(e) => {
                   blurOnClick(e);
-                  spawnNodeAt(item.kind, contextMenu.flowPos, `spawn-${item.kind}`);
+                  spawnNodeAt(item.kind, contextMenu.flowPos, `spawn-${item.kind}`, menuPin);
                   setContextMenu(null);
                 }}
                 className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-100 hover:bg-cyan-500/25 transition"
@@ -916,6 +1120,30 @@ function BlueprintCanvasInner({
                 <span className="text-[10px] font-mono text-slate-400">
                   {item.shortcut ?? item.category}
                 </span>
+              </button>
+            ))}
+            {variableActions.map(({ name, type, setter }) => (
+              <button
+                key={`${setter}-${name}`}
+                type="button"
+                onClick={() => {
+                  placeNode(
+                    variableNode(name, type, setter, contextMenu.flowPos),
+                    setter ? 'spawn-set_var' : 'spawn-get_var',
+                    menuPin
+                  );
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-100 hover:bg-cyan-500/25 transition"
+              >
+                <span className="font-semibold">
+                  <i
+                    className="inline-block size-2 rounded-full mr-2"
+                    style={{ background: PIN_COLORS[type] }}
+                  />
+                  {setter ? 'Set' : 'Get'} {name}
+                </span>
+                <span className="text-[10px] font-mono text-slate-400">variable</span>
               </button>
             ))}
           </div>
@@ -1069,12 +1297,14 @@ function BlueprintCanvasInner({
       {/* React Flow Blueprint Graph */}
       <ReactFlow
         nodes={nodes}
-        edges={edges.map(e=>e.id===wire?{...e,animated:true,style:{stroke:"#ffdd80",strokeWidth:4,filter:"drop-shadow(0 0 4px orange)"}}:e)}
+        edges={shownEdges}
         nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
-        isValidConnection={isValidConnection}
+        onConnectStart={onConnectStart}
+        onConnectEnd={onConnectEnd}
+        isValidConnection={isCompatibleConnection}
         onEdgeDoubleClick={(_, edge) => {
           const nextEdges = edgesRef.current.filter((ed) => ed.id !== edge.id);
           setEdges(nextEdges);
@@ -1100,8 +1330,8 @@ function BlueprintCanvasInner({
         <Controls position="bottom-left" />
         <Panel position="bottom-left" className="!ml-14 flex items-center gap-1 max-w-[calc(100%-72px)] overflow-x-auto">
           <button className="studio-tool" aria-pressed={snap} onClick={() => setSnap(v => !v)}>Snap</button>
-          <button className="studio-tool" aria-pressed={mapOpen} onClick={() => setMapOpen(v => !v)}>Map</button>
-          <button className="studio-tool" aria-pressed={traceOpen} onClick={()=>setTraceOpen(v=>!v)}>Trace</button>
+          <button className="studio-tool" aria-pressed={mapOpen} onClick={() => { setMapOpen(!mapOpen); setTraceOpen(false); }}>Minimap</button>
+          <button className="studio-tool" aria-pressed={traceOpen} onClick={()=>{setTraceOpen(!traceOpen);setMapOpen(false)}}>Trace</button>
           <button className="studio-tool" disabled={isPlaying} onClick={()=>{
             setPriorLayout(new Map(nodes.map(n=>[n.id,n.position])));
             setNodes(arrangeGraph(nodes,edges));
@@ -1114,8 +1344,8 @@ function BlueprintCanvasInner({
           }}>Restore</button>}
           <span className="hidden xl:inline whitespace-nowrap text-xs font-mono text-slate-300 ml-2">{nodes.length} nodes / {edges.length} links</span>
         </Panel>
-        {mapOpen && !traceOpen && <MiniMap position="bottom-left" pannable zoomable
-          style={{marginLeft:56, marginBottom:56, width:176, height:110, background:'#101827'}}
+        {mapOpen && <MiniMap position="bottom-left" pannable zoomable
+          style={{marginLeft:56, marginBottom:96, width:176, height:110, background:'#101827'}}
           maskColor="#02061799" nodeColor={node => node.selected ? '#fbbf24' :
             node.data.category === 'event' ? '#fb7185' : node.data.category === 'pure' ? '#34d399' : '#60a5fa'} />}
       </ReactFlow>
