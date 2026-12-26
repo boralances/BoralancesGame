@@ -77,6 +77,17 @@ export function connectionForSpawn(pin: PendingPin, node: BlueprintFlowNode): Co
     : { source: node.id, sourceHandle: match.id, target: pin.nodeId, targetHandle: pin.handleId };
 }
 
+/** Gives a wire the colour and width of its pin type. */
+export function styleWire(edge: Edge): Edge {
+  const pinType = parseHandlePinType(edge.sourceHandle) ?? 'exec';
+  const isExec = pinType === 'exec';
+  return {
+    ...edge,
+    animated: isExec,
+    style: { stroke: PIN_COLORS[pinType], strokeWidth: isExec ? 2.6 : 2 },
+  };
+}
+
 /**
  * Adds a styled wire. An exec output drives one wire and a data input accepts one wire,
  * so a new connection replaces the wire already occupying that pin.
@@ -90,12 +101,10 @@ export function connectPins(edges: Edge[], connection: Connection, stamp = Date.
       ? edge.source !== source || edge.sourceHandle !== sourceHandle
       : edge.target !== target || edge.targetHandle !== targetHandle
   );
-  const wire: Edge = {
+  const wire = styleWire({
     ...connection,
     id: `e-${source}-${sourceHandle}-${target}-${targetHandle}-${stamp}`,
-    animated: isExec,
-    style: { stroke: PIN_COLORS[pinType], strokeWidth: isExec ? 2.6 : 2 },
-  };
+  });
   return [...kept, wire];
 }
 

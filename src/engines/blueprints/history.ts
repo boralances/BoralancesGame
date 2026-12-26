@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
 import type { BlueprintFlowNode, BlueprintNodeData, CommentNodeData } from './types';
+import type { VariableType } from './wiring';
 
 export const HISTORY_LIMIT = 30;
 export const COALESCE_MS = 800;
@@ -7,6 +8,7 @@ export const COALESCE_MS = 800;
 export interface GraphSnapshot {
   nodes: BlueprintFlowNode[];
   edges: Edge[];
+  variables?: Record<string, VariableType>;
 }
 
 export interface GraphHistory {
@@ -42,8 +44,13 @@ function cleanNode(node: BlueprintFlowNode): BlueprintFlowNode {
 }
 
 /** Copies the graph without selection, execution state or callbacks. */
-export function takeSnapshot(nodes: BlueprintFlowNode[], edges: Edge[]): GraphSnapshot {
+export function takeSnapshot(
+  nodes: BlueprintFlowNode[],
+  edges: Edge[],
+  variables: Record<string, VariableType> = {}
+): GraphSnapshot {
   return {
+    variables,
     nodes: nodes.map(cleanNode),
     edges: edges.map(({ selected, ...edge }) => {
       void selected;
@@ -57,7 +64,7 @@ function wireKey(edge: Edge) {
 }
 
 /** Everything the user can edit. Selection, measuring and execution do not change it. */
-export function documentKey({ nodes, edges }: GraphSnapshot): string {
+export function documentKey({ nodes, edges, variables = {} }: GraphSnapshot): string {
   return JSON.stringify([
     nodes.map((node) => [
       node.id,
@@ -71,6 +78,7 @@ export function documentKey({ nodes, edges }: GraphSnapshot): string {
       Boolean(node.data.breakpoint),
     ]),
     edges.map(wireKey),
+    variables,
   ]);
 }
 
@@ -90,6 +98,7 @@ export function logicKey({ nodes, edges }: GraphSnapshot): string {
  */
 export function changeTag(before: GraphSnapshot, after: GraphSnapshot): string | null {
   if (before.nodes.length !== after.nodes.length) return null;
+  if (JSON.stringify(before.variables) !== JSON.stringify(after.variables)) return null;
   if (JSON.stringify(before.edges.map(wireKey)) !== JSON.stringify(after.edges.map(wireKey))) {
     return null;
   }

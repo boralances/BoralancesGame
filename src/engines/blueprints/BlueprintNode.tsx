@@ -15,7 +15,7 @@ function PinGlyph({ type }: { type: PinDef['type'] }) {
   const color = PIN_COLORS[type];
   if (type === 'exec') {
     return (
-      <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0 pointer-events-none">
+      <svg width="14" height="14" viewBox="0 0 14 14" className="kc-pin shrink-0 pointer-events-none">
         <polygon
           points="2,2 8,2 13,7 8,12 2,12"
           fill="rgba(255,255,255,0.95)"
@@ -27,7 +27,7 @@ function PinGlyph({ type }: { type: PinDef['type'] }) {
   }
   return (
     <span
-      className="w-3 h-3 rounded-full shrink-0 border border-white/80 pointer-events-none"
+      className="kc-pin w-3 h-3 rounded-full shrink-0 border border-white/80 pointer-events-none"
       style={{ backgroundColor: color }}
     />
   );
@@ -39,7 +39,7 @@ export function BlueprintNode({ id, data, selected }: NodeProps) {
 
   return (
     <div
-      className={`min-w-[215px] rounded-xl bg-[#161c29] border transition-shadow ${
+      className={`kc-node relative min-w-[215px] rounded-xl bg-[#161c29] border transition-shadow ${
         nodeData.isExecuting
           ? 'border-emerald-300 shadow-[0_0_26px_rgba(52,211,153,0.75)] ring-2 ring-emerald-400/70'
           : selected
