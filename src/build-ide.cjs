@@ -26,24 +26,25 @@ function load(name,file){
   });
 }
 load('@monaco-editor/react',require.resolve('@monaco-editor/react'));
-for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/components/ide/workspace':'src/components/ide/workspace.ts','@/components/ide/RunStatus':'src/components/ide/RunStatus.tsx','@/components/ide/CompareEditor':'src/components/ide/CompareEditor.tsx','@/lib/codeRunner':'src/lib/codeRunner.ts','@/components/common/SandboxErrorBoundary':'src/components/common/SandboxErrorBoundary.tsx'})){
+for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/components/ide/workspace':'src/components/ide/workspace.ts','@/components/ide/RunStatus':'src/components/ide/RunStatus.tsx','@/components/ide/CompareEditor':'src/components/ide/CompareEditor.tsx','@/components/ide/ErrorPanel':'src/components/ide/ErrorPanel.tsx','@/components/ide/markers':'src/components/ide/markers.ts','@/lib/codeRunner':'src/lib/codeRunner.ts','@/lib/diagnostics':'src/lib/diagnostics.ts','@/components/common/SandboxErrorBoundary':'src/components/common/SandboxErrorBoundary.tsx'})){
   modules[name]=ts.transpileModule(read(file),{fileName:file,compilerOptions:{
     target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true
   }}).outputText;
 }
 const icons={};
-for(const name of ['ArrowLeft','Check','Code2','Download','Eye','FileCode2','GitCompare','Play','RotateCcw','Square','Terminal','Trash2','TriangleAlert']){
+for(const name of ['ArrowLeft','Check','ChevronDown','Code2','CornerDownRight','Download','Eye','FileCode2','GitCompare','Pencil','Play','Plus','RotateCcw','Square','Terminal','Trash2','TriangleAlert']){
   icons[name]=require('lucide-react')[name].render({}).props.iconNode;
 }
 modules['lucide-react']='const h=require("react").createElement;for(const [name,paths] of Object.entries('+JSON.stringify(icons)+')) exports[name]=props=>h("svg",{width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round",...props},...paths.map(([tag,attrs])=>h(tag,attrs)));';
-const amd=['editor','typescript','javascript','css','html','python','go','cpp'].map(k=>asset(k)).join('\n');
+// The editor chunk alone has no commands: line moves, comments, multi-cursor, find and folding register in the second one.
+const amd=['editor','toggleHighContrast','typescript','javascript','css','html','python','go','cpp'].map(k=>asset(k)).join('\n');
 const worker=JSON.stringify(asset('editor.worker','assets/'));
 const engine=[require('./pack-runtimes.cjs'),
   '(function(){const parts={};const workerURL=URL.createObjectURL(new Blob(['+worker+'],{type:"text/javascript"}));',
   'window.MonacoEnvironment={getWorker:()=>new Worker(workerURL)};',
   'function define(name,deps,make){const out={};const id=name.split("/").pop().split("-")[0]; const req=Object.assign(()=>{},{toUrl:()=>workerURL});make(...deps.map(d=>d==="exports"?out:d==="require"?req:parts[d.split("/").pop().split("-")[0]]));parts[id]=out}',
   amd,
-  'const api=parts.editor;for(const [lang,def] of Object.entries(parts)){if(lang==="editor")continue;api.languages.register({id:lang});api.languages.setLanguageConfiguration(lang,def.conf);api.languages.setMonarchTokensProvider(lang,def.language)}window.monaco=api;})();'
+  'const api=parts.editor;for(const [lang,def] of Object.entries(parts)){if(lang==="editor"||lang==="toggleHighContrast")continue;api.languages.register({id:lang});api.languages.setLanguageConfiguration(lang,def.conf);api.languages.setMonarchTokensProvider(lang,def.language)}window.monaco=api;})();'
 ].join('\n');
 const runtime=[
   '(function(){const cache={},factories={',
