@@ -176,7 +176,13 @@ export default function BlenderSandbox({
     setDeleteMenuOpen(false);
   },[onStateChange]);
   const [inspector,setInspector] = useState(true);
-  useReport('blender',c=>modelAdvice(scene,inspector,addMenuOpen,activeObject?.id,c),[scene,inspector,addMenuOpen]);
+  useReport('blender',c=>{
+    const advice=modelAdvice(scene,inspector,addMenuOpen,activeObject?.id,c);
+    if(!advice)return;
+    const xyz=(v:number[])=>[v[0],v[2],v[1]].map(x=>+x.toFixed(2)).join(', ');
+    const selection=activeObject?activeObject.name+' / Move '+xyz(activeObject.position)+' / Scale '+xyz(activeObject.scale)+(activeObject.finish?' / '+activeObject.finish:''):'Nothing selected';
+    return {...advice,observation:scene.meshes.length?scene.meshes.length+' in scene / '+selection:'Empty scene'};
+  },[scene,inspector,addMenuOpen]);
   const [showGrid, setShowGrid] = useState(true);
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('studio');
 

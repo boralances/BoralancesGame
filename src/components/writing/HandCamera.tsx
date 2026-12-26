@@ -12,7 +12,7 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
  const calibration=useRef(points);
  calibration.current=points;
  useEffect(()=>{
-   let stop=false,frame=0,last=-1,stream:MediaStream|undefined;
+   let stop=false,frame=0,last=-1,videoTime=-1,stream:MediaStream|undefined;
    let model:import('@mediapipe/tasks-vision').HandLandmarker|undefined;
    const cam=video.current!;
    const cleanup=()=>{
@@ -37,8 +37,8 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
      if(stop)return cleanup();
      function scan(now:number){
        if(stop||!model)return;
-       if(cam.readyState>=2 && now-last>60 && !document.hidden){
-         last=now;
+       if(cam.readyState>=2 && now-last>40 && cam.currentTime!==videoTime && !document.hidden){
+         last=now;videoTime=cam.currentTime;
          try{
            const hands=model.detectForVideo(cam,now).landmarks;
            const tips=fingertips(hands,calibration.current);
@@ -65,10 +65,11 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
          setPoints([...points,{x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}]);
        }}/>
      {[...points,...dots].map((p,i)=><span key={i} className="absolute pointer-events-none rounded-full border border-black" style={{
-       width:12,height:12,background:i<points.length?'#fbbf24':'#5eead4',left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
-     }}/>)}
+       display:'grid',placeItems:'center',font:'bold 11px system-ui',color:'#071728',width:19,height:19,background:i<points.length?'#fbbf24':'#5eead4',left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
+     }}>{i<points.length?['Q','P','Z','/'][i]:['T','I','M','R','P'][(i-points.length)%5]}</span>)}
    </div>
    <p className="text-teal-200">{message}</p>
+   {dots.length>0&&<p>T Thumb / I Index / M Middle / R Ring / P Pinky</p>}
    <div className="flex flex-wrap gap-3 items-center"><strong>{points.length<4?'Tap the center of '+['Q','P','Z','/'][points.length]+' in the video':valid?'Calibration complete':'Perspective too steep. Level the phone and retry.'}</strong>
    <button className="studio-tool" onClick={()=>{setPoints([]);send([])}}>Recalibrate</button></div>
  </div>

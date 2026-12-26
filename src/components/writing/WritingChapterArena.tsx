@@ -265,7 +265,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         setRunning(true);
       }
 
-      const fingerPenalty=fingerCheck.current?.(e.key,e.code);
+      const fingerPenalty=fingerCheck.current?.(e.key,e.code,targetText[typed.length]);
       if(fingerPenalty && !safeZen && safeHearts>0){
         recordMistake();
         setKeyStreak(0);
@@ -453,7 +453,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
             <button aria-label="Restart this page" title="Restart this page" onClick={e=>{blurOnClick(e);resetPage()}}><RotateCcw size={16}/></button>
           </div>
         </div>
-        <FingerCoach check={fingerCheck} zen={safeZen}/>
+        <FingerCoach page={chapterId+"-"+pageIdx} check={fingerCheck} zen={safeZen}/>
         <section className="practice-coach">
           <Sprout happy={!!pageDone||keyStreak>=12} mood={pausedAt?"sleep":pageDone?"party":lastWasError?"care":keyStreak>=12?"party":"idle"}/>
           <div className="coach-words">

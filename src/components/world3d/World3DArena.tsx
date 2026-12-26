@@ -3,6 +3,7 @@ import {useReport} from "@/components/lesson/liveFeed";
 import {questAdvice} from "@/data/lessons/liveCoach";
 
 import {StepCoach} from '@/components/lesson/StepCoach';
+import {commandLabel} from '@/engines/world3d/commands';
 import Sprout from '@/components/icons/Sprout';
 import {routeCues,routePlan} from '@/data/lessons/coachSteps';
 import {heading,sense} from '@/engines/world3d/skills';
@@ -220,7 +221,12 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   }, [mode, blocks, pythonCode, jsCode, bpActions]);
 
   useReport('quest',(_,steps)=>{
-    const advice=questAdvice(level,exercise,mode,previewCompile,steps);
+    const actions=previewCompile.actions;
+    const mismatch=actions.findIndex((a,i)=>a!==plan[i]);
+    const observation=previewCompile.error?'Cannot run this version':mismatch>=0?
+      'Action '+(mismatch+1)+' is '+commandLabel(actions[mismatch])+(plan[mismatch]?' / Guide uses '+commandLabel(plan[mismatch]):' / Extra action'):
+      actions.length+' of '+plan.length+' guide actions matched';
+    const advice={...questAdvice(level,exercise,mode,previewCompile,steps),observation};
     if(mode==='blueprints'&&gap)return {...advice,note:'A node is disconnected. Drag the highlighted Out pin to the highlighted In pin.',target:gap,wrong:true};
     return advice;
   },[level,exercise,mode,previewCompile,gap]);

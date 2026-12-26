@@ -23,10 +23,11 @@ export function StepCoach({steps,track,brief,compact=false,challenge}:{challenge
  return <section aria-label={label+' coach'} className={'step-coach'+(compact?' coach-narrow':'')} data-track={track} data-folded={hidden}>
    <div className="coach-bar">
      <button className="coach-face" aria-label={hidden?'Show coach':'Hide coach'} aria-expanded={!hidden} onClick={()=>tuck(!hidden)}>
-       <Sprout size={hidden?28:46} happy={final}/>{hidden?<ChevronDown size={14}/>:<ChevronUp size={14}/>}
+       <Sprout size={hidden?28:46} happy={final&&!live?.wrong} mood={live?.wrong?'care':final?'party':'idle'}/>{hidden?<ChevronDown size={14}/>:<ChevronUp size={14}/>}
      </button>
      <div className="coach-copy" aria-live="polite">
        <div className="coach-name"><span>{label} coach · {i+1}/{steps.length}</span><strong>{all?'Full task':steps[i].title}</strong></div>
+       {!hidden&&follow&&live.observation&&<div className="text-sm text-teal-200 leading-5 break-words">{live.observation}</div>}
        {!hidden&&<div className="coach-task" data-fix={follow&&live.wrong} key={String(all)+i}>{all?brief:follow?live.note:steps[i].body}</div>}
      </div>
      {!hidden&&<div className="coach-paging">

@@ -699,7 +699,12 @@ function BlueprintCanvasInner({
     const advice=advise(!!contextMenu);
     // A pin-filtered menu may not list the node the coach wants; ask for the canvas instead.
     const hidden=menuPin&&advice?.target.startsWith('node-')&&!menuTemplates.some(t=>'node-'+t.kind===advice.target);
-    return hidden?advise(false):advice;
+    const current=hidden?advise(false):advice;
+    const latest=edges.at(-1);
+    const title=(id:string)=>nodes.find(n=>n.id===id)?.data.title;
+    const path=latest?title(latest.source)+' to '+title(latest.target):nodes.at(-1)?.data.title;
+    return current&&{...current,observation:nodes.length+' nodes / '+edges.length+' wires'+(path?' / '+path:'')};
+
   },[signature,contextMenu,searchQuery,testResults]);
   const priorSignature=useRef(signature);
   useEffect(()=>{

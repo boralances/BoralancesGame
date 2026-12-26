@@ -66,11 +66,25 @@ async function readQR(page){
    },svg);
    await desktop.getByText('Scan phone reply',{exact:true}).click();
  }
+ // Replace only landmark packets, keeping the real data channel and keyboard events.
+ await phone.evaluate(()=>{
+   const send=RTCDataChannel.prototype.send;
+   RTCDataChannel.prototype.send=function(payload){
+     return send.call(this,JSON.stringify([{finger:'right-middle',x:.75,y:2}]));
+   };
+ });
  await phone.getByText('Open camera',{exact:true}).click();
  await desktop.getByText('Connected',{exact:true}).waitFor();
  console.log('Both QR codes decoded and data channel connected');
  await phone.getByText('Calibrate the keyboard below',{exact:true}).waitFor({timeout:40000});
  console.log('Hand model running with fake camera');
+ await desktop.getByText('1 fingertips in view',{exact:true}).waitFor();
+ await desktop.waitForTimeout(420);
+ await desktop.keyboard.press('z');
+ await desktop.getByText('right middle',{exact:true}).waitFor({timeout:4000});
+ assert((await desktop.locator('body').innerText()).includes('You pressed z instead of'));
+ await desktop.getByText('Review recent presses (1)').click();
+ console.log('Physical key, detected finger, target correction and history passed');
  await phone.getByText('Stop camera',{exact:true}).click();
  await desktop.getByText('Disconnect',{exact:true}).click();
  }catch(e){for(const p of [desktop,phone])console.log((await p.locator('body').innerText()).slice(0,430));throw e}

@@ -2,46 +2,61 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {getFingerForChar} from '@/data/writingCurriculum';
-import {detectFinger,type Frame,type Tip} from './fingers';
+import {assessPress,type Frame,type Tip} from './fingers';
 import {HandCamera} from './HandCamera';
 import {StaticPairPanel} from './StaticPairPanel';
 import {connectPhone} from './pair';
 
-export type FingerCheck=(key:string,code:string)=>boolean;
+export type FingerCheck=(key:string,code:string,target:string)=>boolean;
 
-export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerCheck|null>;zen:boolean}){
+export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRefObject<FingerCheck|null>;zen:boolean}){
  const standalone=typeof document!=='undefined' && document.documentElement.hasAttribute('data-studio');
  const [mode,setMode]=useState<'off'|'local'|'phone'>('off');
  const [message,status]=useState('');
  const [url,show]=useState('');
- const [feedback,report]=useState('');
+ type Entry={pressed:string;target:string;seen:string;expected:string;detail:string;kind:'unknown'|'correct'|'error';cost:boolean};
+ const [history,store]=useState<Entry[]>([]);
+ const latest=history[0];
+ useEffect(()=>store([]),[page]);
+ const [count,countHands]=useState(0);
+ const lastTracked=useRef(0);
+ useEffect(()=>{
+   if(mode==='off')return;
+   const timer=setInterval(()=>{if(performance.now()-lastTracked.current>650){track(false);countHands(0)}},300);
+   return ()=>clearInterval(timer);
+ },[mode]);
  const [tracked,track]=useState(false);
  const [practice,setPractice]=useState(false);
  const [compact,fold]=useState(false);
  const frames=useRef<Frame[]>([]);
  const receive=(tips:Tip[])=>{
-   frames.current=[...frames.current.slice(-1),{at:performance.now(),tips}];
-   track(tips.length>0);
+   frames.current=[...frames.current.slice(-5),{at:performance.now(),tips}];
+   lastTracked.current=performance.now();countHands(tips.length);track(tips.length>0);
  };
  useEffect(()=>{
    if(mode==='off')return;
-   check.current=(key,code)=>{
-     const expected=getFingerForChar(key);
-     const finger=detectFinger(frames.current,key,performance.now());
-     if(expected.keyCode!==code||!finger){
-       report('Unclear view. No heart lost.');
-       return false;
-     }
-     const wrong=finger!==expected.finger;
-     const cost=wrong&&!zen&&!practice;
-     const label=key===' '?'Space':key.toUpperCase();
-     report(label+' · '+finger.replace('-',' ')+(wrong?' — use '+expected.label+(cost?' (−1 heart)':''):' ✓ Correct finger'));
+   check.current=(key,code,target)=>{
+     const mapping=getFingerForChar(key);
+     const label=(value:string)=>value===' '?'Space':value;
+     const reading=assessPress(frames.current,key,performance.now());
+     const layout=mapping.keyCode===code;
+     const finger=layout?reading.finger:undefined;
+     const verified=!!finger&&reading.confirmed;
+     const mismatch=verified&&finger!==mapping.finger;
+     const cost=mismatch&&!zen&&!practice;
+     const message=key!==target?'You pressed '+label(key)+' instead of '+label(target)+'. Reach for '+label(target)+' with your '+getFingerForChar(target).label.toLowerCase()+'.':
+       mismatch?'Right key. Try your '+mapping.label.toLowerCase()+' next time.':
+       verified?'Right key and finger.': 'Right key. '+(!layout?'Keyboard layout differs from US QWERTY.':reading.reason);
+     const entry:Entry={pressed:label(key),target:label(target),
+       seen:finger?(verified?'':'Possibly ')+finger.replace('-',' '):'Not sure',
+       expected:mapping.label,detail:message,kind:key!==target||mismatch?'error':verified?'correct':'unknown',cost};
+     store(items=>[entry,...items.slice(0,11)]);
      return cost;
    };
    return ()=>{check.current=null};
  },[check,mode,practice,zen]);
  useEffect(()=>{
-   frames.current=[];show('');report('');track(false);fold(false);
+   frames.current=[];show('');store([]);track(false);fold(false);
    if(mode!=='phone'||standalone)return;
    const token=crypto.randomUUID().replaceAll('-','');
    status('Preparing a two-minute pairing code…');
@@ -65,7 +80,7 @@ export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerChec
      <button className={btn} onClick={e=>{e.currentTarget.blur();begin('phone')}}>Pair phone</button>
      {!standalone&&<button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>Use this camera</button>}
    </>:<>
-     <span>{tracked?'Tracking':'Waiting for hands'}</span>
+     <span>{tracked?count+' fingertips in view':'Waiting for hands'}</span>
      <button className={btn} onClick={e=>{e.currentTarget.blur();fold(!compact)}}>{compact?'Show setup':'Hide setup'}</button>
      <button className={btn} onClick={e=>{e.currentTarget.blur();setMode('off');status('')}}>Disconnect</button>
    </>}
@@ -78,6 +93,18 @@ export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerChec
     {url&&<QRCodeSVG value={url} size={184} marginSize={4}/>}
     {mode==='local'&&<HandCamera send={receive}/>}
   </div>
-  {feedback&&<p role="status" className="font-semibold text-teal-200">{feedback}</p>}
+  {mode!=='off'&&latest&&<div className="rounded-xl bg-slate-950/70 p-3 space-y-2">
+    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {[['Target',latest.target],['Pressed',latest.pressed],['Detected finger',latest.seen],['For pressed key',latest.expected]].map(([name,value])=>
+        <div key={name}><dt className="text-xs text-slate-300">{name}</dt><dd className="font-semibold text-base text-white">{value}</dd></div>)}
+    </dl>
+    <p role="status" className={latest.kind==='error'?'text-amber-200':latest.kind==='correct'?'text-teal-200':'text-slate-200'}>{latest.detail} {latest.cost?'One heart used.':latest.kind==='unknown'?'No finger penalty.':''}</p>
+    <details>
+      <summary className="cursor-pointer text-sky-200">Review recent presses ({history.length})</summary>
+      <ol className="divide-y divide-slate-700">{history.map((item,i)=><li className="py-2" key={i}>
+        <strong>{item.pressed}</strong> / {item.seen} / {item.detail} {item.cost?'(-1 heart)':''}
+      </li>)}</ol>
+    </details>
+  </div>}
  </section>
 }

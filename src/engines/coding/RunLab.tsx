@@ -197,7 +197,12 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
  },[pass,preview,code]);
  const [submitted,submit]=useState<string>();
  useEffect(()=>submit(undefined),[code]);
- useReport('coding',(c,steps)=>codeAdvice(code,submitted===code?message:'',solved,busy,c,steps),[code,submitted,message,solved,busy]);
+ useReport('coding',(c,steps)=>{
+   const current=report&&reported===code?report:undefined;
+   const observation=code.split('\n').filter(line=>line.trim()).length+' nonempty lines / '+
+     (busy?'Running':current?.error?current.error.message:current?.cases.length?current.cases.filter(passed).length+' of '+current.cases.length+' checks passed':current?'Ran successfully':report?'Edited since last run':'Ready to run');
+   return {...codeAdvice(code,submitted===code?message:'',solved,busy,c,steps),observation};
+ },[code,submitted,message,solved,busy,report,reported]);
  const run=async(check:boolean)=>{
    submit(check?code:undefined);
    job.current?.abort();

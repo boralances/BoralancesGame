@@ -10,7 +10,7 @@ import type {LessonChallenge} from './types';
 import {matchGraph,requiredValues,clashes,sameWire} from './graphPlan';
 import {modelChecks,fitTolerance} from './workshops';
 
-export type Advice={index:number;note:string;target:string;wrong:boolean};
+export type Advice={observation?:string;index:number;note:string;target:string;wrong:boolean};
 export type Reader=(c:LessonChallenge|undefined,steps:Cue[])=>Advice|undefined;
 export const tip=(index:number,note:string,target='',wrong=false):Advice=>({index,note,target,wrong});
 
@@ -99,9 +99,12 @@ export function graphAdvice(nodes:BlueprintFlowNode[],edges:Edge[],menu:boolean,
  };
  const wire=(i:number,a:BlueprintFlowNode,b:BlueprintFlowNode,out:string,input:string)=>{
   if(edges.some(e=>sameWire(e,a.id,b.id,out,input)))return;
-  const wrong=edges.some(e=>clashes(e,a.id,b.id,out,input));
+  const conflict=edges.find(e=>clashes(e,a.id,b.id,out,input));
+  const wrong=!!conflict;
   const pin=(id:string)=>id.split(':').pop();
-  return tip(i,(wrong?'Remove the misplaced wire. ':'')+'Drag '+a.data.title+' ('+pin(out)+') to '+b.data.title+' ('+pin(input)+').','pin-'+a.id+out+'|pin-'+b.id+input,wrong);
+  const describe=(id:string)=>nodes.find(n=>n.id===id)?.data.title??'Unknown node';
+  const mismatch=conflict?'You connected '+describe(conflict.source)+' ('+pin(conflict.sourceHandle??'')+') to '+describe(conflict.target)+' ('+pin(conflict.targetHandle??'')+'). Remove that wire. ':'';
+  return tip(i,mismatch+'Drag '+a.data.title+' ('+pin(out)+') to '+b.data.title+' ('+pin(input)+').','pin-'+a.id+out+'|pin-'+b.id+input,wrong);
  };
  const bp=c?.track==='blueprints'?c:undefined;
  const map=bp?.testSpecs?.find(x=>x.kind==='interactive')?.value;
