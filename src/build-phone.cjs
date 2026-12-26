@@ -50,6 +50,6 @@ webpack({
  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>KeyCraft Camera</title><style>'+css+'</style></head><body><div id="app"><p>Preparing keyboard camera…</p></div>'+packed+'<script>('+start.toString()+')()</script><template>'+notes.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
  if(Buffer.byteLength(html)>24000000)throw Error('Phone page exceeds 24 MB');
  fs.mkdirSync('publish',{recursive:true});
- fs.writeFileSync('publish/phone.html',html);
+ fs.writeFileSync('publish/DuoW.html',html);
  console.log('Phone bytes:',Buffer.byteLength(html));
 });

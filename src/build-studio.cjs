@@ -46,6 +46,6 @@ w({mode:'production',target:'web',entry:path.join(offline,'entry.jsx'),devtool:f
  if(Buffer.byteLength(html)>24000000)throw Error('Studio exceeds the 24 MB upload limit');
  fs.writeFileSync('public/KeyCraft-Studio.html',html);
  fs.mkdirSync('publish',{recursive:true});
- fs.writeFileSync('publish/index.html',html);
+ fs.writeFileSync('publish/Duo.html',html);
  console.log('Full studio bytes',Buffer.byteLength(html));
 });

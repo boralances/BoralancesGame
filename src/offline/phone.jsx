@@ -15,7 +15,7 @@ function Phone(){
    if(!location.protocol.startsWith('https')||!window.isSecureContext||!window.RTCPeerConnection){
      status('Open this page over HTTPS in Safari or Chrome.');return;
    }
-   if(!offer.startsWith('KC1.')){status('Open a typing lesson on your computer. Choose Pair phone and scan its QR code to open this page.');return}
+   if(!offer.startsWith('KC1.')&&!offer.startsWith('KC2~')){status('Open a typing lesson on your computer. Choose Pair phone and scan its QR code to open this page.');return}
    const peer=staticPair(offer,share,msg=>{status(msg);if(msg!=='Connected')start(false)});
    link.current=peer;
    const close=()=>{peer.close();start(false);status('Disconnected. Scan a fresh code to reconnect.')};
@@ -26,7 +26,7 @@ function Phone(){
   <header><small>KEYCRAFT / TYPING</small><h1>Keyboard camera</h1></header>
   <p role="status">{reply?'Show this code to your computer’s webcam after clicking Scan phone reply.':message}</p>
   {reply&&<>
-    <QRCodeSVG level="L" value={reply} size={450} marginSize={4}/>
+    <QRCodeSVG level="M" value={reply} size={450} marginSize={4}/>
     <details><summary>No computer camera? Copy the reply</summary>
       <p>Transfer this one-time reply to your own computer using a shared clipboard or private message. Paste it in the exercise and click Connect.</p>
       <textarea readOnly aria-label="Pairing reply" value={reply} onFocus={e=>e.target.select()}/>
@@ -41,4 +41,5 @@ function Phone(){
   </>}
  </main>;
 }
+window.addEventListener('hashchange',()=>location.reload());
 createRoot(document.getElementById('app')).render(<Phone/>);

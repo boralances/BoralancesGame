@@ -22,26 +22,28 @@ async function readQR(page){
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--enable-unsafe-swiftshader']});
  try{
  const ctx=await browser.newContext({permissions:['camera']});
- const desktop=await ctx.newPage(),phone=await ctx.newPage();
+ const mobile=await browser.newContext({permissions:['camera'],viewport:{width:390,height:844}});
+ const desktop=await ctx.newPage(),phone=await mobile.newPage();
  for(const p of [desktop,phone]){
   p.setDefaultTimeout(18000);
   p.on('pageerror',e=>console.error(e.message.slice(0,190)));
   p.on('console',m=>{if(['error','warning'].includes(m.type())) console.log(m.text().slice(0,150))});
   await p.route('https://keycraft.test/**',route=>{
    const name=new URL(route.request().url()).pathname.split('/').pop();
-   if(['index.html','phone.html'].includes(name))return route.fulfill({path:'publish/'+name,contentType:'text/html; charset=utf-8'});
+   if(['Duo.html','DuoW.html'].includes(name))return route.fulfill({path:'publish/'+name,contentType:'text/html; charset=utf-8'});
    console.error('Unexpected external asset',name);return route.abort();
   });
  }
  try{
- await desktop.goto('https://keycraft.test/class/index.html#/writing/writing-p1-c1');
+ await desktop.goto('https://keycraft.test/class/Duo.html#/writing/writing-p1-c1');
  await desktop.getByText('Pair phone',{exact:true}).click();
  await desktop.getByText('Scan phone reply',{exact:true}).waitFor();
  const url=await readQR(desktop);
- assert(url.startsWith('https://keycraft.test/class/phone.html#KC1.'));
+ assert(url.startsWith('https://keycraft.test/class/DuoW.html#KC2~'));
  await phone.goto(url);
  await phone.getByText('Copy reply',{exact:true}).waitFor({state:'attached'});
  const answer=await readQR(phone);
+ console.log('QR character counts',url.length,answer.length);
  assert.equal(answer,await phone.locator('textarea').inputValue());
  if(process.argv.includes('--paste')){
    await desktop.getByLabel('Phone reply',{exact:true}).fill(answer);
@@ -55,7 +57,7 @@ async function readQR(page){
      const img=new Image();img.src='data:image/svg+xml;base64,'+btoa(svg);
      await img.decode();
      const ctx=canvas.getContext('2d');
-     const draw=()=>{ctx.fillStyle='#444';ctx.fillRect(0,0,1280,720);ctx.drawImage(img,360,80,560,560)};
+     const draw=()=>{ctx.fillStyle='#444';ctx.fillRect(0,0,1280,720);ctx.filter='blur(0.8px)';ctx.drawImage(img,490,210,300,300)};
      navigator.mediaDevices.getUserMedia=async()=>{
        const stream=canvas.captureStream(12);
        draw();const timer=setInterval(()=>{if(stream.active)draw();else clearInterval(timer)},100);

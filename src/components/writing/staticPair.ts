@@ -1,13 +1,17 @@
+import {compactSDP,expandSDP} from './compactSDP';
 import type {Tip} from './fingers';
 
 // The URL fragment stays in the browser. It contains the offer, never camera frames.
 export async function packSDP(sdp:string){
+ const short=compactSDP(sdp);
+ if(short&&short.length<1800)return short;
  const stream=new Blob([sdp]).stream().pipeThrough(new CompressionStream('gzip'));
  const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
  if(bytes.length>1600)throw Error('Too many network interfaces. Disconnect unused VPNs and retry.');
  return 'KC1.'+btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 }
 export async function unpackSDP(code:string){
+ if(code.startsWith("KC2~"))return expandSDP(code);
  if(!/^KC1\.[\w-]{10,2200}$/.test(code))throw Error('Invalid pairing code');
  const bytes=Uint8Array.from(atob(code.slice(4).replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
  const sdp=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
@@ -61,7 +65,7 @@ export function staticPair(offer:string|null,share:(code:string)=>void,status:(s
  start().catch(()=>fail('Could not prepare pairing. Check WebRTC and scan a fresh code.'));
  return {close,
    async accept(code:string){
-     if(closed||peer.signalingState!=='have-local-offer')return;
+     if(closed||peer.signalingState!=='have-local-offer')throw Error('Expired');
      await peer.setRemoteDescription({type:'answer',sdp:await unpackSDP(code.trim())});
    },
    send(tips:Tip[]){if(channel?.readyState==='open'&&channel.bufferedAmount<3000)channel.send(JSON.stringify(tips))}
