@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
 } from '@/data/computeItLevels';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { playError, playLessonComplete, playStepSuccess } from '@/lib/audio';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
 const TILE_STYLES: Record<TileColor, string> = {
@@ -94,6 +95,19 @@ interface Fault {
   pressedDir: ComputeDir;
 }
 
+const NO_LEVELS: number[] = [];
+
+/** Knocks the board sideways and washes it red. Runs on the compositor, without a React render. */
+function shakeBoard(board: HTMLElement | null) {
+  board?.animate(
+    [0, -6, 5, -3, 0].map((x) => ({ transform: `translateX(${x}px)` })),
+    { duration: 300, easing: 'ease-out' }
+  );
+  board
+    ?.querySelector('[data-fault-wash]')
+    ?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
+}
+
 const FAULT_HIGHLIGHT_MS = 6000;
 const GRID_GAP_PX = 8;
 
@@ -104,12 +118,11 @@ export function ComputeItArena() {
   const recordComputeItWin = useGameStore((s) => s.recordComputeItWin);
   const cpuSymbols = useGameStore((s) => s.cpuSymbols);
   const toggleCpuSymbols = useGameStore((s) => s.toggleCpuSymbols);
-  const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const still = useReducedMotion();
 
   const safeSound = hydrated ? soundEnabled : true;
-  const safeDone = hydrated ? computeItCompleted ?? [] : [];
+  const safeDone = hydrated ? computeItCompleted ?? NO_LEVELS : NO_LEVELS;
   const symbols = hydrated ? cpuSymbols : true;
-  const stillOrb = hydrated && reducedMotion;
 
   const [levelIdx, setLevelIdx] = useState(0);
   const level=useMemo(()=>getCPU(levelIdx+1),[levelIdx]);
@@ -119,7 +132,6 @@ export function ComputeItArena() {
   const [pos, setPos] = useState(level.start);
   const [trail, setTrail] = useState<string[]>([`${level.start.x},${level.start.y}`]);
   const [wrongMsg, setWrongMsg] = useState<string | null>(null);
-  const [errorFlash, setErrorFlash] = useState(false);
   const [guidedMode, setGuidedMode] = useState(false);
   const [won, setWon] = useState<{ earnedXp: number; earnedGems: number } | null>(null);
 
@@ -128,6 +140,8 @@ export function ComputeItArena() {
   const [faultLit, setFaultLit] = useState(false);
   const faultTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const programRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [activeBar, setActiveBar] = useState<{ top: number; height: number } | null>(null);
 
   const clearFault = useCallback(() => {
     clearTimeout(faultTimer.current);
@@ -195,23 +209,20 @@ export function ComputeItArena() {
         }
       } else {
         playError(safeSound);
-        if (!guidedMode) {
-          setFault({
-            failedStep: stepIdx,
-            failedLineId: expected.lineId,
-            expectedDir: expected.expectedDir,
-            pressedDir: dir,
-          });
-        }
+        setFault({
+          failedStep: stepIdx,
+          failedLineId: expected.lineId,
+          expectedDir: expected.expectedDir,
+          pressedDir: dir,
+        });
         setWrongMsg('Wrong move! CPU reset to start — trace the code carefully.');
-        setErrorFlash(true);
-        setTimeout(() => setErrorFlash(false), 350);
+        if (!still) shakeBoard(boardRef.current);
         setStepIdx(0);
         setPos(level.start);
         setTrail([`${level.start.x},${level.start.y}`]);
       }
     },
-    [race, won, trace, stepIdx, safeSound, recordComputeItWin, level.id, level.start, guidedMode, clearFault]
+    [race, won, trace, stepIdx, safeSound, recordComputeItWin, level.id, level.start, still, clearFault]
   );
 
   useEffect(() => {
@@ -261,10 +272,37 @@ export function ComputeItArena() {
     const line = panel?.querySelector(`[data-line="${focusLineId}"]`);
     if (!panel || !line) return;
     const offset = line.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    panel.scrollTop += offset - panel.clientHeight / 2;
-  }, [focusLineId, stepIdx, level]);
+    panel.scrollTo({
+      top: panel.scrollTop + offset - panel.clientHeight / 2,
+      behavior: still ? 'instant' : 'smooth',
+    });
+  }, [focusLineId, stepIdx, level, still]);
 
-  function inspectFault() {
+  // Long lines wrap on a phone, so the bar takes the size of the line it lands on.
+  useLayoutEffect(() => {
+    const panel = programRef.current;
+    if (!panel) return;
+    const measure = () => {
+      const line = panel.querySelector<HTMLElement>(`[data-line="${activeLineId}"]`);
+      setActiveBar((prev) => {
+        if (!line) return null;
+        const next = { top: line.offsetTop, height: line.offsetHeight };
+        return prev?.top === next.top && prev.height === next.height ? prev : next;
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [activeLineId, level]);
+
+  const selectLevel = useCallback((idx: number) => {
+    setRace(null);
+    resetLevel();
+    setLevelIdx(idx);
+  }, [resetLevel]);
+
+  function highlightFault() {
     clearTimeout(faultTimer.current);
     setFaultShown(true);
     setFaultLit(true);
@@ -343,8 +381,16 @@ export function ComputeItArena() {
 
             <div
               ref={programRef}
-              className="max-h-[40vh] overflow-auto rounded-xl bg-[#080d1a] border border-white/10 p-4 font-mono text-sm space-y-1"
+              className="relative max-h-[40vh] overflow-auto rounded-xl bg-[#080d1a] border border-white/10 p-4 font-mono text-sm space-y-1"
             >
+              {activeBar && (
+                <div
+                  aria-hidden="true"
+                  data-active-line
+                  className={`pointer-events-none absolute inset-x-4 top-0 !m-0 rounded-lg border-l-4 border-amber-400 bg-amber-400/20 ${still ? '' : 'cpu-line-glide'}`}
+                  style={{ height: activeBar.height, transform: `translate3d(0, ${activeBar.top}px, 0)` }}
+                />
+              )}
               {level.codeLines.map((line, idx) => {
                 const isFault = line.lineId === faultLineId;
                 const isActive = !isFault && line.lineId === activeLineId;
@@ -353,11 +399,11 @@ export function ComputeItArena() {
                     key={`${line.lineId}-${idx}`}
                     data-line={line.lineId}
                     style={{ paddingLeft: `${line.indent * 18 + 10}px` }}
-                    className={`py-1.5 pr-3 rounded-lg transition flex items-center justify-between ${
+                    className={`relative py-1.5 pr-3 rounded-lg flex items-center justify-between ${
                       isFault
                         ? 'bg-rose-500/25 border-l-4 border-rose-400 text-rose-100 font-bold'
                         : isActive
-                        ? 'bg-amber-400/20 border-l-4 border-amber-400 text-amber-100 font-bold'
+                        ? 'text-amber-100 font-bold'
                         : 'text-slate-300'
                     }`}
                   >
@@ -388,11 +434,11 @@ export function ComputeItArena() {
                     type="button"
                     onClick={(e) => {
                       blurOnClick(e);
-                      inspectFault();
+                      highlightFault();
                     }}
                     className="studio-tool flex items-center gap-1.5"
                   >
-                    <SearchCode className="w-3.5 h-3.5" aria-hidden="true" /> Inspect fault line
+                    <SearchCode className="w-3.5 h-3.5" aria-hidden="true" /> Highlight fault line
                   </button>
                 )}
                 {canInspect && faultShown && (
@@ -415,6 +461,9 @@ export function ComputeItArena() {
                     <span className="flex items-center gap-0.5"><Gem className="w-3.5 h-3.5 text-sky-300" />+{won.earnedGems}</span>
                   </span>
                 </div>
+                {levelIdx === CPU_COUNT - 1 && (
+                  <p className="text-sm text-emerald-100">That was the last level. Pick any other one from the library below.</p>
+                )}
                 {levelIdx < CPU_COUNT - 1 && (
                   <button
                     type="button"
@@ -472,10 +521,14 @@ export function ComputeItArena() {
 
         {/* Colored Grid Board */}
         <div
-          className={`lg:col-span-7 duo-card p-6 flex flex-col items-center justify-center gap-4 transition ${
-            errorFlash ? 'cpu-fault ring-2 ring-rose-500 border-rose-400/80' : ''
-          }`}
+          ref={boardRef}
+          className="relative lg:col-span-7 duo-card p-6 flex flex-col items-center justify-center gap-4"
         >
+          <div
+            data-fault-wash
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] bg-rose-500/20 opacity-0 ring-2 ring-rose-500"
+          />
           <div
             className="relative grid w-full max-w-md aspect-square"
             style={{
@@ -491,7 +544,7 @@ export function ComputeItArena() {
                 width: cellSize,
                 height: cellSize,
                 transform: `translate3d(${orbOffset(pos.x)}, ${orbOffset(pos.y)}, 0)`,
-                transition: stillOrb ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transition: still ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
               <div className="w-[55%] aspect-square rounded-full bg-white shadow-[0_0_22px_white] border-4 border-violet-300 flex items-center justify-center">
@@ -508,7 +561,7 @@ export function ComputeItArena() {
                 return (
                   <div
                     key={`${x}-${y}`}
-                    className={`relative rounded-2xl border-2 flex items-center justify-center transition ${TILE_STYLES[col]}`}
+                    className={`relative rounded-2xl border-2 flex items-center justify-center ${TILE_STYLES[col]}`}
                   >
                     {symbols && col !== 'slate' && !isHere && (
                       <ColorGlyph color={col} className={`w-[38%] h-[38%] ${GLYPH_TINTS[col]}`} />
@@ -522,7 +575,9 @@ export function ComputeItArena() {
                         }
                       />
                     )}
-                    {isHere && <span key={stepIdx} className="cpu-glow"/>}
+                    {isHere && stepIdx > 0 && !still && (
+                      <span key={stepIdx} aria-hidden="true" className="cpu-ripple" />
+                    )}
                   </div>
                 );
               })
@@ -539,11 +594,12 @@ export function ComputeItArena() {
         </div>
       </div>
 
-      <CpuLibrary levelIdx={levelIdx} done={safeDone} select={idx=>{setRace(null);resetLevel();setLevelIdx(idx)}}/>
+      <CpuLibrary levelIdx={levelIdx} done={safeDone} select={selectLevel}/>
     </div>
   );
 }
-function CpuLibrary({levelIdx,done,select}:{levelIdx:number;done:number[];select:(idx:number)=>void}){
+/** Memoised: its fifty buttons must not re-render on every move. */
+const CpuLibrary=memo(function CpuLibrary({levelIdx,done,select}:{levelIdx:number;done:number[];select:(idx:number)=>void}){
  const [q,search]=useState(''),[tier,choose]=useState(Math.floor(levelIdx/50));
  useEffect(()=>{choose(Math.floor(levelIdx/50));search('')},[levelIdx]);
  const results=useMemo(()=>Array.from({length:CPU_COUNT},(_,i)=>cpuMeta(i+1)).filter(l=>q.trim()?(/^\d+$/.test(q.trim())?l.id===+q:l.title.toLowerCase().includes(q.toLowerCase())):l.tier===cpuTiers[tier]),[q,tier]);
@@ -556,7 +612,7 @@ function CpuLibrary({levelIdx,done,select}:{levelIdx:number;done:number[];select
  {results.length>50&&<><button disabled={!page} onClick={()=>go(page-1)}>Previous</button><button disabled={(page+1)*50>=results.length} onClick={()=>go(page+1)}>Next</button></>}
  </div>
  <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">{results.slice(page*50,page*50+50).map(l=><button key={l.id} title={l.title} onClick={()=>select(l.id-1)} className={'rounded-lg py-2 text-sm border '+(l.id===levelIdx+1?'bg-violet-600 border-violet-300':done.includes(l.id)?'border-emerald-500 text-emerald-200':l.id%25===0?'border-amber-400 text-amber-200':'bg-slate-800 border-slate-600')}>{done.includes(l.id)&&<Check className="inline w-3"/>}{l.id}</button>)}</div>{!results.length&&'No matching levels'}</section>
-}
+});
 
 function RaceClock({start,end}:{start:number;end:number}){
  const [now,tick]=useState(start);

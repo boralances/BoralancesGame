@@ -4,7 +4,7 @@ import {useEffect} from 'react';
 import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {ContactShadows} from '@react-three/drei';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges, Grid, Line, OrbitControls, TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type {
@@ -16,12 +16,35 @@ import type {
   ModalTransformState,
   ShadingMode,
 } from './types';
+import { snapPosition, snapScale, type GuideSnap } from './guideSnap';
+import { shadeReference } from './referenceModel';
 import { VIEWPORT_OVERLAY, type CaptureFn } from './snapshot';
+import { StudioEnvironment } from './StudioEnvironment';
 
 export type HandleTool = 'grab' | 'scale' | 'rotate';
 export type ViewRequest = { action:'selection' | 'all' | 'preset' };
 export type LightingPreset = 'studio' | 'clay' | 'neon';
+
+/** The presets were balanced without reflections, so these stay low. Solid and wireframe get none. */
+const REFLECTIONS: Record<LightingPreset, number> = { studio: 0.4, clay: 0.3, neon: 0.25 };
+
+/** Plain blending fades highlights with the surface. Here reflections stay bright, as on real glass. */
+const keepReflections: THREE.Material['onBeforeCompile'] = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <opaque_fragment>',
+    `diffuseColor.a = clamp(diffuseColor.a + max(totalSpecular.r, max(totalSpecular.g, totalSpecular.b)), 0.0, 1.0);
+    #include <opaque_fragment>`
+  );
+};
+
 interface BlenderViewportProps {
+  /** Finds the guide part a dragged object is pulled onto. Left out when guide snapping is off. */
+  snapTarget?: (mesh: BlenderMesh) => BlenderMesh | undefined;
+  guideCue: GuideSnap['cue'];
+  onGuideCue: (cue: GuideSnap['cue']) => void;
+  reducedMotion: boolean;
+  /** The opened reference model, or null. */
+  reference: THREE.Group | null;
   tool: HandleTool | null;
   snap: boolean;
   request: ViewRequest;
@@ -50,15 +73,47 @@ const CAMERA_TARGETS: Record<CameraPreset, [number, number, number]> = {
   top: [0, 7.2, 0.01],
 };
 
-function CameraRig({preset,request,modelRef,selected,orbitEnabled}: {
+const VIEW_CHANGE_SECONDS = 0.24;
+
+interface CameraMove {
+  elapsed: number;
+  fromTarget: THREE.Vector3;
+  toTarget: THREE.Vector3;
+  from: THREE.Spherical;
+  to: THREE.Spherical;
+}
+
+const scratchOffset = new THREE.Vector3();
+const scratchSpherical = new THREE.Spherical();
+
+/** Travels around the target instead of through it. `t` is 0 to 1. */
+function placeCamera(camera: THREE.Camera, target: THREE.Vector3, move: CameraMove, t: number) {
+  const { lerp } = THREE.MathUtils;
+  target.lerpVectors(move.fromTarget, move.toTarget, t);
+  scratchSpherical.set(
+    lerp(move.from.radius, move.to.radius, t),
+    lerp(move.from.phi, move.to.phi, t),
+    lerp(move.from.theta, move.to.theta, t)
+  );
+  camera.position.copy(target).add(scratchOffset.setFromSpherical(scratchSpherical));
+}
+
+function CameraRig({preset,request,modelRef,selected,transforming,gizmoDragging,reducedMotion}: {
   preset:CameraPreset;
   request:ViewRequest;
   modelRef:BlenderViewportProps['modelRef'];
   selected:React.RefObject<THREE.Group|null>;
-  orbitEnabled:boolean;
+  transforming:boolean;
+  gizmoDragging:boolean;
+  reducedMotion:boolean;
 }) {
   const orbit=useRef<React.ElementRef<typeof OrbitControls>>(null);
   const {camera}=useThree();
+  const move=useRef<CameraMove|null>(null);
+  const placed=useRef(false);
+  const instant=useRef(reducedMotion);
+  instant.current=reducedMotion;
+  const cancelMove=useCallback(()=>{ move.current=null; },[]);
   React.useLayoutEffect(()=>{
     const controls=orbit.current;
     if(!controls || !(camera instanceof THREE.PerspectiveCamera)) return;
@@ -72,14 +127,53 @@ function CameraRig({preset,request,modelRef,selected,orbitEnabled}: {
     const fov=THREE.MathUtils.degToRad(camera.fov/2);
     const halfAngle=Math.min(fov,Math.atan(Math.tan(fov)*camera.aspect));
     const distance=sphere ? Math.max(0.45,1.22*sphere.radius/Math.sin(halfAngle)) : 7;
-    camera.far=Math.max(1000,distance*5);
-    camera.near=Math.min(0.1,distance/100);
+    // One undamped update drops the leftover spin of an earlier drag, which would bend the path.
+    controls.enableDamping=false;
+    controls.update();
+    controls.enableDamping=true;
+    const next:CameraMove={
+      elapsed:0,
+      fromTarget:controls.target.clone(),
+      toTarget:center,
+      from:new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target)),
+      to:new THREE.Spherical().setFromVector3(direction.normalize().multiplyScalar(distance)).makeSafe(),
+    };
+    // Turn the short way round.
+    const turn=next.to.theta-next.from.theta;
+    next.to.theta-=Math.round(turn/(2*Math.PI))*2*Math.PI;
+    const furthest=Math.max(distance,next.from.radius);
+    camera.far=Math.max(1000,furthest*5);
+    camera.near=Math.min(0.1,Math.min(distance,next.from.radius)/100);
     camera.updateProjectionMatrix();
-    controls.target.copy(center);
-    camera.position.copy(center).addScaledVector(direction.normalize(),distance);
+    if(placed.current&&!instant.current){
+      move.current=next;
+      return;
+    }
+    placed.current=true;
+    move.current=null;
+    placeCamera(camera,controls.target,next,1);
     controls.update();
   },[camera,preset,request,modelRef,selected]);
-  return <OrbitControls ref={orbit} makeDefault enabled={orbitEnabled} enableDamping dampingFactor={0.12} minDistance={0.15}/>;
+
+  useFrame((_,delta)=>{
+    const active=move.current,controls=orbit.current;
+    if(!active||!controls) return;
+    if(gizmoDragging){ move.current=null; return; }
+    // G, R or S right after a view key needs the final view at once.
+    active.elapsed=transforming||instant.current?VIEW_CHANGE_SECONDS:active.elapsed+Math.min(delta,0.05);
+    const t=Math.min(1,active.elapsed/VIEW_CHANGE_SECONDS);
+    placeCamera(camera,controls.target,active,1-(1-t)**3);
+    controls.update();
+    if(t===1) move.current=null;
+  });
+
+  return <OrbitControls ref={orbit} makeDefault enabled={!transforming&&!gizmoDragging} onStart={cancelMove} enableDamping dampingFactor={0.12} minDistance={0.15}/>;
+}
+
+/** Draws an opened model. It has no `owner`, so exports skip it and clicks go through it. */
+function Reference({object,shading}:{object:THREE.Group;shading:ShadingMode}) {
+  useEffect(()=>shadeReference(object,shading),[object,shading]);
+  return <primitive object={object} dispose={null}/>;
 }
 
 /** Drawing and copying happen in one task, so the canvas does not need preserveDrawingBuffer. */
@@ -91,7 +185,7 @@ function CaptureBridge({ captureRef }: { captureRef: BlenderViewportProps['captu
       if (gl.getContext().isContextLost()) return null;
       const hidden: THREE.Object3D[] = [];
       scene.traverse((object) => {
-        const isOverlay = object.userData.viewportOverlay || 'isTransformControlsRoot' in object;
+        const isOverlay = object.userData.viewportOverlay || 'isTransformControls' in object;
         if (isOverlay && object.visible) hidden.push(object);
       });
       const copy = document.createElement('canvas');
@@ -256,6 +350,15 @@ function MeshNode({
     };
   }, [shading, isSelected, mesh.color, mesh.roughness, mesh.metalness, mesh.shadeSmooth, mesh.type, xray]);
 
+  const isGlass = mesh.finish === 'Glass';
+  const finishProps = isGlass
+    ? { transparent: true, opacity: 0.4, depthWrite: false, ...(shading === 'material' ? { onBeforeCompile: keepReflections } : {}) }
+    : mesh.finish === 'Emissive Neon'
+    ? { emissive: mesh.color, emissiveIntensity: 1.6 }
+    : {};
+  // A new key swaps the material, because a changed onBeforeCompile alone does not recompile it.
+  const materialKey = isGlass && shading === 'material' ? 'glass' : 'standard';
+
   const renderExtrusionBox = (
     normal: FaceNormalTuple,
     prior: number,
@@ -280,10 +383,9 @@ function MeshNode({
       <mesh key={key} onClick={handleClick} position={pos} castShadow receiveShadow>
         <boxGeometry args={dims} />
         <meshStandardMaterial
+          key={isPreview ? 'preview' : materialKey}
           {...materialProps}
-          color={isPreview ? '#fb923c' : materialProps.color}
-          opacity={isPreview ? 0.85 : 1}
-          transparent={isPreview}
+          {...(isPreview ? { color: '#fb923c', opacity: 0.85, transparent: true } : finishProps)}
         />
         {isEditSelected && <Edges userData={VIEWPORT_OVERLAY} color="#ff9900" scale={1.005} />}
       </mesh>
@@ -324,7 +426,7 @@ function MeshNode({
     <>
       <mesh userData={{owner:mesh.id}} castShadow receiveShadow onClick={isModifierCopy ? undefined : handleClick}>
         {mesh.type==="cube"&&(mesh.bevel||mesh.subdivide)?<Rounded sub={!!mesh.subdivide}/>:renderGeometry(mesh.type,mesh.subdivide)}
-        <meshStandardMaterial {...materialProps} {...(mesh.finish==='Glass'?{transparent:true,opacity:.4,depthWrite:false}:mesh.finish==='Emissive Neon'?{emissive:mesh.color,emissiveIntensity:1.6}:{})} />
+        <meshStandardMaterial key={materialKey} {...materialProps} {...finishProps} />
         {!isModifierCopy && isSelected && shading !== 'wireframe' && (
           <Edges
             userData={VIEWPORT_OVERLAY}
@@ -478,6 +580,8 @@ function AxisGuideline({
 
 export function BlenderViewport({
   tool, snap, request, onTransform,
+  snapTarget, guideCue, onGuideCue,
+  reducedMotion, reference,
   modelRef,
   captureRef,
   showGrid,
@@ -505,6 +609,26 @@ export function BlenderViewport({
 
   const selectedMesh = meshes.find((m) => m.id === selectedMeshId) ?? null;
 
+  /** The gizmo rewrites the object from its start pose on every move, so correcting it here is safe. */
+  const pullToGuide = (axis: string | null) => {
+    const object = selected.current;
+    if (!object || !selectedMesh || !snapTarget || !axis || tool === 'rotate') return;
+    const target = snapTarget({ ...selectedMesh, position: object.position.toArray() });
+    if (!target) {
+      onGuideCue(null);
+      return;
+    }
+    const axes = [0, 1, 2].filter((i) => axis.includes('XYZ'[i]));
+    // With grid steps on, reach half a step so the guide is never between two stops.
+    const result =
+      tool === 'grab'
+        ? snapPosition(object.position.toArray(), target, axes, snap ? 0.125 : undefined)
+        : snapScale(object.scale.toArray(), target, axes, axis.includes('XYZ'));
+    if (tool === 'grab') object.position.fromArray(result.value);
+    else object.scale.fromArray(result.value);
+    onGuideCue(result.cue);
+  };
+
   return (
     <Canvas
       shadows
@@ -517,6 +641,7 @@ export function BlenderViewport({
         args={[lightingPreset === 'clay' ? '#1c202a' : lightingPreset === 'neon' ? '#0b0e1a' : '#141822']}
       />
 
+      <StudioEnvironment intensity={shading === 'material' ? REFLECTIONS[lightingPreset] : 0} />
       <hemisphereLight
         args={
           lightingPreset === 'clay'
@@ -567,7 +692,13 @@ export function BlenderViewport({
       <Line points={[[0, 0, 0], [0, 3.2, 0]]} color="#2563eb" lineWidth={1.2} transparent opacity={0.45} />
 
       <ContactShadows position={[0,-.035,0]} opacity={.38} scale={14} resolution={256} blur={2} far={5}/>
-      {guide?.map(m=><mesh userData={VIEWPORT_OVERLAY} key={m.id} position={m.position} rotation={m.rotation} scale={m.scale} raycast={()=>{}}>{renderGeometry(m.type)}<meshBasicMaterial color="#62ecff" wireframe transparent opacity={.22} depthWrite={false}/></mesh>)}
+      {guide?.map(m=>{
+        const snapped=guideCue?.guideId===m.id;
+        return <mesh userData={VIEWPORT_OVERLAY} key={m.id} position={m.position} rotation={m.rotation} scale={m.scale} raycast={()=>{}}>
+          {renderGeometry(m.type)}
+          <meshBasicMaterial color={snapped?'#5ff5ca':'#62ecff'} wireframe transparent opacity={snapped?.85:.22} depthWrite={false}/>
+        </mesh>;
+      })}
       <group ref={modelRef}>
       {meshes.map((mesh) => (
         <MeshNode
@@ -593,7 +724,7 @@ export function BlenderViewport({
           onSelectFace={onSelectFace}
         />
       ))}
-
+      {reference && <Reference object={reference} shading={shading} />}
       </group>
       {/* Active Transform / Extrude Axis Guideline */}
       {selectedMesh && modalTransform && (
@@ -605,15 +736,17 @@ export function BlenderViewport({
       )}
 
       <CaptureBridge captureRef={captureRef} />
-      <CameraRig preset={cameraPreset} request={request} selected={selected} modelRef={modelRef} orbitEnabled={!modalTransform && !gizmoDragging} />
+      <CameraRig preset={cameraPreset} request={request} selected={selected} modelRef={modelRef} transforming={!!modalTransform} gizmoDragging={gizmoDragging} reducedMotion={reducedMotion} />
       {selectedMesh && selectedObj && !selectedMesh.hidden && tool && !modalTransform && mode==='object' && (
         <TransformControls key={selectedMesh.id}
           object={selectedObj}
           mode={tool==='grab'?'translate':tool} size={0.85}
           translationSnap={snap?0.25:null} rotationSnap={snap?Math.PI/12:null} scaleSnap={snap?0.1:null}
           onMouseDown={() => setGizmoDragging(true)}
+          onObjectChange={(e)=>pullToGuide((e?.target as {axis?:string|null}|undefined)?.axis??null)}
           onMouseUp={()=>{
             setGizmoDragging(false);
+            onGuideCue(null);
             const obj=selected.current;
             if(!obj) return;
             const {x,y,z}=obj.rotation;
