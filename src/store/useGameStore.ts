@@ -1,5 +1,6 @@
 'use client';
 
+import type { CapstoneWork } from '@/engines/capstone/work';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -34,7 +35,7 @@ const HISTORY_DAYS = 120;
 const DEFAULT_ORDER: TrackId[] = ['blender', 'blueprints', 'coding', 'writing'];
 export const HEART_REGEN_MS = 5 * 60 * 1000;
 
-interface GameState {
+export interface GameState {
   xp: number;
   todayXp: number;
   dailyXpGoal: number;
@@ -106,6 +107,7 @@ interface GameState {
   claimedDailyQuestIds: string[];
   portfolioSnapshots: PortfolioSnapshot[];
   capstoneStages: Record<string, number[]>;
+  capstoneWork: Record<string, CapstoneWork>;
   cpuSymbols: boolean;
 
   ensureToday: () => void;
@@ -113,6 +115,8 @@ interface GameState {
   addSnapshot: (title: string, dataUrl: string) => boolean;
   removeSnapshot: (id: string) => void;
   completeCapstoneStage: (projectId: string, stage: number) => { xp: number; gems: number } | null;
+  /** Keep what the player built in a stage, merged over earlier stages. */
+  saveCapstoneWork: (projectId: string, work: CapstoneWork) => void;
   toggleCpuSymbols: () => void;
 
   detectOsOnce: () => void;
@@ -365,6 +369,7 @@ export const useGameStore = create<GameState>()(
       claimedDailyQuestIds: [],
       portfolioSnapshots: [],
       capstoneStages: {},
+      capstoneWork: {},
       cpuSymbols: true,
 
       ensureToday: () => {
@@ -397,6 +402,14 @@ export const useGameStore = create<GameState>()(
       removeSnapshot: (id) =>
         set((s) => ({ portfolioSnapshots: s.portfolioSnapshots.filter((shot) => shot.id !== id) })),
 
+      saveCapstoneWork: (projectId, work) =>
+        set((s) => ({
+          // The JSON round trip drops the editor callbacks attached to Blueprint nodes.
+          capstoneWork: {
+            ...s.capstoneWork,
+            [projectId]: { ...s.capstoneWork[projectId], ...JSON.parse(JSON.stringify(work)) },
+          },
+        })),
       completeCapstoneStage: (projectId, stage) => {
         const s = get();
         const done = s.capstoneStages[projectId] ?? [];
