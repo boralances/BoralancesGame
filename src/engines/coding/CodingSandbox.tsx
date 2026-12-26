@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react';
 import type * as MonacoTypes from 'monaco-editor';
-import { Code2, RotateCcw } from 'lucide-react';
+import { Code2, GitCompare, RotateCcw } from 'lucide-react';
 import type { CodingEditorState, CodingInitialFile } from './types';
 import {LanguageLogo} from '@/components/icons/LanguageLogo';
 import RunLab from './RunLab';
+import { CompareEditor } from '@/components/ide/CompareEditor';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 
@@ -47,7 +48,12 @@ export default function CodingSandbox({
   const activeFontSize = localFontSize ?? safeFontSize;
   const file = initialFile ?? DEFAULT_FILE;
   const [buffer,setBuffer] = useState(file.code);
-  useEffect(() => setBuffer(file.code),[file]);
+  const [comparing, setComparing] = useState(false);
+  // Keyed on the content, so a parent that rebuilds an equal file object keeps the user's code.
+  useEffect(() => {
+    setBuffer(file.code);
+    setComparing(false);
+  }, [file.filename, file.code, resetSignal]);
   const live=file.language!=='css';
   const results = live?undefined:file.test?.(buffer);
   const editorRef = useRef<MonacoTypes.editor.IStandaloneCodeEditor | null>(null);
@@ -116,6 +122,9 @@ export default function CodingSandbox({
 
   const handleMount: OnMount = (editor) => {
     editorRef.current = editor;
+    editor.onDidDispose(() => {
+      if (editorRef.current === editor) editorRef.current = null;
+    });
     editor.setPosition({
       lineNumber: file.initialCursorLine,
       column: file.initialCursorColumn ?? 1,
@@ -160,9 +169,15 @@ export default function CodingSandbox({
       column: file.initialCursorColumn ?? 1,
     });
     editor.focus();
-  }, [file.code, file.initialCursorLine, file.initialCursorColumn, resetSignal]);
+  }, [file.filename, file.code, file.initialCursorLine, file.initialCursorColumn, resetSignal]);
+
+  const toggleCompare = () => {
+    if (comparing) requestAnimationFrame(() => editorRef.current?.focus());
+    setComparing(!comparing);
+  };
 
   const handleReset = () => {
+    setComparing(false);
     const editor = editorRef.current;
     if (!editor) return;
     const model = editor.getModel();
@@ -173,14 +188,15 @@ export default function CodingSandbox({
       lineNumber: file.initialCursorLine,
       column: file.initialCursorColumn ?? 1,
     });
-    editor.focus();
+    // After the diff is gone: a hidden editor cannot take focus.
+    requestAnimationFrame(() => editorRef.current?.focus());
   };
 
   return (
     <div className="code-room flex flex-col w-full h-full bg-[#0b1020]">
       {/* VS Code Studio Tab Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#0f1629] border-b border-white/10 select-none">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3 px-3 py-1.5 bg-[#0f1629] border-b border-white/10 select-none">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-t-lg bg-[#0b1020] border-t border-x border-emerald-400/35 text-xs font-mono font-semibold text-emerald-200">
             <Code2 className="w-3.5 h-3.5 text-emerald-400" />
             <span>{file.filename}</span>
@@ -202,7 +218,23 @@ export default function CodingSandbox({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          <button
+            type="button"
+            aria-pressed={comparing}
+            onClick={(e) => {
+              blurOnClick(e);
+              toggleCompare();
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono border transition ${
+              comparing
+                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+            }`}
+          >
+            <GitCompare className="w-3 h-3" />
+            {comparing ? 'Back to editing' : 'Compare with Starter'}
+          </button>
           <button
             type="button"
             onClick={(e) => {
@@ -255,11 +287,12 @@ export default function CodingSandbox({
           </button>
           <button
             type="button"
+            disabled={comparing}
             onClick={(e) => {
               blurOnClick(e);
               editorRef.current?.getAction('editor.action.formatDocument')?.run();
             }}
-            className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-mono text-cyan-200 border border-cyan-400/35"
+            className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-mono text-cyan-200 border border-cyan-400/35 disabled:opacity-40"
           >
             Format
           </button>
@@ -277,7 +310,7 @@ export default function CodingSandbox({
         </div>
       </div>
 
-      {live&&<RunLab file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")}/>}
+      {live&&<RunLab key={file.filename+'\n'+file.code} file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")}/>}
       {results && <div className="border-b border-white/10 bg-slate-900 p-3">
         <div className="text-xs font-bold text-cyan-200 mb-2">Function tests · {results.filter(r=>r.value===r.expected).length} / {results.length} passed</div>
         <div className="flex flex-wrap gap-2">
@@ -288,7 +321,21 @@ export default function CodingSandbox({
         </div>
       </div>}
        {/* Real Monaco Editor */}
-      <div data-guide="editor" className="flex-1 min-h-0">
+      <div data-guide="editor" className="flex-1 min-h-0 relative">
+        {/* The editor stays mounted under the diff: validation, cursor and undo all live in it. */}
+        {comparing && (
+          <div className="absolute inset-0 z-10">
+            <CompareEditor
+              original={file.code}
+              modified={buffer}
+              language={file.language}
+              fontSize={activeFontSize}
+              wordWrap={wordWrapEnabled}
+              beforeMount={handleBeforeMount}
+            />
+          </div>
+        )}
+        <div className="h-full" style={{ visibility: comparing ? 'hidden' : 'visible' }}>
         <Editor
           height="100%"
           language={file.language}
@@ -311,6 +358,7 @@ export default function CodingSandbox({
             detectIndentation:false,
           }}
         />
+        </div>
       </div>
 
       {/* VS Code Bottom Status Bar */}
