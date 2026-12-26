@@ -932,3 +932,23 @@ html[data-reduced-motion="true"] .kc-node, html[data-reduced-motion="true"] .kc-
 @keyframes sproutWave {to{transform:rotate(35deg) translateY(-7px)}}
 @keyframes sproutNod {to{transform:rotate(-9deg)}}
 @keyframes sproutRest {to{transform:translateY(4px) scale(.95)}}
+
+.study-filter,.finger-trail {display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.study-filter {margin:0 0 14px}
+.study-filter button {padding:9px 13px;font-size:14px;line-height:1.35;color:#d1deef;background:#202c40;border:1px solid #394a62;border-radius:10px}
+.study-filter button[aria-pressed=true] {background:#a0efe0;color:#0b3332;border-color:transparent;font-weight:700}
+.study-filter button:hover {border-color:#69dec9}
+.typing-room .finger-panel {padding:16px;border-color:#36475f;line-height:1.5;background:linear-gradient(115deg,#152539,#121a2c)}
+.finger-panel .studio-tool {min-height:40px;border-radius:10px;font-size:14px;padding:8px 14px}
+.finger-panel .studio-tool:focus-visible {outline-offset:2px}
+
+.finger-panel dl dd:nth-child(2) {font-variant-numeric:tabular-nums}
+.finger-trail kbd {font-size:14px;min-width:30px;text-align:center;padding:3px 6px;border-radius:6px;background:#253249;color:#d9e6f7;border-bottom:2px solid #566580}
+.finger-trail [data-result=correct] {color:#abf6df;background:#133d39;border-color:#48d4ad}
+.finger-trail [data-result=error] {color:#ffdfcb;background:#502c27;border-color:#f9997e}
+@media(max-width:600px){
+ .study-filter button {flex:auto;min-height:42px}
+ .kc-dashboard main nav[aria-label=Courses] a:last-child {grid-column:1/-1}
+ .typing-room .finger-panel {padding:12px}
+ .finger-panel input[type=url]{font-size:16px}
+}

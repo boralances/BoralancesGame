@@ -35,7 +35,13 @@ export const topics=[
  ["Telemetry checksum","digitSum","Add the decimal digits of both readings a and b. Return the last digit of the sum.","Extract digits with remainder 10.",(a:number,b:number)=>[...String(a)+String(b)].reduce((n,x)=>n+Number(x),0)%10],
  ["Storage allocation","storageCost","Charge 2 per unit for the first b units of usage a and 5 for each remaining unit.","Split usage into two tiers.",(a:number,b:number)=>2*Math.min(a,b)+5*Math.max(0,a-b)],
  ["Service synchronization","syncTime","Two services run every a and b minutes. Find their first shared positive run time. Return 0 if either is disabled (zero).","Step through multiples of one interval until both divide evenly.",(a:number,b:number)=>a&&b?Array.from({length:b},(_,i)=>a*(i+1)).find(x=>x%b===0)!:0],
- ["Deployment planner","rollouts","Count ways to release a changes in groups of one or three. Multiply by b regions. An empty release has one plan per region.","Use counts 1, 1, 1 for sizes 0 through 2. Combine counts one and three steps back.",(a:number,b:number)=>(()=>{let x=1,y=1,z=1;for(let i=0;i<a;i++) [x,y,z]=[y,z,x+z];return x*b})()]
+ ["Deployment planner","rollouts","Count ways to release a changes in groups of one or three. Multiply by b regions. An empty release has one plan per region.","Use counts 1, 1, 1 for sizes 0 through 2. Combine counts one and three steps back.",(a:number,b:number)=>(()=>{let x=1,y=1,z=1;for(let i=0;i<a;i++) [x,y,z]=[y,z,x+z];return x*b})()],
+ ["Cache eviction","evictions","An empty cache holds b items. Insert a distinct items. Count evictions, with zero capacity meaning the cache is disabled.","Handle disabled storage before checking the capacity.",(a:number,b:number)=>b?Math.max(0,a-b):0],
+ ["Shard balance","shardLoad","Distribute a requests evenly across b servers. Return the load of the busiest server, or 0 if no servers exist.","Split into equal shares. A remainder gives one extra request to the busiest server.",(a:number,b:number)=>b?Math.ceil(a/b):0],
+ ["Battery budget","runtimeTicks","Start with a energy units. Each tick costs b units more than the previous tick, starting at b. Return the number of complete ticks. For b = 0 return 0.","Subtract only when you can pay the full next cost.",(a:number,b:number)=>b?Math.floor((Math.sqrt(1+8*a/b)-1)/2):0],
+ ["Server autoscaling","scaleSteps","Starting with b servers, double capacity until it reaches at least a. Count doublings. If b is zero, return 0 when a is zero and -1 otherwise.","Check for a zero starting capacity before looping.",(a:number,b:number)=>!b?(a?-1:0):Math.max(0,Math.ceil(Math.log2(a/b)))],
+ ["Animation ping-pong","frameAt","Move one frame per tick through frames 0 to b and back, repeatedly. Starting on frame 0, return the frame at tick a. A single frame stays at 0.","Use a cycle of 2*b ticks. Reflect positions beyond b.",(a:number,b:number)=>b?b-Math.abs(b-a%(2*b)):0],
+ ["Packing optimizer","packCount","Pack exactly a units into boxes of size 3 or b. Count distinct combinations of box counts. If b is 0 or 3, use only size 3. Empty packing counts once.","Enumerate how many boxes of size b fit. Check whether the remaining units divide by 3.",(a:number,b:number)=>!b||b===3?Number(a%3===0):Array.from({length:Math.floor(a/b)+1},(_,k)=>Number((a-k*b)%3===0)).reduce((x,y)=>x+y,0)]
 ] as const;
 const examples=[[0,0],[1,0],[0,3],[7,2],[9,9],[11,1],[12,3],[15,8],[16,13]];
 function coding(lang:CodingLanguage){
@@ -48,7 +54,7 @@ function coding(lang:CodingLanguage){
   } as const)[lang];
   const id=lang+'-'+i;
   const c:CodingChallenge={...basics,id,title,track:'coding',instruction:signature+'\n'+task+' Write the function only. The test runner supplies the entry point.',
-   hint,initialFile:{guide:hint,filename:name+'.'+ext,language,initialCursorLine:1,code:'',runCases:examples.map(([a,b])=>({label:name+'('+a+', '+b+')',expected:fn(a,b)}))},
+   hint,initialFile:{guide:hint,filename:name+'.'+ext,language,initialCursorLine:1,code:'',runCases:(i>=20?[...examples,[24,6],[48,3],[23,0],[18,4],[32,5]]:examples).map(([a,b])=>({label:name+'('+a+', '+b+')',expected:fn(a,b)}))},
    solution:functionSolution(lang,name,signature),
    validate:s=>s.lastShortcut==='runtime-pass'};
   return project(id,title,task,[c]);

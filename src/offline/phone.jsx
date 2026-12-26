@@ -42,4 +42,10 @@ function Phone(){
  </main>;
 }
 window.addEventListener('hashchange',()=>location.reload());
-createRoot(document.getElementById('app')).render(<Phone/>);
+function LocalCamera(){
+ return <main><h1>Keyboard camera</h1>
+   <p>After calibration, click back in the typing exercise. Hide setup to keep tracking while you type.</p>
+   <HandCamera send={tips=>window.parent.postMessage({type:'camera-tips',tips},location.origin)}/>
+ </main>;
+}
+createRoot(document.getElementById('app')).render(location.hash==='#local'&&window.parent!==window?<LocalCamera/>:<Phone/>);

@@ -87,6 +87,30 @@ async function readQR(page){
  console.log('Physical key, detected finger, target correction and history passed');
  await phone.getByText('Stop camera',{exact:true}).click();
  await desktop.getByText('Disconnect',{exact:true}).click();
+ if(!process.argv.includes('--paste')){
+   await desktop.getByText('Use this camera',{exact:true}).click();
+   const local=desktop.frameLocator('iframe[title="Local keyboard camera"]');
+   await local.getByText('Calibrate the keyboard below',{exact:true}).waitFor({timeout:40000});
+   const video=local.locator('video');
+   const box=await video.boundingBox();
+   for(const [x,y] of [[.12,.28],[.8,.28],[.17,.62],[.85,.62]]){
+     await video.click({position:{x:x*box.width,y:y*box.height}});
+   }
+   await local.getByText('Calibration complete',{exact:true}).waitFor();
+   await local.getByText('Hide key grid').click();
+   await local.getByText('Undo point').click();
+   await local.getByText(/Tap the center of the tenth key/).waitFor();
+   await desktop.getByText('Disconnect',{exact:true}).click();
+   console.log('Direct camera, calibration, key grid and undo passed');
+   await desktop.goto('https://keycraft.test/class/Duo.html#/');
+   await desktop.getByText('Skip and explore the studio',{exact:true}).click();
+   await desktop.locator('button.course-tile').filter({hasText:'VS Code'}).click();
+   await desktop.getByRole('button',{name:'Pro projects',exact:true}).click();
+   await desktop.getByLabel('Find a lesson').fill('packing optimizer');
+   await desktop.getByRole('link',{name:/Packing optimizer/}).first().click();
+   await desktop.waitForURL(/lesson\/lab-python-25/);
+   console.log('Roadmap filters and advanced lab navigation passed');
+ }
  }catch(e){for(const p of [desktop,phone])console.log((await p.locator('body').innerText()).slice(0,430));throw e}
  }finally{await browser.close()}
 })().catch(e=>{console.error(String(e).slice(0,540));process.exitCode=1});

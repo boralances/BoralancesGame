@@ -21,17 +21,20 @@ export function CodingRoadmap({ lang, langLabel, done, saved }: CodingRoadmapPro
   const all = stages.flatMap((s) => s.stops);
   const [query, search] = useState('');
   const [status, filter] = useState('all');
+  const [focus,choose] = useState('all');
+  const options=[['all','Full path'],['short','5 min or less'],['basics','First programs'],['projects','Pro projects'],['editor','VS Code drills']];
   const term = query.trim().toLowerCase();
   const egg = term === '42' || term === 'sudo';
   const visible = stages.map(stage => ({
     ...stage,
     stops: stage.stops.filter(stop =>
+      (focus==='all'||focus===stage.id||(focus==='short'&&(stop.minutes??Infinity)<=5)) &&
       (status === 'all' || (status === 'done' ? done.has(stop.id) :
         !done.has(stop.id) && (status !== 'saved' || saved.has(stop.id)))) &&
       (!term || egg || [stage.title, ...stage.skills, stop.title].join(' ').toLowerCase().includes(term)))
   }));
   const matches = visible.reduce((n, stage) => n + stage.stops.length, 0);
-  const filtering = (!!term && !egg) || status !== 'all';
+  const filtering = focus!=='all' || (!!term && !egg) || status !== 'all';
   const resume = all.find((s) => saved.has(s.id) && !done.has(s.id));
   const next = resume ?? all.find((s) => !done.has(s.id));
   return (
@@ -56,13 +59,16 @@ export function CodingRoadmap({ lang, langLabel, done, saved }: CodingRoadmapPro
         </div>
       </div>
       <progress aria-label="Course completion" max={all.length} value={all.filter(s=>done.has(s.id)).length}/>
+      <div className="study-filter" role="group" aria-label="Study focus">
+        {options.map(([id,title])=><button type="button" key={id} aria-pressed={focus===id} onClick={()=>choose(id)}>{title}</button>)}
+      </div>
       <div className="route-search">
         <input type="search" aria-label="Find a lesson" placeholder="Find a lesson or skill…" value={query} onChange={e=>search(e.target.value)}/>
         <select aria-label="Lesson progress" value={status} onChange={e=>filter(e.target.value)}>
           <option value="all">All lessons</option><option value="todo">Remaining</option>
           <option value="saved">In progress</option><option value="done">Completed</option>
         </select>
-        {(query || filtering) && <button onClick={()=>{search('');filter('all')}}>Reset</button>}
+        {(query || filtering) && <button onClick={()=>{search('');filter('all');choose('all')}}>Reset</button>}
       </div>
       <p role="status" className="text-sm text-slate-300 mt-2">
         {egg && <span className="text-amber-200">{term==='42' ? '★ The answer to life, the universe and everything.' : '🐧 Permission granted. You are now root of your own learning path.'} </span>}
@@ -70,7 +76,7 @@ export function CodingRoadmap({ lang, langLabel, done, saved }: CodingRoadmapPro
       </p>
       <ol className="mt-4">
         {visible.map((stage, i) => stage.stops.length > 0 && (
-          <Stage key={[lang,stage.id,status,term].join(":")} expanded={filtering} stage={stage} number={i + 1} lang={lang} done={done} saved={saved} nextId={next?.id} />
+          <Stage key={[lang,stage.id,status,term,focus].join(":")} expanded={filtering} stage={stage} number={i + 1} lang={lang} done={done} saved={saved} nextId={next?.id} />
         ))}
       </ol>
     </section>
@@ -85,7 +91,7 @@ function Stage({ expanded, stage, number, lang, done, saved, nextId }: {
   const at = stops.findIndex((s) => s.id === nextId);
   const pages = Math.ceil(stops.length / PAGE_SIZE);
   const [turned, turn] = useState<number | null>(null);
-  const page = turned ?? Math.max(0, Math.floor(at / PAGE_SIZE));
+  const page = Math.min(Math.max(0,pages-1),turned ?? Math.max(0, Math.floor(at / PAGE_SIZE)));
   return (
     <li>
       <details open={expanded || at >= 0}>
@@ -123,7 +129,9 @@ function Stage({ expanded, stage, number, lang, done, saved, nextId }: {
           {pages > 1 && (
             <div className="flex items-center justify-center gap-3 text-sm">
               <button type="button" className="studio-tool disabled:opacity-50" disabled={!page} onClick={() => turn(page - 1)}>Previous</button>
-              <span>{page + 1} / {pages}</span>
+              <select className="bg-slate-900 text-white border border-slate-600 rounded-lg p-2" aria-label={'Page in '+stage.title} value={page} onChange={e=>turn(Number(e.target.value))}>
+                {Array.from({length:pages},(_,i)=><option key={i} value={i}>{i*PAGE_SIZE+1} - {Math.min(stops.length,(i+1)*PAGE_SIZE)}</option>)}
+              </select>
               <button type="button" className="studio-tool disabled:opacity-50" disabled={page + 1 === pages} onClick={() => turn(page + 1)}>Next</button>
             </div>
           )}

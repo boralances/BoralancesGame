@@ -22,6 +22,12 @@ const FUNCTIONS: Record<string, Body> = {
   storageCost: {"python":"return 2*min(a,b)+5*max(0,a-b)","go":"if a<=b{return 2*a};return 2*b+5*(a-b)","cpp":"if(a<=b)return 2*a; return 2*b+5*(a-b);"},
   syncTime: {"python":"if not a or not b:\n    return 0\nn=a\nwhile n%b:\n    n+=a\nreturn n","go":"if a==0||b==0{return 0};n:=a;for n%b!=0{n+=a};return n","cpp":"if(!a||!b)return 0; int n=a; while(n%b)n+=a; return n;"},
   rollouts: {"python":"x,y,z=1,1,1\nfor i in range(a):\n    x,y,z=y,z,x+z\nreturn x*b","go":"x,y,z:=1,1,1;for a>0{x,y,z=y,z,x+z;a--};return x*b","cpp":"int x=1; int y=1; int z=1; while(a>0){int t=x+z;x=y;y=z;z=t;a--;} return x*b;"},
+  evictions: {"python":"return max(0,a-b) if b else 0","go":"if b==0 || a<=b {return 0}\nreturn a-b","cpp":"if(b==0 || a<=b) return 0;\nreturn a-b;"},
+  shardLoad: {"python":"return (a+b-1)//b if b else 0","go":"if b==0 {return 0}\nreturn (a+b-1)/b","cpp":"if(b==0) return 0;\nreturn (a+b-1)/b;","web":"return b ? Math.ceil(a/b) : 0;"},
+  runtimeTicks: {"python":"n=0\nwhile b and a>=(n+1)*b:\n    n+=1\n    a-=n*b\nreturn n","go":"n:=0\nfor b>0 && a>=(n+1)*b {n++;a-=n*b}\nreturn n","cpp":"int n=0;\nwhile(b>0 && a>=(n+1)*b){n++; a-=n*b;}\nreturn n;"},
+  scaleSteps: {"python":"if b==0 and a>0:\n    return -1\nn=0\nwhile b<a:\n    n+=1\n    b*=2\nreturn n","go":"if b==0 && a>0 {return -1}\nn:=0\nfor b<a {n++;b*=2}\nreturn n","cpp":"if(b==0 && a>0)return -1;\nint n=0;\nwhile(b<a){n++;b*=2;}\nreturn n;"},
+  frameAt: {"python":"if b==0:\n    return 0\nreturn b-abs(b-a%(2*b))","go":"if b==0 {return 0}\nx:=a%(2*b)\nif x>b {return 2*b-x}\nreturn x","cpp":"if(b==0) return 0;\nint x=a%(2*b);\nif(x>b)return 2*b-x;\nreturn x;"},
+  packCount: {"python":"if b==0 or b==3:\n    return int(a%3==0)\nreturn sum(1 for x in range(0,a+1,b) if (a-x)%3==0)","go":"if b==0 || b==3 {b=a+1}\nn:=0\nfor i:=0;i<=a;i+=b {if (a-i)%3==0 {n++}}\nreturn n","cpp":"if(b==0 || b==3)b=a+1;\nint n=0;\nfor(int i=0;i<=a;i+=b){if((a-i)%3==0)n++;}\nreturn n;"},
   invoice: {
     python: 'if a > 0:\n    return a * b + 4\nreturn 0',
     go: 'if a > 0 {\n    return a*b + 4\n}\nreturn 0',

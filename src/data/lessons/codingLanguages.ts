@@ -292,6 +292,37 @@ function buildLanguageLessons(lang: CodingLanguage, topics: LangTopic[]): Lesson
       challenges:[rename(0),rename(1)]});
   });
 
+  // Review the same calculation in three passes, preserving the correct operations.
+  const reviews=[
+    ['Store credit','credit',12,'+= 8','*= 2','Spend the bonus before doubling the balance.',40],
+    ['Damage resistance','damage',20,'-= 4','*= 3','Subtract armor before applying the attack multiplier.',48],
+    ['Shipping cost','cost',7,'*= 5','+= 3','Charge for five boxes, then add one delivery fee.',38],
+    ['Motion replay','ticks',10,'*= 4','-= 6','Convert frames to ticks, then trim six ticks.',34],
+    ['Inventory audit','stock',18,'+= 6','*= 2','Receive six items before cloning inventory.',48]
+  ] as const;
+  reviews.forEach(([title,name,value,first,second,why,total],i)=>{
+    const id=prefix+'-'+(231+i);
+    const filename=name+'.'+{python:'py',go:'go',web:'js',cpp:'cpp'}[lang];
+    const language=lang==='web'?'javascript':lang;
+    const start={python:'',go:'',cpp:'int ',web:'let '}[lang];
+    const end=lang==='web'||lang==='cpp'?';':'';
+    const lines=[start+name+(lang==='go'?' := ':' = ')+value+end,name+' '+first+end,name+' '+second+end];
+    const target=lines.join('\n');
+    const step=(n:number,label:string,instruction:string,keys:string[],code:string,line:number,col=1):CodingChallenge=>({
+      id:id+'-'+n,title:label,track:'coding',instruction,shortcutTokens:keys,
+      hint:why+' The final value should be '+total+'. Use '+keys.join(' + ')+' on line '+line+'.',xp:45,
+      initialFile:{filename,language,code,initialCursorLine:line,initialCursorColumn:col},
+      validate:s=>s.code.replace(/\r/g,'').trimEnd()===target
+    });
+    const quote=String.fromCharCode(96);
+    lessons.push({id,title:'Lv '+(231+i)+': '+title,track:'coding',unitTitle:'Code review lab',unitNumber:24,
+      subtitle:why,estimatedMinutes:5,tier:getLessonTier(230+i),challenges:[
+        step(1,'Fix the operation order',why+' Move line 3 up one line with Alt + Up.',['Alt','Up'],[lines[0],lines[2],lines[1]].join('\n'),3),
+        step(2,'Remove a temporary override','Delete the reset on line 3 with Mod + Shift + K. Preserve both calculations.',['Mod','Shift','K'],[lines[0],lines[1],name+' = 0'+end,lines[2]].join('\n'),3),
+        step(3,'Name the result','Select all three uses of tmp with Mod + D, then type '+quote+name+quote+'.',['Mod','D'],target.replaceAll(name,'tmp'),1,start.length+1)
+      ]});
+  });
+
   return lessons;
 }
 

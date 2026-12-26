@@ -2,7 +2,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {getFingerForChar} from '@/data/writingCurriculum';
-import {assessPress,type Frame,type Tip} from './fingers';
+import {physicalKey,assessPress,type Frame,type Tip} from './fingers';
 import {HandCamera} from './HandCamera';
 import {StaticPairPanel} from './StaticPairPanel';
 import {connectPhone} from './pair';
@@ -11,6 +11,7 @@ export type FingerCheck=(key:string,code:string,target:string)=>boolean;
 
 export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRefObject<FingerCheck|null>;zen:boolean}){
  const standalone=typeof document!=='undefined' && document.documentElement.hasAttribute('data-studio');
+ const embedded=useRef<HTMLIFrameElement>(null);
  const [mode,setMode]=useState<'off'|'local'|'phone'>('off');
  const [message,status]=useState('');
  const [url,show]=useState('');
@@ -36,17 +37,18 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
  useEffect(()=>{
    if(mode==='off')return;
    check.current=(key,code,target)=>{
-     const mapping=getFingerForChar(key);
+     const physical=physicalKey(code);
+     const mapping=getFingerForChar(physical??key);
      const label=(value:string)=>value===' '?'Space':value;
-     const reading=assessPress(frames.current,key,performance.now());
-     const layout=mapping.keyCode===code;
+     const reading=assessPress(frames.current,physical??key,performance.now());
+     const layout=!!physical;
      const finger=layout?reading.finger:undefined;
      const verified=!!finger&&reading.confirmed;
      const mismatch=verified&&finger!==mapping.finger;
      const cost=mismatch&&!zen&&!practice;
      const message=key!==target?'You pressed '+label(key)+' instead of '+label(target)+'. Reach for '+label(target)+' with your '+getFingerForChar(target).label.toLowerCase()+'.':
        mismatch?'Right key. Try your '+mapping.label.toLowerCase()+' next time.':
-       verified?'Right key and finger.': 'Right key. '+(!layout?'Keyboard layout differs from US QWERTY.':reading.reason);
+       verified?'Right key and finger.': 'Right key. '+(!layout?'This key is outside the tracked area.':reading.reason);
      const entry:Entry={pressed:label(key),target:label(target),
        seen:finger?(verified?'':'Possibly ')+finger.replace('-',' '):'Not sure',
        expected:mapping.label,detail:message,kind:key!==target||mismatch?'error':verified?'correct':'unknown',cost};
@@ -57,6 +59,14 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
  },[check,mode,practice,zen]);
  useEffect(()=>{
    frames.current=[];show('');store([]);track(false);fold(false);
+   if(standalone&&mode==='local'){
+     const listen=(e:MessageEvent)=>{
+       if(e.origin!==location.origin||e.source!==embedded.current?.contentWindow)return;
+       if(e.data?.type==='camera-tips'&&Array.isArray(e.data.tips))receive(e.data.tips);
+     };
+     window.addEventListener('message',listen);
+     return ()=>window.removeEventListener('message',listen);
+   }
    if(mode!=='phone'||standalone)return;
    const token=crypto.randomUUID().replaceAll('-','');
    status('Preparing a two-minute pairing code…');
@@ -73,31 +83,34 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
    status('');setMode(next);
  }
  const btn='studio-tool';
- return <section className="rounded-xl bg-slate-900 border border-slate-700 p-3 space-y-2 text-sm">
+ return <section className="finger-panel rounded-xl bg-slate-900 border border-slate-700 p-3 space-y-2 text-sm">
   <div className="flex flex-wrap items-center gap-3">
    <strong>Finger coach · Beta</strong>
    {mode==='off'?<>
      <button className={btn} onClick={e=>{e.currentTarget.blur();begin('phone')}}>Pair phone</button>
-     {!standalone&&<button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>Use this camera</button>}
+     <button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>Use this camera</button>
    </>:<>
      <span>{tracked?count+' fingertips in view':'Waiting for hands'}</span>
      <button className={btn} onClick={e=>{e.currentTarget.blur();fold(!compact)}}>{compact?'Show setup':'Hide setup'}</button>
      <button className={btn} onClick={e=>{e.currentTarget.blur();setMode('off');status('')}}>Disconnect</button>
    </>}
   </div>
-  {!compact&&<p className="text-slate-300">Physical QWERTY keyboard only. A clear wrong-finger estimate costs one heart. Uncertain readings are skipped. Video stays on the camera device.</p>}
+  {!compact&&<p className="text-slate-300">Use a physical keyboard. Pair a phone over Wi-Fi or use a camera on this device. A clear wrong-finger estimate costs one heart. Uncertain readings are skipped. Video stays on the camera device.</p>}
   {!zen&&!compact&&<label className="inline-flex gap-2 items-center"><input type="checkbox" checked={practice} onChange={e=>{e.target.blur();setPractice(e.target.checked)}}/>Practice without finger penalties</label>}
   <div hidden={compact} className="space-y-2">
     {standalone&&mode==='phone'&&<StaticPairPanel receive={receive}/>}
     {message&&<p>{message}</p>}
     {url&&<QRCodeSVG value={url} size={184} marginSize={4}/>}
-    {mode==='local'&&<HandCamera send={receive}/>}
+    {mode==='local'&&(standalone?<iframe ref={embedded} src="./DuoW.html#local" title="Local keyboard camera" allow="camera" className="w-full h-[480px] rounded-xl border-0"/>:<HandCamera send={receive}/>)}
   </div>
   {mode!=='off'&&latest&&<div className="rounded-xl bg-slate-950/70 p-3 space-y-2">
     <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {[['Target',latest.target],['Pressed',latest.pressed],['Detected finger',latest.seen],['For pressed key',latest.expected]].map(([name,value])=>
         <div key={name}><dt className="text-xs text-slate-300">{name}</dt><dd className="font-semibold text-base text-white">{value}</dd></div>)}
     </dl>
+    <div className="finger-trail" aria-label="Recent key presses">
+      {history.slice().reverse().map((item,i)=><kbd key={i} data-result={item.kind} title={item.detail}>{item.pressed}</kbd>)}
+    </div>
     <p role="status" className={latest.kind==='error'?'text-amber-200':latest.kind==='correct'?'text-teal-200':'text-slate-200'}>{latest.detail} {latest.cost?'One heart used.':latest.kind==='unknown'?'No finger penalty.':''}</p>
     <details>
       <summary className="cursor-pointer text-sky-200">Review recent presses ({history.length})</summary>

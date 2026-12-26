@@ -75,5 +75,5 @@ for(const lang of ['python','cpp','go','web']){
   }catch(e){failed++;console.log(lesson.id,String(e).slice(0,210))}
  }
 }
-console.log({ok,failed});if(failed||ok!==162)process.exitCode=1;
+console.log({ok,failed});if(failed||ok!==186)process.exitCode=1;
 })().catch(e=>{console.log(String(e).slice(0,300));process.exitCode=1});

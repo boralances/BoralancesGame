@@ -72,7 +72,7 @@ export function codingRoadmap(lang: CodingLanguage): RoadmapStage[] {
     {
       id: 'projects',
       title: 'Production scenarios',
-      summary: 'Test retry policies, monitor latency and plan deployments against edge cases.',
+      summary: 'Start with billing and scheduling. Then balance server loads, animate frames and optimize packing with 14 test cases per new lab.',
       skills: lang === 'web' ? ['HTML', 'CSS', 'DOM events', 'Game logic'] : ['Scheduling', 'Telemetry', 'Dynamic programming'],
       stops: [
         ...labs.filter(l => /^lab-\w+-\d+$/.test(l.id) && Number(l.id.split('-').pop()) >= 10).map(lessonStop),

@@ -63,8 +63,9 @@ interface LessonPathProps {
 export function LessonPath({ lessons, track, done, best, savedSteps }: LessonPathProps) {
   const next = lessons.find((l) => !done.has(l.id)) ?? lessons[0];
   const tiers = useMemo(() => tiersOf(lessons, track), [lessons, track]);
-  const [tierId, setTierId] = useState('t1');
-  const [page, setPage] = useState(0);
+  const nextIndex=Math.max(0,lessons.indexOf(next));
+  const [tierId, setTierId] = useState('t'+(1+Math.floor(nextIndex/TIER_SIZE)));
+  const [page, setPage] = useState(Math.floor((nextIndex%TIER_SIZE)/PAGE_SIZE));
   const [query, setQuery] = useState('');
   const [bossOnly, setBossOnly] = useState(false);
   const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];

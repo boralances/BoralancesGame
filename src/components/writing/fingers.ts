@@ -17,6 +17,25 @@ export function keyPosition(key:string):Point | undefined {
  }
 }
 
+/** Use physical positions even on layouts whose printed symbols differ. */
+export function physicalKey(code:string):string|undefined{
+ if(/^Key[A-Z]$/.test(code))return code.slice(3).toLowerCase();
+ if(/^Digit[0-9]$/.test(code))return code.slice(5);
+ const symbols:Record<string,string>={Space:' ',Comma:',',Period:'.',Slash:'/',Semicolon:';',Quote:"'",Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']'};
+ return symbols[code];
+}
+
+export function keyGrid(points:Point[]){
+ if(!keyboard(points))return [];
+ const [q,p,z,end]=points;
+ return rows.flatMap((row,i)=>Array.from(row).map(key=>{
+   const pos=keyPosition(key)!;
+   const v=(i-1)/2,u=(pos.x-.75*v)/9;
+   const at=(axis:'x'|'y')=>(1-v)*((1-u)*q[axis]+u*p[axis])+v*((1-u)*z[axis]+u*end[axis]);
+   return {key,x:at('x'),y:at('y')};
+ }).filter(pt=>pt.x>0&&pt.x<1&&pt.y>0&&pt.y<1));
+}
+
 export function keyboard(points:Point[]){
  if(points.length!==4)return;
  const [q,p,z,slash]=points;
@@ -80,7 +99,9 @@ export function assessPress(frames:Frame[],key:string,now:number):Reading{
  if(!prior)return skip('Waiting for a second clear frame.');
  if(prior.finger!==hit.finger)return skip('Finger changed during the press. Try again slowly.');
  if(prior.d>.88||prior.gap<.16)return skip('The finger was moving into place. Try a slower press.');
- const confirmed=hit.d<=.52&&prior.d<=.52&&Math.min(hit.gap,prior.gap)>=.32&&now-hit.at<=125;
+ // A recent contradictory frame makes a penalty unsafe during a hand crossing.
+ const conflict=ranked.some(t=>t&&hit.at-t.at<=135&&t.d<.48&&t.finger!==hit.finger);
+ const confirmed=!conflict&&hit.d<=.52&&prior.d<=.52&&Math.min(hit.gap,prior.gap)>=.32&&now-hit.at<=125;
  return {finger:hit.finger,reason:confirmed?'Stable match':'Tentative match',confirmed};
 }
 export function detectFinger(frames:Frame[],key:string,now:number):FingerId|undefined{

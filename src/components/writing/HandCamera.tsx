@@ -1,8 +1,11 @@
 'use client';
 import React,{useEffect,useRef,useState} from 'react';
-import {fingertips,keyboard,type Point,type Tip} from './fingers';
+import {keyGrid,fingertips,keyboard,type Point,type Tip} from './fingers';
 
 export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
+ const [front,flip]=useState(false);
+ const [retry,restart]=useState(0);
+ const [grid,toggle]=useState(true);
  const video=useRef<HTMLVideoElement>(null);
  const [points,setPoints]=useState<Point[]>([]);
  const [message,status]=useState('Starting camera…');
@@ -22,7 +25,7 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
      cam.srcObject=null;
    };
    async function start(){
-     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:960}},audio:false});
+     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:front?'user':'environment'},width:{ideal:1280},frameRate:{ideal:30}},audio:false});
      if(stop)return cleanup();
      cam.srcObject=stream;
      await cam.play();
@@ -51,9 +54,23 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
      }
      frame=requestAnimationFrame(scan);
    }
-   start().catch(()=>{if(!stop)status('Camera unavailable. Check HTTPS, permission and model access, then reopen.');cleanup()});
-   return cleanup;
- },[]);
+   start().catch(err=>{
+     if(!stop)status(err.name==='NotAllowedError'?'Allow camera access in your browser settings, then retry.':err.name==='NotFoundError'?'No camera found. Connect a camera and retry.':err.name==='NotReadableError'?'Camera busy. Close other camera apps and retry.':'Could not start tracking. Check the connection and retry.');
+     cleanup();
+   });
+   const invalidate=()=>{draw([]);emit.current([]);setPoints([])};
+   const visibility=()=>{if(document.hidden)emit.current([])};
+   window.addEventListener('orientationchange',invalidate);
+   document.addEventListener('visibilitychange',visibility);
+   return ()=>{
+     window.removeEventListener('orientationchange',invalidate);
+     document.removeEventListener('visibilitychange',visibility);
+     cleanup();
+   };
+ },[front,retry]);
+ function reset(){
+   setPoints([]);draw([]);emit.current([]);status('Starting camera...');
+ }
  const valid=keyboard(points);
  return <div className="space-y-2 text-sm">
    <p>Mount the phone above a QWERTY keyboard with the number row at the top. Keep the keys and both hands in view.</p>
@@ -64,13 +81,23 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
          const b=e.currentTarget.getBoundingClientRect();
          setPoints([...points,{x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}]);
        }}/>
+     {grid&&keyGrid(points).map(p=><span key={p.key} aria-hidden="true" className="absolute pointer-events-none" style={{
+       width:7,height:7,background:'#ffffffa8',border:'1px solid #123',borderRadius:20,left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
+     }}/>)}
      {[...points,...dots].map((p,i)=><span key={i} className="absolute pointer-events-none rounded-full border border-black" style={{
        display:'grid',placeItems:'center',font:'bold 11px system-ui',color:'#071728',width:19,height:19,background:i<points.length?'#fbbf24':'#5eead4',left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
      }}>{i<points.length?['Q','P','Z','/'][i]:['T','I','M','R','P'][(i-points.length)%5]}</span>)}
    </div>
-   <p className="text-teal-200">{message}</p>
+   <p role="status" className="text-teal-200">{message}</p>
+   <div className="flex flex-wrap gap-2">
+     <button className="studio-tool" onClick={()=>{reset();flip(v=>!v)}}>Switch camera</button>
+     <button className="studio-tool" onClick={()=>{reset();restart(v=>v+1)}}>Retry camera</button>
+     {valid&&<button className="studio-tool" onClick={()=>toggle(v=>!v)}>{grid?'Hide':'Show'} key grid</button>}
+     {points.length>0&&<button className="studio-tool" onClick={()=>{send([]);setPoints(p=>p.slice(0,-1))}}>Undo point</button>}
+   </div>
+   {valid&&grid&&<p>White dots should sit near key centers. Recalibrate if the camera moves or the dots drift.</p>}
    {dots.length>0&&<p>T Thumb / I Index / M Middle / R Ring / P Pinky</p>}
-   <div className="flex flex-wrap gap-3 items-center"><strong>{points.length<4?'Tap the center of '+['Q','P','Z','/'][points.length]+' in the video':valid?'Calibration complete':'Perspective too steep. Level the phone and retry.'}</strong>
+   <div className="flex flex-wrap gap-3 items-center"><strong>{points.length<4?'Tap the center of '+['Q','P','Z','the tenth key starting at Z (US / or Turkish .)'][points.length]+' in the video':valid?'Calibration complete':'Perspective too steep. Level the phone and retry.'}</strong>
    <button className="studio-tool" onClick={()=>{setPoints([]);send([])}}>Recalibrate</button></div>
  </div>
 }

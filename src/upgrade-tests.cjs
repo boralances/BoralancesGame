@@ -1,7 +1,7 @@
 const fs = require('fs');
 const assert = require('node:assert/strict');
 eval(fs.readFileSync(__dirname+'/project-tests.cjs','utf8').split('const {functionLabs}')[0]);
-const {keyboard,keyPosition,detectFinger,fingertips}=require('./components/writing/fingers.ts');
+const {physicalKey,keyGrid,keyboard,keyPosition,detectFinger,fingertips}=require('./components/writing/fingers.ts');
 const {courseRoute,playCourse}=require('./engines/blueprints/runner.ts');
 const {games}=require('./data/lessons/studioProjects.ts');
 const {POST}=require('./app/api/finger/route.ts');
@@ -11,6 +11,13 @@ const points=[p(0,0),p(9,0),p(.75,2),p(9.75,2)];
 assert(!keyboard([...points].reverse().slice(0,3)));
 assert(!keyboard([points[0],points[0],points[0],points[0]]));
 const project=keyboard(points);
+assert.equal(physicalKey('KeyI'),'i');
+assert.equal(physicalKey('Slash'),'/');
+assert.equal(physicalKey('Enter'),undefined);
+for(const dot of keyGrid(points)){
+ const actual=project(dot),target=keyPosition(dot.key);
+ assert(Math.hypot(actual.x-target.x,actual.y-target.y)<.001);
+}
 assert(Math.abs(project(p(3.25,1)).x-3.25)<.00001);
 assert.deepEqual(keyPosition('F'),{x:3.25,y:1});
 assert.deepEqual(keyPosition('!'),keyPosition('1'));
