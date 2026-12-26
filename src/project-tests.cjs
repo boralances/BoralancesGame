@@ -384,4 +384,5 @@ async function checkGraph(c,edges){
  console.log('142 project entries, model assembly and interactive input graphs passed');
 }
 
-require('./studio-tests.cjs')().catch(e=>{console.error(e);process.exitCode=1});
+const SUITES=['studio','blender','blueprint-ui','ue5','diagnostics','quest','lesson-ux'];
+(async()=>{for(const name of SUITES)await require('./'+name+'-tests.cjs')()})().catch(e=>{console.error(e);process.exitCode=1});
