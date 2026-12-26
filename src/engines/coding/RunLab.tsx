@@ -2,8 +2,12 @@ import {useReport} from "@/components/lesson/liveFeed";
 import {codeAdvice} from "@/data/lessons/liveCoach";
 import Coach from './Coach';
 import React,{useEffect,useRef,useState} from 'react';
-import {execute,type Runtime} from '@/lib/codeRunner';
+import {Play,Square} from 'lucide-react';
+import {execute,usesWasm,type Runtime} from '@/lib/codeRunner';
+import {IDLE,RunStatusPill,type RunState} from '@/components/ide/RunStatus';
 import type {CodingInitialFile} from './types';
+
+const SITE_TIMEOUT_MS=8000;
 
 export function makeProgram(lang:Runtime,code:string,calls:string[]){
  const lines=calls.map(call=>lang==='python'?'print('+call+')':lang==='cpp'?'cout << '+call+' << endl;':lang==='go'?'fmt.Println('+call+')':'console.log('+call+');').join('\n');
@@ -88,18 +92,45 @@ export default function RunLab({file,code,pass}:{file:CodingInitialFile;code:str
  const [message,setMessage]=useState('Write your program, then run it to see results.');
  const [solved,setSolved]=useState(false);
  useEffect(()=>{setSolved(false)},[code]);
- const [busy,setBusy]=useState(false);
+ const [runState,setRunState]=useState<RunState>(IDLE);
+ const busy=runState.phase==='running';
  const [preview,show]=useState<{source:string;check:boolean;id:number}>();
  const frame=useRef<HTMLIFrameElement>(null);
  const job=useRef<AbortController|null>(null);
  const website=file.language==='html';
  const complete=()=>{setSolved(true);pass()};
- const draft=useRef(code);draft.current=code;
+ const finish=(start:number)=>setRunState({phase:'finished',ms:Math.round(performance.now()-start)});
 
- useEffect(()=>()=>job.current?.abort(),[code]);
+ /** Ends the current run at once. Clearing the ref makes its late result a no-op. */
+ const stop=(reason:string)=>{
+  job.current?.abort();
+  job.current=null;
+  if(website)show(undefined);
+  setRunState({phase:'stopped'});
+  setMessage(reason);
+ };
+ useEffect(()=>()=>job.current?.abort(),[]);
+
+ // A result for old code must not count, so an edit ends whatever is still running.
+ const busyRef=useRef(busy);busyRef.current=busy;
+ useEffect(()=>{
+  if(busyRef.current)stop('Stopped because the code changed. Run again to check the current version.');
+ },[code]);
+
+ // A page with an endless loop or an unclosed tag never reports back.
+ useEffect(()=>{
+  if(!website||!busy)return;
+  const timer=setTimeout(()=>{
+   show(undefined);
+   setRunState({phase:'failed'});
+   setMessage('The page did not finish loading. Check for an endless loop or an unclosed tag.');
+  },SITE_TIMEOUT_MS);
+  return ()=>clearTimeout(timer);
+ },[website,busy,preview]);
  React.useLayoutEffect(()=>{
   const receive=(e:MessageEvent)=>{
    if(!preview?.check||preview.source!==code||e.source!==frame.current?.contentWindow||e.data?.kind!=='site-check')return;
+   finish(preview.id);
    if(e.data.passed){setMessage('Browser checks passed');complete()}else setMessage(String(e.data.error));
   };
   window.addEventListener('message',receive);
@@ -110,14 +141,22 @@ export default function RunLab({file,code,pass}:{file:CodingInitialFile;code:str
  useReport('coding',(c,steps)=>codeAdvice(code,submitted===code?message:'',solved,busy,c,steps),[code,submitted,message,solved,busy]);
  const run=async(check:boolean)=>{
    submit(check?code:undefined);
-   if(website){show({source:code,check:check&&file.site!==undefined,id:performance.now()});setMessage(check?'Checking your page…':'Preview refreshed.');return;}
+   job.current?.abort();
+   setRunState({phase:'running',wasm:!website&&usesWasm(file.language as Runtime)});
+   if(website){
+    const checking=check&&file.site!==undefined;
+    show({source:code,check:checking,id:performance.now()});
+    setMessage(checking?'Checking your page…':'Loading preview…');
+    return;
+   }
    const cases=file.runCases??file.test?.('').map(({label,expected})=>({label,expected}));
-   const ctrl=new AbortController();job.current=ctrl;setBusy(true);setMessage('Running…');
+   const ctrl=new AbortController();job.current=ctrl;setMessage('Running…');
+   const start=performance.now();
    try{
     const lang=file.language as Runtime;
     const text=await execute(lang,cases?makeProgram(lang,code,cases.map(c=>c.label)):code,'',ctrl.signal);
-    if(ctrl.signal.aborted)return;
-    if(code!==draft.current){setMessage('Code changed. Run again to check the current version.');return;}
+    if(job.current!==ctrl)return;
+    finish(start);
     if(!cases){
       if(file.output===undefined)setMessage(text||'No output.');
       else if(text.trim()===file.output){setMessage('Output matched · '+text);complete()}
@@ -132,25 +171,40 @@ export default function RunLab({file,code,pass}:{file:CodingInitialFile;code:str
     setMessage(clue+score+' / '+cases.length+' passed'+(values.length>cases.length?' · Remove extra print statements.':'')+'\n'+cases.map((c,i)=>c.label+' → '+(values[i]??'missing')+' · expected '+c.expected).join('\n'));
     if(ok)complete();
    }catch(e){
+     if(job.current!==ctrl)return;
+     setRunState({phase:'failed'});
      const err=String(e).replace(/^Error: Error: /,'');
      const tip=/indent/i.test(err)?'Indent each nested block by four spaces.':/undefined|not defined|undeclared/i.test(err)?'Check the spelling and case of your function and variable names.':/syntax|unexpected|expected/i.test(err)?'Check the preceding line for an unclosed quote, bracket or missing punctuation.':'';
-     setMessage(ctrl.signal.aborted?'Stopped.':tip+'\n'+err)
+     setMessage((tip?tip+'\n':'')+err);
    }
-   finally{setBusy(false)}
+   if(job.current===ctrl)job.current=null;
  };
  return <div className="shrink-0 bg-slate-900 border-b border-white/10 p-2 flex flex-wrap items-start gap-2">
   <Coach file={file} code={code}/>
-  <button data-guide="run" className="kc-run-lesson" onClick={()=>busy?job.current?.abort():run(!website||file.site!==undefined)}>{solved?'Passed':busy?'Stop':website?file.site===undefined?'Preview':'Check website':'Run code'}</button>
-  {website&&file.site!==undefined&&<button className="studio-tool" onClick={()=>run(false)}>Preview</button>}
+  <button
+   data-guide="run"
+   className="kc-run-lesson inline-flex items-center gap-1.5"
+   style={busy?{background:'#e11d48',color:'#fff',boxShadow:'0 4px #881337'}:undefined}
+   onClick={()=>busy?stop('Stopped.'):run(!website||file.site!==undefined)}
+  >
+   {busy?<Square className="w-3.5 h-3.5 fill-current"/>:!solved&&<Play className="w-3.5 h-3.5 fill-current"/>}
+   {busy?'Stop':solved?'Passed':website?file.site===undefined?'Preview':'Check website':'Run code'}
+  </button>
+  <RunStatusPill state={runState}/>
+  {website&&file.site!==undefined&&<button className="studio-tool" disabled={busy} onClick={()=>run(false)}>Preview</button>}
   <button className="studio-tool" disabled={!code} onClick={()=>{
     const a=document.createElement('a');a.download=file.filename;
     a.href=URL.createObjectURL(new Blob([code],{type:website?'text/html':'text/plain'}));
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
   }}>Download</button>
-  <pre aria-live="polite" className="text-xs text-teal-100 whitespace-pre-wrap flex-1 min-w-0 max-h-28 overflow-auto">{message}</pre>
+  <pre aria-live="polite" className="text-xs text-teal-100 whitespace-pre-wrap flex-1 max-h-28 overflow-auto" style={{minWidth:'min(100%,14rem)'}}>{message}</pre>
   {preview&&<div className="w-full relative">
-   <button className="studio-tool absolute top-1 right-1" onClick={()=>show(undefined)}>Close preview</button>
-   <iframe ref={frame} title="Website preview" key={preview.id} sandbox="allow-scripts" className="w-full bg-white h-[26vh] resize-y" srcDoc={'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">'+preview.source+(preview.check?'<script>window.addEventListener("load",()=>('+assess.toString()+')('+file.site+'))</script>':'')}/>
+   <button className="studio-tool absolute top-1 right-1" onClick={()=>busy?stop('Stopped.'):show(undefined)}>Close preview</button>
+   <iframe ref={frame} onLoad={()=>{
+    if(preview.check||!busy)return;
+    finish(preview.id);
+    setMessage('Preview refreshed.');
+   }} title="Website preview" key={preview.id} sandbox="allow-scripts" className="w-full bg-white h-[26vh] resize-y" srcDoc={'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">'+preview.source+(preview.check?'<script>window.addEventListener("load",()=>('+assess.toString()+')('+file.site+'))</script>':'')}/>
   </div>}
  </div>
 }

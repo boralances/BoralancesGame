@@ -11,6 +11,18 @@ async function assets(lang:Runtime){
  }));
  return window.keycraftWorkers![lang];
 }
+/** Python and Go execute a WebAssembly build. C++ (JSCPP), JavaScript and TypeScript are plain JavaScript. */
+export const usesWasm=(lang:Runtime)=>lang==='python'||lang==='go';
+/** Rejects as soon as the signal aborts, even while the underlying work is still loading. */
+function abortable<T>(work:Promise<T>,signal?:AbortSignal):Promise<T>{
+ if(!signal)return work;
+ return new Promise<T>((resolve,reject)=>{
+  const stop=()=>reject(Error('Stopped'));
+  if(signal.aborted)stop();
+  else signal.addEventListener('abort',stop,{once:true});
+  work.then(resolve,reject).finally(()=>signal.removeEventListener('abort',stop));
+ });
+}
 const bodies:Record<Runtime,string>={
  python:"const input=new TextEncoder().encode(stdin.endsWith('\\n')?stdin:stdin+'\\n');let i=0;const compiled=await WebAssembly.compile(wasm);const mp=await loadMicroPython({instantiateWasm:(imports,ready)=>ready(new WebAssembly.Instance(compiled,imports)),heapsize:4194304,stdin:()=>input[i++]??null,stdout:s=>write(s+'\\n'),stderr:s=>write(s+'\\n')});mp.runPython(code);",
  go:"const go=new Go();const r=await WebAssembly.instantiate(wasm,go.importObject);go.run(r.instance);setStdin(stdin);globalThis.fs.writeSync=(fd,b)=>{write(new TextDecoder().decode(b));return b.length};const res=yaegi.eval(code);if(!res.success)throw Error(res.error);if(res.output)write(res.output);",
@@ -34,8 +46,9 @@ const harness=String.raw`
  }catch(e){postMessage({channel:'kc-exit',error:text+String(e?.stack||e).slice(0,2000)})}
 };`;
 export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSignal):Promise<string>{
- const [script,binary]=await assets(lang);
- const source=script?await new Response(new Blob([Uint8Array.from(atob(script),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text():'';
+ if(signal?.aborted)throw Error('Stopped');
+ const [script,binary]=await abortable(assets(lang),signal);
+ const source=script?await abortable(new Response(new Blob([Uint8Array.from(atob(script),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),signal):'';
  if(signal?.aborted)throw Error('Stopped');
  // A tiny classic worker can start on file:// without a module fetch.
  const bootstrap=`onmessage=({data})=>{

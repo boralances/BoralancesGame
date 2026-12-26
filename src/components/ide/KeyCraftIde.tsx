@@ -2,31 +2,41 @@
 
 import {LanguageLogo} from '@/components/icons/LanguageLogo';
 import {examples} from '@/data/runtimeExamples';
-import React, { useMemo, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 
-import Editor, { type Monaco } from '@monaco-editor/react';
+import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
 import {
   ArrowLeft,
+  Check,
   Code2,
+  Download,
   Eye,
   FileCode2,
+  GitCompare,
   Play,
   RotateCcw,
+  Square,
   Terminal,
   Trash2,
+  TriangleAlert,
 } from 'lucide-react';
-import { execute } from '@/lib/codeRunner';
+import { execute, usesWasm } from '@/lib/codeRunner';
+import { CompareEditor } from '@/components/ide/CompareEditor';
+import { IDLE, RunStatusPill, type RunState } from '@/components/ide/RunStatus';
+import {
+  cloneWorkspace,
+  loadWorkspace,
+  saveWorkspace,
+  type IdeFile,
+  type Workspace,
+} from '@/components/ide/workspace';
 import { type CodingLanguage } from '@/store/useGameStore';
 const blurOnClick=(e:React.MouseEvent<HTMLButtonElement>)=>e.currentTarget.blur();
 
 
-interface IdeFile {
-  name: string;
-  monacoLang: string;
-  content: string;
-}
+const AUTOSAVE_DELAY_MS = 400;
 
-const STARTER_PROJECTS: Record<CodingLanguage, IdeFile[]> = {
+const STARTER_PROJECTS: Workspace = {
   web: [
     {
       name: 'index.html',
@@ -142,6 +152,22 @@ const LANG_TABS: Array<{ id: CodingLanguage; label: string }> = [
   { id: 'cpp', label: 'C++' },
 ];
 
+function SaveBadge({ state }: { state: 'saving' | 'saved' | 'failed' }) {
+  if (state === 'failed') {
+    return (
+      <span role="alert" className="inline-flex items-center gap-1.5 text-rose-300">
+        <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
+        Not saved: browser storage is full or blocked. Download your code to keep it.
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      {state === 'saved' ? <>Autosaved <Check className="w-3.5 h-3.5 text-emerald-400" /></> : 'Saving…'}
+    </span>
+  );
+}
+
 export default function KeyCraftIde() {
   const [checks,setChecks]=useState<string[]>([]);
   const [checking,setChecking]=useState(false);
@@ -170,55 +196,78 @@ export default function KeyCraftIde() {
   const [demo,setDemo]=useState('');
   const [lang,setLang]=useState<CodingLanguage>('web');
   const [plain,setPlain]=useState(!('monaco' in window));
-  const [filesByLang, setFilesByLang] = useState<Record<CodingLanguage, IdeFile[]>>(() => ({
-    web: STARTER_PROJECTS.web.map((f) => ({ ...f })),
-    python: STARTER_PROJECTS.python.map((f) => ({ ...f })),
-    go: STARTER_PROJECTS.go.map((f) => ({ ...f })),
-    cpp: STARTER_PROJECTS.cpp.map((f) => ({ ...f })),
-  }));
+  const [filesByLang, setFilesByLang] = useState<Workspace>(() => cloneWorkspace(STARTER_PROJECTS));
   const [focus,setFocus] = useState(false);
   const [wrap,setWrap] = useState(true);
   const [mini,setMini] = useState(false);
   const run=useRef<AbortController|null>(null);
-  const [busy,setBusy]=useState(false);
+  const [runState, setRunState] = useState<RunState>(IDLE);
+  const busy = runState.phase === 'running';
+  /** Ends the current run at once. Clearing the ref makes its late result a no-op. */
+  const endRun = (next: RunState) => {
+    run.current?.abort();
+    run.current = null;
+    setRunState(next);
+  };
+  const [comparing, setComparing] = useState(false);
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const [stdin,setInput]=useState('');
   useEffect(()=>()=>run.current?.abort(),[]);
-  const [ready,setReady] = useState(false);
-  const [saved,setSaved] = useState(false);
   const [cursor,setCursor] = useState({lineNumber:1,column:1});
-  const draftKey='keycraft.ide.files.v1';
-  useEffect(()=>{
-    try {
-      const data=JSON.parse(localStorage.getItem(draftKey)??'null');
-      if(data) setFilesByLang(prev=>{
-        const copy={...prev};
-        for(const {id} of LANG_TABS) copy[id]=prev[id].map(f=>{
-          const content=data[id]?.find?.((item:IdeFile)=>item.name===f.name)?.content;
-          return typeof content==="string"&&!(id==="cpp"&&content===f.content.replace("    return 0;",'    UE_LOG(LogTemp, Warning, TEXT("Unreal C++ Actor Ready!"));\n    return 0;'))?{...f,content}:f;
-        });
-        return copy;
-      });
-    } catch {}
-    setReady(true);
-  },[]);
-  useEffect(()=>{
-    if(!ready) return;
-    try { localStorage.setItem(draftKey,JSON.stringify(filesByLang));setSaved(true) }
-    catch { setSaved(false) }
-  },[filesByLang,ready]);
+  const [saveState, setSaveState] = useState<'saving' | 'saved' | 'failed'>('saving');
+  const latestFiles = useRef(filesByLang);
+  latestFiles.current = filesByLang;
+  // The object most recently written or loaded; any other object is an unsaved edit.
+  const savedFiles = useRef(filesByLang);
+  // The starter shown before saved work loads is not an edit.
+  const initialFiles = useRef(filesByLang);
+
+  const flushSave = useCallback(() => {
+    if (savedFiles.current === latestFiles.current) return;
+    const files = latestFiles.current;
+    const ok = saveWorkspace(files);
+    if (ok) savedFiles.current = files;
+    setSaveState(ok ? 'saved' : 'failed');
+  }, []);
+
+  useEffect(() => {
+    const restored = loadWorkspace(STARTER_PROJECTS);
+    savedFiles.current = restored;
+    setFilesByLang(restored);
+    // Writing straight away imports old drafts and proves that storage works.
+    setSaveState(saveWorkspace(restored) ? 'saved' : 'failed');
+  }, []);
+
+  useEffect(() => {
+    if (savedFiles.current === filesByLang || initialFiles.current === filesByLang) return;
+    setSaveState('saving');
+    const timer = setTimeout(flushSave, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [filesByLang, flushSave]);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', flushSave);
+    return () => {
+      window.removeEventListener('pagehide', flushSave);
+      flushSave();
+    };
+  }, [flushSave]);
   const [activeFileIdx, setActiveFileIdx] = useState(0);
   const [logs, setLogs] = useState<string[]>(['Ready. Click Run ▶ to execute your code.']);
   const [runError, setRunError] = useState<string | null>(null);
-  const [lastDurationMs, setLastDurationMs] = useState<number | null>(null);
   const [preview,setPreview]=useState<{html:string;start:number}|null>(null);
   const frame=useRef<HTMLIFrameElement>(null);
   useEffect(()=>{
     function receive(e:MessageEvent){
       if(!preview || e.source!==frame.current?.contentWindow || e.data?.channel!=='ide-output') return;
-      if(e.data.kind==='ready') setLastDurationMs(Math.round(performance.now()-preview.start));
-      else if(typeof e.data.text==='string'){
+      if (e.data.kind === 'ready') {
+        const ms = Math.round(performance.now() - preview.start);
+        // A page that already threw stays marked as failed.
+        setRunState((state) => (state.phase === 'running' ? { phase: 'finished', ms } : state));
+      } else if(typeof e.data.text==='string'){
         const line=e.data.text.slice(0,5000);
-        if(e.data.kind==='error') setRunError(line);
+        if (e.data.kind === 'crash') setRunState({ phase: 'failed' });
+        if(e.data.kind==='error'||e.data.kind==='crash') setRunError(line);
         else setLogs(old=>[...old.slice(-199),line]);
       }
     }
@@ -244,8 +293,8 @@ export default function KeyCraftIde() {
       console.log=(...a)=>send('log',...a);
       console.warn=(...a)=>send('log','[warn]',...a);
       console.error=(...a)=>send('error',...a);
-      window.onerror=(message,_url,line)=>send('error',message,'at line',line);
-      window.onunhandledrejection=e=>send('error',String(e.reason));
+      window.onerror=(message,_url,line)=>send('crash',message,'at line',line);
+      window.onunhandledrejection=e=>send('crash',String(e.reason));
       window.onload=()=>send('ready');
     };
     const encode=(text:string)=>JSON.stringify(text).replaceAll('<','\\u003c');
@@ -273,7 +322,7 @@ export default function KeyCraftIde() {
   };
 
   const handleSwitchLang = (next: CodingLanguage) => {
-    run.current?.abort();setLastDurationMs(null);selectSample(0);exampleRun.current++;setDemo('');setLang(next);
+    endRun(IDLE);setComparing(false);selectSample(0);exampleRun.current++;setDemo('');setLang(next);
     setPreview(null);
     setActiveFileIdx(0);
     setRunError(null);
@@ -281,50 +330,78 @@ export default function KeyCraftIde() {
   };
 
   const handleRun = async () => {
-    setFocus(false);run.current?.abort();
-
+    setFocus(false);
+    endRun({ phase: 'running', wasm: lang !== 'web' && usesWasm(lang) });
     setRunError(null);
     if (lang === 'web') {
-      setLastDurationMs(null);
       setLogs(['Running in isolated preview...']);
       setPreview({html:webSrcDoc,start:performance.now()});
       return;
     }
     const controller=new AbortController();
-    run.current=controller;setBusy(true);setLogs(['Starting runtime…']);setLastDurationMs(null);
+    run.current=controller;setLogs(['Starting runtime…']);
     const start=performance.now();
     try {
-      const result=await execute(lang,activeFile.content,stdin,controller.signal);
-      if(!controller.signal.aborted)setLogs(result.trimEnd()?result.trimEnd().split('\n'):['Finished without output.']);
-    } catch(err){
-      if(!controller.signal.aborted){setLogs([]);setRunError(String(err));}
-    } finally{
-      if(run.current===controller){
-        run.current=null;setBusy(false);
-        if(!controller.signal.aborted)setLastDurationMs(Math.round(performance.now()-start));
-      }
+      const result = await execute(lang, activeFile.content, stdin, controller.signal);
+      if (run.current !== controller) return;
+      const output = result.trimEnd();
+      setLogs(output ? output.split('\n') : ['Finished without output.']);
+      setRunState({ phase: 'finished', ms: Math.round(performance.now() - start) });
+    } catch (err) {
+      if (run.current !== controller) return;
+      setLogs([]);
+      setRunError(String(err).replace(/^Error: /, ''));
+      setRunState({ phase: 'failed' });
     }
+    run.current = null;
+  };
+
+  const handleStop = () => {
+    endRun({ phase: 'stopped' });
+    if (lang === 'web') setPreview(null);
+    setLogs(['Stopped.']);
   };
 
   const runRef=useRef(handleRun);
   runRef.current=handleRun;
-  const download=()=>{
-    const url=URL.createObjectURL(new Blob([activeFile.content],{type:'text/plain'}));
-    const link=document.createElement('a');
-    link.download=activeFile.name;
-    link.href=url;
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),5000);
+  const downloadFiles = () => {
+    files.forEach((file, index) => {
+      // Browsers drop downloads that start in the same instant.
+      setTimeout(() => {
+        const url = URL.createObjectURL(new Blob([file.content], { type: 'text/plain' }));
+        const link = document.createElement('a');
+        link.download = file.name;
+        link.href = url;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }, index * 200);
+    });
+  };
+
+  const handleEditorMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor;
+    editor.onDidDispose(() => {
+      if (editorRef.current === editor) editorRef.current = null;
+    });
+    editor.onDidChangeCursorPosition((e) => setCursor(e.position));
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+      setFocus(false);
+      runRef.current();
+    });
+  };
+
+  const toggleCompare = () => {
+    if (comparing) requestAnimationFrame(() => editorRef.current?.focus());
+    setComparing(!comparing);
   };
 
   const handleReset = () => {
-    run.current?.abort();setFilesByLang((prev) => ({
-      ...prev,
-      [lang]: STARTER_PROJECTS[lang].map((f) => ({ ...f })),
-    }));
+    endRun(IDLE);
+    setComparing(false);
+    setFilesByLang((prev) => ({ ...prev, [lang]: cloneWorkspace(STARTER_PROJECTS)[lang] }));
     setActiveFileIdx(0);
     setRunError(null);
-    setPreview(null);setLastDurationMs(null);
+    setPreview(null);
     setLogs(['Reset starter template.']);
   };
 
@@ -374,42 +451,58 @@ export default function KeyCraftIde() {
           ))}
         </div>
 
-        {/* Run & Reset */}
+        {/* Run status, Run / Stop */}
         <div className="flex items-center gap-2">
+          <RunStatusPill state={runState} />
           <button
             type="button"
             onClick={(e) => {
               blurOnClick(e);
-              if(busy){run.current?.abort();setLogs(['Stopped.'])}else handleRun();
+              if (busy) handleStop();
+              else handleRun();
             }}
             className="kc-run"
+            style={busy ? { background: '#e11d48', color: '#fff' } : undefined}
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            {busy?'Stop':<>Run <kbd>Ctrl ↵</kbd></>}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              if(window.confirm('Replace all '+lang+' files with starter files?')) handleReset();
-            }}
-            className="liquid-glass p-2 rounded-xl text-slate-300 hover:text-white transition"
-            title="Reset Starter Files"
-          >
-            <RotateCcw className="w-4 h-4" />
+            {busy ? (
+              <><Square className="w-3.5 h-3.5 fill-current" /> Stop</>
+            ) : (
+              <><Play className="w-3.5 h-3.5 fill-current" /> Run <kbd>Ctrl ↵</kbd></>
+            )}
           </button>
         </div>
       </header>
 
       <div className="kc-tools">
+        <button
+          className="studio-tool inline-flex items-center gap-1.5"
+          disabled={!('monaco' in window)}
+          aria-pressed={comparing}
+          onClick={toggleCompare}
+        >
+          <GitCompare className="w-3.5 h-3.5" /> {comparing ? 'Back to editing' : 'Compare with Starter'}
+        </button>
+        <button className="studio-tool inline-flex items-center gap-1.5" onClick={downloadFiles}>
+          <Download className="w-3.5 h-3.5" />
+          {files.length > 1 ? `Download ${files.length} Files` : 'Download File'}
+        </button>
+        <button
+          className="studio-tool inline-flex items-center gap-1.5"
+          onClick={() => {
+            const names = files.map((f) => f.name).join(', ');
+            if (window.confirm(`Reset ${names} to the starter template? Your code in this language will be replaced.`)) {
+              handleReset();
+            }
+          }}
+        >
+          <RotateCcw className="w-3.5 h-3.5" /> Reset to Starter Template
+        </button>
         <button className="studio-tool" disabled={checking||busy} onClick={verifyOffline}>{checking?'Testing…':'Check runtimes'}</button>
         <button className="studio-tool" aria-pressed={library} onClick={()=>openLibrary(v=>!v)}>Libraries</button>
         <button className="studio-tool" disabled={!("monaco" in window)} aria-pressed={plain} onClick={()=>setPlain(v=>!v)}>Plain text</button>
         <button className="studio-tool" aria-pressed={focus} onClick={()=>setFocus(v=>!v)}>Focus</button>
         <button className="studio-tool" aria-pressed={wrap} onClick={()=>setWrap(v=>!v)}>Wrap</button>
         <button className="studio-tool" aria-pressed={mini} onClick={()=>setMini(v=>!v)}>Minimap</button>
-        <button className="studio-tool" onClick={download}>Download file</button>
-        <span className="kc-save" data-saved={saved}>{saved?'Saved locally':'Local save unavailable'}</span>
       </div>
       {(checking||checks.length>0)&&<section className="p-3 text-sm bg-slate-900 text-teal-200" aria-live="polite">
         <button className="float-right studio-tool" disabled={checking} onClick={()=>setChecks([])}>Dismiss</button>
@@ -479,7 +572,22 @@ export default function KeyCraftIde() {
                 </button>
               ))}
             </div>
-            <div className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0 relative">
+              {/* The editor stays mounted under the diff, which keeps its cursor, scroll and undo history. */}
+              {comparing && (
+                <div className="absolute inset-0 z-10">
+                  <CompareEditor
+                    key={lang + '/' + activeFile.name}
+                    original={STARTER_PROJECTS[lang][activeFileIdx].content}
+                    modified={activeFile.content}
+                    language={activeFile.monacoLang}
+                    fontSize={14}
+                    wordWrap={wrap}
+                    beforeMount={handleBeforeMount}
+                  />
+                </div>
+              )}
+              <div className="h-full" style={{ visibility: comparing ? 'hidden' : 'visible' }}>
               {plain ? <textarea aria-label="Source editor" spellCheck={false} value={activeFile.content}
                 wrap={wrap?'soft':'off'} style={{width:'100%',height:'100%',padding:16,fontFamily:'monospace',background:'#0b1020',color:'#e2e8f0',resize:'none'}}
                 onChange={e=>{const content=e.currentTarget.value;setFilesByLang(prev=>({...prev,[lang]:prev[lang].map((f,i)=>i===activeFileIdx?{...f,content}:f)}))}}
@@ -488,13 +596,7 @@ export default function KeyCraftIde() {
               <Editor
                 height="100%"
                 path={lang+'/'+activeFile.name}
-                onMount={(editor,monaco)=>{
-                  editor.onDidChangeCursorPosition(e=>setCursor(e.position));
-                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,()=>{
-                    setFocus(false);
-                    runRef.current();
-                  });
-                }}
+                onMount={handleEditorMount}
                 language={activeFile.monacoLang}
                 value={activeFile.content}
                 theme="keycraft-studio-dark"
@@ -518,9 +620,11 @@ export default function KeyCraftIde() {
                   tabSize: 2,
                 }}
               />}
+              </div>
             </div>
-            <div className="flex justify-between gap-2 bg-slate-900 text-cyan-200 px-3 py-2 text-[11px] font-mono">
+            <div className="flex flex-wrap justify-between gap-2 bg-slate-900 text-cyan-200 px-3 py-2 text-[11px] font-mono">
               <span>Ln {cursor.lineNumber}, Col {cursor.column}</span>
+              <SaveBadge state={saveState} />
               <span>{activeFile.content.split('\n').length} lines · {activeFile.monacoLang}</span>
             </div>
           </div>
@@ -567,12 +671,6 @@ export default function KeyCraftIde() {
                 <span className="font-semibold text-slate-200 flex items-center gap-1.5">
                   <Terminal className="w-3.5 h-3.5" />
                   Console
-                  <span role="status" className={runError?'text-rose-300':busy?'text-amber-200':'text-teal-300'}>{runError?'Error':busy?'Running':lastDurationMs!==null?'Finished':'Ready'}</span>
-                  {lastDurationMs !== null && (
-                    <span className="text-[10px] text-slate-400 font-normal">
-                      ({lastDurationMs}ms)
-                    </span>
-                  )}
                 </span>
                 <button
                   type="button"
