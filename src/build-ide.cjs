@@ -26,7 +26,7 @@ function load(name,file){
   });
 }
 load('@monaco-editor/react',require.resolve('@monaco-editor/react'));
-for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/components/ide/workspace':'src/components/ide/workspace.ts','@/components/ide/RunStatus':'src/components/ide/RunStatus.tsx','@/components/ide/CompareEditor':'src/components/ide/CompareEditor.tsx','@/components/ide/ErrorPanel':'src/components/ide/ErrorPanel.tsx','@/components/ide/markers':'src/components/ide/markers.ts','@/lib/codeRunner':'src/lib/codeRunner.ts','@/lib/diagnostics':'src/lib/diagnostics.ts','@/components/common/SandboxErrorBoundary':'src/components/common/SandboxErrorBoundary.tsx'})){
+for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/components/ide/workspace':'src/components/ide/workspace.ts','@/components/ide/RunStatus':'src/components/ide/RunStatus.tsx','@/components/ide/CompareEditor':'src/components/ide/CompareEditor.tsx','@/components/ide/ErrorPanel':'src/components/ide/ErrorPanel.tsx','@/components/ide/markers':'src/components/ide/markers.ts','@/components/ide/savedSound':'src/components/ide/savedSound.ts','@/lib/audio':'src/lib/audio.ts','@/lib/codeRunner':'src/lib/codeRunner.ts','@/lib/diagnostics':'src/lib/diagnostics.ts','@/components/common/SandboxErrorBoundary':'src/components/common/SandboxErrorBoundary.tsx'})){
   modules[name]=ts.transpileModule(read(file),{fileName:file,compilerOptions:{
     target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true
   }}).outputText;
@@ -36,6 +36,8 @@ for(const name of ['ArrowLeft','Check','ChevronDown','Code2','CornerDownRight','
   icons[name]=require('lucide-react')[name].render({}).props.iconNode;
 }
 modules['lucide-react']='const h=require("react").createElement;for(const [name,paths] of Object.entries('+JSON.stringify(icons)+')) exports[name]=props=>h("svg",{width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round",...props},...paths.map(([tag,attrs])=>h(tag,attrs)));';
+// A missing module would only show up as a blank IDE in the browser.
+for(const [name,code] of Object.entries(modules))for(const [,dep] of code.matchAll(/\brequire\(["']([^"']+)["']\)/g))if(!(dep in modules))throw Error(name+' needs '+dep+', which is not in the standalone IDE');
 // The editor chunk alone has no commands: line moves, comments, multi-cursor, find and folding register in the second one.
 const amd=['editor','toggleHighContrast','typescript','javascript','css','html','python','go','cpp'].map(k=>asset(k)).join('\n');
 const worker=JSON.stringify(asset('editor.worker','assets/'));

@@ -88,7 +88,7 @@ import {
   type CommentNodeData,
 } from './types';
 import { useGameStore } from '@/store/useGameStore';
-import { playError, playMenuOpen, playWireSnap } from '@/lib/audio';
+import { playCompileChime, playError, playMenuOpen, playWireSnap } from '@/lib/audio';
 import { isPrimaryMod } from '@/lib/keymap';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { downloadBlob } from '@/lib/download';
@@ -676,7 +676,7 @@ function BlueprintCanvasInner({
   const handleCompile = useCallback(() => {
     const res = compileBlueprintGraph(nodesRef.current, edgesRef.current);
     if (res.ok) {
-      playWireSnap(soundEnabled);
+      playCompileChime(soundEnabled);
       setCompiled(true);
       showToast(res.message, 'info');
       emitState(nodesRef.current, edgesRef.current, true, logsRef.current, 'compile');

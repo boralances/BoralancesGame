@@ -76,7 +76,7 @@ export function HeartsPill({ compact = false }: HeartsPillProps) {
           playLessonComplete(soundEnabled);
           setDrillActive(false);
           setDrillIdx(0);
-          setToast('Earned +1 ❤️!');
+          setToast('You earned 1 heart.');
           setTimeout(() => setToast(null), 2200);
         } else {
           setDrillIdx((i) => i + 1);

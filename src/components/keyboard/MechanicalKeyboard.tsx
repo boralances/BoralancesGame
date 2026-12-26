@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronUp, Keyboard, Mouse } from 'lucide-react';
 import { KEYBOARD_ROWS_75 } from './keyboardLayout';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
-import { playKeyClick } from '@/lib/audio';
+import { OVERDRIVE_COMBO, playKeyClick } from '@/lib/audio';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { TouchKeys } from './TouchKeys';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
@@ -49,6 +49,7 @@ export function MechanicalKeyboard({
   const toggleKeyboard = useGameStore((s) => s.toggleKeyboard);
   const keyboardTheme = useGameStore((s) => s.keyboardTheme);
   const switchProfile = useGameStore((s) => s.switchProfile);
+  const overdrive = useGameStore((s) => s.combo >= OVERDRIVE_COMBO) && hydrated;
 
   const safeOsMode = hydrated ? osMode : 'windows';
   const safeKeyboardTheme = hydrated ? keyboardTheme : 'midnight';
@@ -135,6 +136,7 @@ export function MechanicalKeyboard({
           </div>
 
           <div className="flex items-center gap-2">
+            {overdrive && <span className="kc-overdrive-label">5x OVERDRIVE</span>}
             {mouseAction && (
               <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold">
                 <Mouse className="w-3 h-3 text-cyan-300" />
@@ -179,7 +181,8 @@ export function MechanicalKeyboard({
               aria-hidden="true"
             >
               <div
-                className={`liquid-glass rounded-2xl p-2 border ${
+                data-overdrive={overdrive || undefined}
+                className={`kc-deck liquid-glass rounded-2xl p-2 border ${
                   safeKeyboardTheme === 'vaporwave'
                     ? 'bg-[#1a0b2e]/85 border-fuchsia-400/30'
                     : safeKeyboardTheme === 'carbon'

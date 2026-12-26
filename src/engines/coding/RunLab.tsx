@@ -7,6 +7,8 @@ import {execute,usesWasm,type RunError,type Runtime} from '@/lib/codeRunner';
 import {explainError,parseDiagnostics,splitRunError,type Diagnostic} from '@/lib/diagnostics';
 import {CODE_CHANGED,ErrorPanel} from '@/components/ide/ErrorPanel';
 import {IDLE,RunStatusPill,type RunState} from '@/components/ide/RunStatus';
+import {useGameStore} from '@/store/useGameStore';
+import {playCompileStart,playError,playTestResults} from '@/lib/audio';
 import type {CodingInitialFile} from './types';
 
 const SITE_TIMEOUT_MS=8000;
@@ -104,6 +106,7 @@ function assess(site:number){
   parent.postMessage({kind:'site-check',passed:true},'*');
  }catch(e){parent.postMessage({kind:'site-check',error:String(e)},'*')}
 }
+const soundOn=()=>useGameStore.getState().soundEnabled;
 /** Lines that makeProgram puts above the learner's code. */
 const linesAbove=(lang:Runtime)=>lang==='cpp'||lang==='go'?2:0;
 
@@ -186,6 +189,7 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
   const receive=(e:MessageEvent)=>{
    if(!preview?.check||preview.source!==code||e.source!==frame.current?.contentWindow||e.data?.kind!=='site-check')return;
    finish(preview.id);
+   playTestResults(soundOn(),e.data.passed?1:0,1);
    if(e.data.passed){setMessage('Browser checks passed');complete()}else setMessage(String(e.data.error));
   };
   window.addEventListener('message',receive);
@@ -197,6 +201,7 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
  const run=async(check:boolean)=>{
    submit(check?code:undefined);
    job.current?.abort();
+   playCompileStart(soundOn());
    onDiagnostics([]);
    setReport(undefined);
    setReported(code);
@@ -222,6 +227,7 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
       if(file.output===undefined){setReport({cases:[],stdout:text});setMessage(text||'No output.');return}
       const row={label:'Program output',expected:file.output,actual:text.trim()};
       setReport({cases:[row],stdout:''});
+      playTestResults(soundOn(),passed(row)?1:0,1);
       if(passed(row)){setMessage('Output matched');complete()}
       else setMessage('Your output\n'+(text||'(empty)')+'\nExpected\n'+file.output);
       return;
@@ -230,10 +236,12 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
     setReport(result);
     const failure=result.cases.find(c=>!passed(c));
     const score=result.cases.filter(passed).length;
+    playTestResults(soundOn(),score,cases.length);
     setMessage((failure?'Check '+failure.label+' first. Your function returned '+(failure.actual||'nothing')+', expected '+failure.expected+'.\n':'')+score+' / '+cases.length+' passed');
     if(!failure)complete();
    }catch(e){
      if(job.current!==ctrl)return;
+     playError(soundOn());
      const {stdout,report:raw}=splitRunError(lang,e as RunError);
      const offset=cases?linesAbove(lang):0;
      const {message:reason,hint}=explainError(lang,raw);

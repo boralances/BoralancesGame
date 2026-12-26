@@ -224,7 +224,7 @@ function turretDefense(): Capstone {
   );
   return {
     id,
-    title: 'Turret Defense',
+    title: 'Autonomous Plasma Turret',
     summary: 'Build a twin-barrel plasma turret, wire its range check, and write its damage falloff.',
     goal: 'Shoot down six drones before three of them reach your turret.',
     model: modelStage(
@@ -257,7 +257,7 @@ function cyberVault(): Capstone {
   plan.print(plan.move(flip, 'a', '(160, 0, 0)'), 'exec', 'Airlock open');
   return {
     id,
-    title: 'Cyber Vault',
+    title: 'Biometric Airlock Door',
     summary: 'Model a mirrored airlock, wire the door toggle, and verify access codes.',
     goal: 'Crack three locks by entering codes your own verifier accepts.',
     model: modelStage(
@@ -290,7 +290,7 @@ function hoverPad(): Capstone {
   plan.print(plan.delay(plan.impulse(overlap, 'true', '(0, 0, 900)'), 'exec', 0.5), 'completed', 'Pad recharged');
   return {
     id,
-    title: 'Hover Pad',
+    title: 'Anti-Grav Launch Pad',
     summary: 'Shape a launch pad, wire its overlap trigger, and calculate boost speed.',
     goal: 'Launch the hover-pod through four rings, each with a different cargo load.',
     model: modelStage(
@@ -324,7 +324,7 @@ function lootChest(): Capstone {
   plan.print(hasKey, 'false', 'Chest locked', false);
   return {
     id,
-    title: 'Loot Chest',
+    title: 'Arcane Relic Chest',
     summary: 'Build a golden chest, wire its key check, and roll the relic multiplier.',
     goal: 'Collect 18 relics from five chests by stopping the luck meter near the top.',
     model: modelStage(
@@ -360,7 +360,7 @@ function solarRelay(): Capstone {
   plan.print(loop, 'completed', 'Uplink complete');
   return {
     id,
-    title: 'Solar Relay',
+    title: 'Orbital Solar Relay',
     summary: 'Assemble a satellite with an array of panels, wire its telemetry loop, and calculate its signal.',
     goal: 'Turn the satellite toward the sun and hold a 100% signal until every packet is sent.',
     model: modelStage(
@@ -398,7 +398,7 @@ function reactorBoss(): Capstone {
   );
   return {
     id,
-    title: 'Reactor Boss',
+    title: 'Singularity Core Boss',
     summary: 'Build a mirrored reactor core, wire the overheat alarm, and simulate its heat.',
     goal: 'Keep the core between 300 and 750 degrees for 20 seconds while the load changes.',
     model: modelStage(

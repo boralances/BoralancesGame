@@ -29,7 +29,17 @@ import { SnapshotModal } from './SnapshotModal';
 import { ShortcutSheet } from './ShortcutSheet';
 import type { CaptureFn } from './snapshot';
 import { useGameStore } from '@/store/useGameStore';
-import { playMenuOpen, playWireSnap } from '@/lib/audio';
+import {
+  playCameraShutter,
+  playFaceSlide,
+  playGizmoGrab,
+  playGridSnap,
+  playMenuOpen,
+  playPieWhoosh,
+  playToggleLatch,
+  playWireSnap,
+} from '@/lib/audio';
+import { kitMeshes, STARTER_KITS } from './starterKits';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
 interface BlenderSandboxProps {
@@ -91,6 +101,7 @@ export default function BlenderSandbox({
     setAddMenuOpen(false);
     setDeleteMenuOpen(false);
     setShadingPieOpen(false);
+    playCameraShutter(useGameStore.getState().soundEnabled);
     setSnapshot({ image: captureRef.current?.() ?? null });
   }, []);
   const [exportStatus,setExportStatus] = useState('Export GLB');
@@ -221,7 +232,8 @@ export default function BlenderSandbox({
     const active = modalRef.current;
     if (!active) return;
 
-    playWireSnap(soundEnabled);
+    if (active.kind === 'extrude' || active.kind === 'inset') playFaceSlide(soundEnabled);
+    else playGridSnap(soundEnabled);
     setGuideCue(null);
 
     if (active.kind === 'extrude') {
@@ -365,7 +377,7 @@ export default function BlenderSandbox({
 
   const toggleMode = useCallback(() => {
         if (!sceneRef.current.selectedMeshId) return;
-        playMenuOpen(soundEnabled);
+        playToggleLatch(soundEnabled);
         commitScene((prev) => {
           const nextMode = prev.mode === 'object' ? 'edit' : 'object';
           return {
@@ -703,7 +715,7 @@ export default function BlenderSandbox({
       if (e.shiftKey && !mod && key === 's') {
         e.preventDefault();
         if (!curScene.selectedMeshId) return;
-        playWireSnap(soundEnabled);
+        playGridSnap(soundEnabled);
         commitScene((prev) => ({
           ...prev,
           meshes: prev.meshes.map((m) =>
@@ -719,7 +731,7 @@ export default function BlenderSandbox({
         e.preventDefault();
         const selected = curScene.meshes.find((m) => m.id === curScene.selectedMeshId);
         if (!selected) return;
-        playMenuOpen(soundEnabled);
+        playGizmoGrab(soundEnabled);
         const clone: BlenderMesh = {
           ...selected,
           id: `${selected.type}-${Date.now()}`,
@@ -755,7 +767,7 @@ export default function BlenderSandbox({
       // Alt + Z -> Toggle X-Ray
       if (e.altKey && key === 'z') {
         e.preventDefault();
-        playMenuOpen(soundEnabled);
+        playToggleLatch(soundEnabled);
         commitScene((prev) => ({ ...prev, xray: !prev.xray, lastAction: 'toggle-xray' }));
         return;
       }
@@ -808,7 +820,7 @@ export default function BlenderSandbox({
         e.preventDefault();
         const selected = curScene.meshes.find((m) => m.id === curScene.selectedMeshId);
         if (!selected) return;
-        playMenuOpen(soundEnabled);
+        playGizmoGrab(soundEnabled);
         beginTransform({
           kind: 'inset',
           axisLock: null,
@@ -825,7 +837,7 @@ export default function BlenderSandbox({
         e.preventDefault();
         const selected = curScene.meshes.find((m) => m.id === curScene.selectedMeshId);
         if (!selected) return;
-        playMenuOpen(soundEnabled);
+        playGizmoGrab(soundEnabled);
         beginTransform({
           kind: 'extrude',
           axisLock: null,
@@ -842,7 +854,7 @@ export default function BlenderSandbox({
         const selected = curScene.meshes.find((m) => m.id === curScene.selectedMeshId);
         if (!selected) return;
         e.preventDefault();
-        playMenuOpen(soundEnabled);
+        playGizmoGrab(soundEnabled);
         const kind = key === 'g' ? 'grab' : key === 'r' ? 'rotate' : 'scale';
         isDuplicateGrabRef.current = false;
         beginTransform({
@@ -874,7 +886,7 @@ export default function BlenderSandbox({
       // Z -> Shading Pie Menu
       if (key === 'z' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         e.preventDefault();
-        playMenuOpen(soundEnabled);
+        playPieWhoosh(soundEnabled);
         setAddMenuOpen(false);
         setDeleteMenuOpen(false);
         setShadingPieOpen((v) => !v);
@@ -951,7 +963,7 @@ export default function BlenderSandbox({
             </span>
           )}
 
-          <button disabled={!!modalTransform} onClick={() => { setAddMenuOpen(false); setDeleteMenuOpen(false); setShadingPieOpen(v => !v); }} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-200">
+          <button disabled={!!modalTransform} onClick={() => { setAddMenuOpen(false); setDeleteMenuOpen(false); playPieWhoosh(soundEnabled); setShadingPieOpen(v => !v); }} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-200">
             <Eye className="w-3.5 h-3.5 text-cyan-400" />
             <span className="capitalize">{scene.shading}</span>
             <kbd className="ml-1 px-1 py-0.5 text-[10px] rounded bg-white/10 text-slate-300 font-mono">
@@ -1316,7 +1328,7 @@ export default function BlenderSandbox({
           {hasGuide&&<div className="grid grid-cols-2 gap-1">
             <button className="studio-tool" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</button>
             <button className="studio-tool disabled:opacity-50" disabled={alignPartToGuide(scene)===scene} title="Match the position, rotation and scale of the outline"
-              onClick={()=>{playWireSnap(soundEnabled);commitScene(p=>alignPartToGuide(p),true)}}>Align part to guide</button>
+              onClick={()=>{playGridSnap(soundEnabled);commitScene(p=>alignPartToGuide(p),true)}}>Align part to guide</button>
           </div>}
           <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button data-guide={"finish-"+finish} key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
           <div className="border-t border-white/10 pt-2 space-y-1.5">
@@ -1411,93 +1423,31 @@ export default function BlenderSandbox({
             <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
               Starter Scene Kits
             </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                playWireSnap(soundEnabled);
-                setAddMenuOpen(false);
-                const ts = Date.now();
-                commitScene((prev) => ({
-                  ...prev,
-                  shading: 'material',
-                  meshes: [
-                    {
-                      id: `mech-torso-${ts}`,
-                      name: 'MechTorso',
-                      type: 'cube',
-                      position: [0, 1.1, 0],
-                      rotation: [0, 0, 0],
-                      scale: [1.1, 1.2, 0.8],
-                      color: '#38bdf8',
-                      metalness: 0.55,
-                      roughness: 0.3,
-                      extrusions: [],
-                    },
-                    {
-                      id: `mech-arm-${ts}`,
-                      name: 'MechArm.L',
-                      type: 'capsule',
-                      position: [1.1, 1.15, 0],
-                      rotation: [0, 0, 0.2],
-                      scale: [0.45, 0.9, 0.45],
-                      color: '#f97316',
-                      mirrorX: true,
-                      metalness: 0.5,
-                      extrusions: [],
-                    },
-                  ],
-                  selectedMeshId: `mech-arm-${ts}`,
-                  mode: 'object',
-                  lastAction: 'kit-mech',
-                }));
-              }}
-              className="w-full text-left px-3 py-1.5 rounded-xl text-xs font-semibold text-cyan-100 hover:bg-cyan-500/25 transition"
-            >
-              Symmetry Mech Base
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                playWireSnap(soundEnabled);
-                setAddMenuOpen(false);
-                const ts = Date.now();
-                commitScene((prev) => ({
-                  ...prev,
-                  shading: 'material',
-                  meshes: [
-                    {
-                      id: `arch-pillar-${ts}`,
-                      name: 'TemplePillar.L',
-                      type: 'cylinder',
-                      position: [1.3, 1.2, 0],
-                      rotation: [0, 0, 0],
-                      scale: [0.45, 2.4, 0.45],
-                      color: '#cbd5e1',
-                      mirrorX: true,
-                      extrusions: [],
-                    },
-                    {
-                      id: `arch-lintel-${ts}`,
-                      name: 'TempleLintel',
-                      type: 'cube',
-                      position: [0, 2.55, 0],
-                      rotation: [0, 0, 0],
-                      scale: [3.4, 0.45, 0.7],
-                      color: '#facc15',
-                      extrusions: [],
-                    },
-                  ],
-                  selectedMeshId: `arch-lintel-${ts}`,
-                  mode: 'object',
-                  lastAction: 'kit-temple',
-                }));
-              }}
-              className="w-full text-left px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-100 hover:bg-amber-500/25 transition"
-            >
-              Temple Arch
-            </button>
+            {STARTER_KITS.map((kit) => (
+              <button
+                key={kit.id}
+                type="button"
+                onClick={(e) => {
+                  blurOnClick(e);
+                  playWireSnap(soundEnabled);
+                  setAddMenuOpen(false);
+                  const meshes = kitMeshes(kit);
+                  commitScene((prev) => ({
+                    ...prev,
+                    shading: 'material',
+                    meshes,
+                    selectedIds: [],
+                    selectedMeshId: meshes[0].id,
+                    mode: 'object',
+                    lastAction: `kit-${kit.id}`,
+                  }));
+                  setRequest({ action: 'all' });
+                }}
+                className="w-full flex justify-between text-left px-3 py-1.5 rounded-xl text-xs font-semibold text-cyan-100 hover:bg-cyan-500/25 transition"
+              >
+                {kit.label} <span className="font-normal text-slate-300">{kit.parts.length} parts</span>
+              </button>
+            ))}
           </div>
         </div>
       )}

@@ -17,7 +17,7 @@ import { getStudioRank } from '@/data/lessons';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { DailyQuests } from './DailyQuests';
-import { StylizedMascot } from '@/components/brand/StylizedMascot';
+import { StylizedMascot, useMascotMood } from '@/components/brand/StylizedMascot';
 
 export function DuoRightRail() {
   const hydrated = useHydrated();
@@ -57,6 +57,8 @@ export function DuoRightRail() {
   const now = new Date();
   const practisedToday = hydrated && practicedOn === getTodayIso(now);
   const mood = !hydrated ? 'calm' : hearts <= 1 ? 'worried' : practisedToday ? 'happy' : now.getHours() < 6 ? 'sleepy' : 'calm';
+
+  const liveMood = useMascotMood(mood);
 
   const rank = getStudioRank(safeXp);
   return (
@@ -122,7 +124,7 @@ export function DuoRightRail() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <StylizedMascot skin={safeMascot} size="md" floating mood={mood} />
+          <StylizedMascot skin={safeMascot} size="md" floating mood={hydrated ? liveMood : 'calm'} />
           <div>
             <div className="text-sm font-extrabold text-white">{rank.title}</div>
             <div className="text-xs text-slate-200">
