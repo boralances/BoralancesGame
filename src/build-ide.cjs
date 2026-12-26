@@ -26,13 +26,13 @@ function load(name,file){
   });
 }
 load('@monaco-editor/react',require.resolve('@monaco-editor/react'));
-for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/lib/codeRunner':'src/lib/codeRunner.ts'})){
+for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/components/ide/workspace':'src/components/ide/workspace.ts','@/components/ide/RunStatus':'src/components/ide/RunStatus.tsx','@/components/ide/CompareEditor':'src/components/ide/CompareEditor.tsx','@/lib/codeRunner':'src/lib/codeRunner.ts','@/components/common/SandboxErrorBoundary':'src/components/common/SandboxErrorBoundary.tsx'})){
   modules[name]=ts.transpileModule(read(file),{fileName:file,compilerOptions:{
     target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true
   }}).outputText;
 }
 const icons={};
-for(const name of ['ArrowLeft','Code2','Eye','FileCode2','Play','RotateCcw','Terminal','Trash2']){
+for(const name of ['ArrowLeft','Check','Code2','Download','Eye','FileCode2','GitCompare','Play','RotateCcw','Square','Terminal','Trash2','TriangleAlert']){
   icons[name]=require('lucide-react')[name].render({}).props.iconNode;
 }
 modules['lucide-react']='const h=require("react").createElement;for(const [name,paths] of Object.entries('+JSON.stringify(icons)+')) exports[name]=props=>h("svg",{width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round",...props},...paths.map(([tag,attrs])=>h(tag,attrs)));';
@@ -50,7 +50,7 @@ const runtime=[
   Object.entries(modules).map(([key,src])=>JSON.stringify(key)+':function(module,exports,require){\n'+src+'\n}').join(',\n'),
   '};function require(name){if(cache[name])return cache[name].exports;const m=cache[name]={exports:{}};factories[name](m,m.exports,require);return m.exports}',
   'const React=require("react"); if(window.monaco) require("@monaco-editor/react").loader.config({monaco:window.monaco});',
-  'require("react-dom/client").createRoot(document.getElementById("app")).render(React.createElement(require("ide").default));})();'
+  'require("react-dom/client").createRoot(document.getElementById("app")).render(React.createElement(require("@/components/common/SandboxErrorBoundary").SandboxErrorBoundary,{label:"KeyCraft IDE",homeLink:window.parent!==window},React.createElement(require("ide").default)));})();'
 ].join('\n');
 function script(s){
   new (require('vm').Script)(s);
