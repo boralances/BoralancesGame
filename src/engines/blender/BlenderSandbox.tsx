@@ -3,9 +3,13 @@ import {useReport} from "@/components/lesson/liveFeed";
 import {modelAdvice} from "@/data/lessons/liveCoach";
 
 import {modelChecks} from '@/data/lessons/workshops';
+import {alignPartToGuide,guidePartFor} from '@/data/lessons/assist';
+import {downloadBlob} from '@/lib/download';
+import {useReducedMotion} from '@/hooks/useReducedMotion';
 import {grouped,selection,selectMesh,finishes} from './groups';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed, Camera, Keyboard, Magnet } from 'lucide-react';
+import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed, Camera, Keyboard, Magnet, FolderOpen, Save, Download, X } from 'lucide-react';
+import { Box3 } from 'three';
 import { BlenderViewport, type HandleTool, type LightingPreset, type ViewRequest } from './BlenderViewport';
 import {
   createDefaultBlenderScene,
@@ -18,6 +22,9 @@ import {
   type ModalTransformState,
   type ShadingMode,
 } from './types';
+import { axesOf, GUIDE_SCALE_RANGE, snapPosition, snapScale, type GuideSnap } from './guideSnap';
+import { GLTF_SCENE_KEY, sceneToFile } from './sceneFile';
+import { DropHint, FileNotice, useSceneFiles } from './SceneFiles';
 import { SnapshotModal } from './SnapshotModal';
 import { ShortcutSheet } from './ShortcutSheet';
 import type { CaptureFn } from './snapshot';
@@ -41,6 +48,15 @@ const PRIMITIVE_MENU: Array<{ type: MeshPrimitiveType; label: string; color: str
   { type: 'icosphere', label: 'Icosphere', color: '#f472b6' },
   { type: 'capsule', label: 'Capsule', color: '#facc15' },
 ];
+
+function GuideCue({ label }: { label: string }) {
+  return (
+    <span role="status" className="flex items-center gap-1.5 rounded-lg border border-teal-300/70 bg-teal-950 px-2 py-1 font-mono text-xs font-bold text-teal-200">
+      <Magnet className="h-3.5 w-3.5" aria-hidden />
+      On guide · {label}
+    </span>
+  );
+}
 
 export default function BlenderSandbox({
   initialScene,
@@ -84,6 +100,8 @@ export default function BlenderSandbox({
     try {
       const {GLTFExporter} = await import('three/examples/jsm/exporters/GLTFExporter.js');
       const model = modelRef.current.clone();
+      // Lets "Open…" bring the parts back editable instead of as a fixed mesh.
+      model.userData = {[GLTF_SCENE_KEY]:sceneToFile(scene)};
       model.children.slice().forEach(group=>{
         const object=scene.meshes.find(m=>m.id===group.userData.owner);
         if(!object||object.hidden){model.remove(group);return}
@@ -94,18 +112,17 @@ export default function BlenderSandbox({
             if(!mesh.isMesh||mesh.geometry.type==='PlaneGeometry'){parent.remove(child);continue}
             mesh.clear();
             const mat=(mesh.material as import('three').MeshStandardMaterial).clone();
-            mat.color.set(object!.color);mat.wireframe=false;mesh.material=mat;
+            // The file gets the finish, not the viewport's shading or X-Ray.
+            const glass=object!.finish==='Glass';
+            mat.color.set(object!.color);mat.wireframe=false;mat.roughness=object!.roughness??0.22;mat.metalness=object!.metalness??0.3;
+            mat.transparent=glass;mat.opacity=glass?0.4:1;mat.depthWrite=!glass;
+            mesh.material=mat;
           }
         }
         clean(group);
       });
       const glb = await new GLTFExporter().parseAsync(model,{binary:true});
-      const url=URL.createObjectURL(new Blob([glb as ArrayBuffer],{type:'model/gltf-binary'}));
-      const a=document.createElement('a');
-      a.href=url;
-      a.download='KeyCraft-model.glb';
-      a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),10000);
+      downloadBlob(new Blob([glb as ArrayBuffer],{type:'model/gltf-binary'}),'KeyCraft-model.glb');
       setExportStatus('Export GLB');
     } catch {
       setExportStatus('Retry export');
@@ -117,6 +134,15 @@ export default function BlenderSandbox({
   const [request,setRequest]=useState<ViewRequest>({action:'preset'});
   const [query,setQuery]=useState('');
   const [snapEnabled,setSnapEnabled]=useState(false);
+  const [guideSnap,setGuideSnap]=useState(true);
+  const [guideCue,setGuideCue]=useState<GuideSnap['cue']>(null);
+  const showCue=useCallback((next:GuideSnap['cue'])=>
+    setGuideCue(prev=>prev?.guideId===next?.guideId&&prev?.label===next?.label?prev:next),[]);
+  const reducedMotion=useReducedMotion();
+  // Pulling toward an outline the player has hidden would feel like a fault.
+  const hasGuide=!!scene.guide?.length;
+  const guideActive=hasGuide&&guides&&guideSnap;
+  const snapTarget=useCallback((mesh:BlenderMesh)=>guidePartFor(sceneRef.current,mesh),[]);
   const history=useRef({past:[] as BlenderSceneState[],future:[] as BlenderSceneState[]});
   const beforeTransform=useRef<BlenderSceneState|null>(null);
   const beginTransform=useCallback((transform:ModalTransformState)=>{
@@ -169,13 +195,16 @@ export default function BlenderSandbox({
     setAddMenuOpen(false);
     setDeleteMenuOpen(false);
     setShadingPieOpen(false);
+    setGuideCue(null);
     isDuplicateGrabRef.current = false;
   }, [initialScene, resetSignal]);
 
   const commitScene = useCallback(
-    (updater: (prev: BlenderSceneState) => BlenderSceneState) => {
+    // `exact`: the updater already placed every object, so a selected group must not follow its primary.
+    (updater: (prev: BlenderSceneState) => BlenderSceneState, exact = false) => {
       const previous=beforeTransform.current ?? sceneRef.current;
-      const next=grouped(sceneRef.current,updater(sceneRef.current));
+      const updated=updater(sceneRef.current);
+      const next=exact?updated:grouped(sceneRef.current,updated);
       beforeTransform.current=null;
       if(next===sceneRef.current) return;
       history.current.past.push(previous);
@@ -193,6 +222,7 @@ export default function BlenderSandbox({
     if (!active) return;
 
     playWireSnap(soundEnabled);
+    setGuideCue(null);
 
     if (active.kind === 'extrude') {
       const depth = Math.max(0.15, active.extrudeDepth ?? 0.5);
@@ -256,9 +286,37 @@ export default function BlenderSandbox({
     if (!active) return;
     isDuplicateGrabRef.current = false;
     setModalTransform(null);
-    if(beforeTransform.current) setScene(beforeTransform.current);
+    setGuideCue(null);
+    if(beforeTransform.current){
+      sceneRef.current=beforeTransform.current;
+      setScene(beforeTransform.current);
+    }
     beforeTransform.current=null;
   }, []);
+
+  // Lessons, jobs and capstones listen to the scene; there, a file could replace the exercise.
+  const isExercise = Boolean(initialScene || onStateChange);
+  const openScene=useCallback((updater:(prev:BlenderSceneState)=>BlenderSceneState)=>{
+    cancelModalTransform();
+    setTool(null);
+    setQuery('');
+    setAddMenuOpen(false);
+    setDeleteMenuOpen(false);
+    setShadingPieOpen(false);
+    commitScene(updater,true);
+    setRequest({action:'all'});
+  },[cancelModalTransform,commitScene]);
+  const partsEdge=useCallback(()=>{
+    const bounds=new Box3();
+    modelRef.current?.children.forEach(child=>{if(child.userData.owner) bounds.expandByObject(child)});
+    return bounds.isEmpty()?null:bounds.max.x;
+  },[]);
+  const files=useSceneFiles({locked:isExercise,sceneRef,openScene,partsEdge});
+  const {pruneModels}=files;
+  useEffect(()=>{
+    const {past,future}=history.current;
+    pruneModels([scene,...past,...future]);
+  },[scene,pruneModels]);
 
   const addPrimitive = useCallback(
     (item: (typeof PRIMITIVE_MENU)[number]) => {
@@ -403,6 +461,13 @@ export default function BlenderSandbox({
           for(const axis of [0,1,2]) pos[axis]=snap.position[axis]+quantize(pos[axis]-snap.position[axis],0.25);
           label='XYZ · '+[pos[0],pos[2],pos[1]].map(n=>n.toFixed(2)).join(' / ');
         }
+        const target=guideActive?snapTarget({...snap,position:pos}):undefined;
+        if(target){
+          // With grid steps on, reach half a step so the guide is never between two stops.
+          const pulled=snapPosition(pos,target,axesOf(active.axisLock,[0,1]),snapEnabled||e.ctrlKey?0.125:undefined);
+          pulled.value.forEach((v,i)=>{pos[i]=v});
+          showCue(pulled.cue);
+        }else showCue(null);
         nextMesh = { ...snap, position: pos };
       } else if (active.kind === 'scale') {
         const factor = Math.max(0.2, Math.min(3.5, quantize(1 + (dx + dy) * 0.75,0.1)));
@@ -422,6 +487,13 @@ export default function BlenderSandbox({
           sc[2] = snap.scale[2] * factor;
           label = `Scale ${factor.toFixed(2)}x`;
         }
+        const target=guideActive?snapTarget(snap):undefined;
+        if(target){
+          const step=snapEnabled||e.ctrlKey?0.05*Math.max(...snap.scale):0;
+          const pulled=snapScale(sc,target,axesOf(active.axisLock,[0,1,2]),!active.axisLock,Math.max(GUIDE_SCALE_RANGE,step));
+          pulled.value.forEach((v,i)=>{sc[i]=v});
+          showCue(pulled.cue);
+        }else showCue(null);
         nextMesh = { ...snap, scale: sc };
       } else if (active.kind === 'rotate') {
         const rad = quantize((dx + dy) * 1.8, Math.PI/12);
@@ -463,7 +535,7 @@ export default function BlenderSandbox({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [confirmModalTransform, cancelModalTransform, snapEnabled]);
+  }, [confirmModalTransform, cancelModalTransform, snapEnabled, guideActive, snapTarget, showCue]);
 
   // Blender Keyboard Shortcuts
   useEffect(() => {
@@ -522,6 +594,7 @@ export default function BlenderSandbox({
         // Exact numeric entry during modal transform (e.g. G Z 1.5 Enter)
         if (/^[0-9.\-]$/.test(e.key) || e.key === 'Backspace') {
           e.preventDefault();
+          setGuideCue(null);
           const curNum = activeModal.numericInput ?? '';
           const nextNum = e.key === 'Backspace' ? curNum.slice(0, -1) : curNum + e.key;
           const val = Number.parseFloat(nextNum);
@@ -614,8 +687,10 @@ export default function BlenderSandbox({
         return;
       }
 
+      const mod = e.ctrlKey || e.metaKey;
+
       // Shift + A -> Add Mesh Menu
-      if (e.shiftKey && key === 'a') {
+      if (e.shiftKey && !mod && key === 'a') {
         e.preventDefault();
         playMenuOpen(soundEnabled);
         setShadingPieOpen(false);
@@ -625,22 +700,22 @@ export default function BlenderSandbox({
       }
 
       // Shift + S -> Snap selected mesh to World Origin
-      if (e.shiftKey && key === 's') {
+      if (e.shiftKey && !mod && key === 's') {
         e.preventDefault();
         if (!curScene.selectedMeshId) return;
         playWireSnap(soundEnabled);
         commitScene((prev) => ({
           ...prev,
           meshes: prev.meshes.map((m) =>
-            m.id === prev.selectedMeshId ? { ...m, position: [0, 0.5, 0] } : m
+            selection(prev).includes(m.id) ? { ...m, position: [0, 0.5, 0] } : m
           ),
           lastAction: 'snap-origin',
-        }));
+        }), true);
         return;
       }
 
       // Shift + D -> Duplicate & Grab
-      if (e.shiftKey && key === 'd') {
+      if (e.shiftKey && !mod && key === 'd') {
         e.preventDefault();
         const selected = curScene.meshes.find((m) => m.id === curScene.selectedMeshId);
         if (!selected) return;
@@ -686,7 +761,7 @@ export default function BlenderSandbox({
       }
 
       // Alt + G / R / S -> Clear Location / Rotation / Scale
-      if (e.altKey && (key === 'g' || key === 'r' || key === 's')) {
+      if (e.altKey && !mod && (key === 'g' || key === 'r' || key === 's')) {
         if (!curScene.selectedMeshId) return;
         e.preventDefault();
         playWireSnap(soundEnabled);
@@ -694,7 +769,7 @@ export default function BlenderSandbox({
           ...prev,
           lastAction: `clear-${key}`,
           meshes: prev.meshes.map((m) =>
-            m.id !== prev.selectedMeshId
+            !selection(prev).includes(m.id)
               ? m
               : key === 'g'
               ? { ...m, position: [0, 0.5, 0] }
@@ -702,7 +777,7 @@ export default function BlenderSandbox({
               ? { ...m, rotation: [0, 0, 0] }
               : { ...m, scale: [1, 1, 1] }
           ),
-        }));
+        }), true);
         return;
       }
 
@@ -721,7 +796,7 @@ export default function BlenderSandbox({
             ...prev,
             lastAction: 'hide',
             meshes: prev.meshes.map((m) =>
-              m.id === prev.selectedMeshId ? { ...m, hidden: true } : m
+              selection(prev).includes(m.id) ? { ...m, hidden: true } : m
             ),
           }));
         }
@@ -806,7 +881,8 @@ export default function BlenderSandbox({
         return;
       }
 
-      // Numpad 1 / 3 / 7 or top-row 1 / 3 / 7 -> Ortho Camera Views
+      // Numpad 1 / 3 / 7 or top-row 1 / 3 / 7 -> Ortho Camera Views. Ctrl/Cmd + digit switches browser tabs.
+      if (mod || e.altKey) return;
       if (e.code === 'Numpad1' || e.code === 'Digit1') {
         e.preventDefault();
         setCameraView('front');
@@ -851,6 +927,7 @@ export default function BlenderSandbox({
           cancelModalTransform();
         }
       }}
+      {...files.dropHandlers}
       className="model-studio relative w-full h-full bg-[#141822] overflow-hidden select-none"
     >
       {/* Blender 4.x Top Viewport Header */}
@@ -982,6 +1059,9 @@ export default function BlenderSandbox({
         </div>
         <button className="studio-tool" aria-pressed={!tool} onClick={()=>setTool(null)}>Select</button>
         <button className="studio-tool" title="Move 0.25 m · Rotate 15° · Scale 10%" aria-pressed={snapEnabled} onClick={()=>setSnapEnabled(v=>!v)}>Snap</button>
+        {hasGuide && <button className="studio-tool disabled:opacity-40" disabled={!guides} aria-label="Magnet: snap to the guide"
+          title={guides?'Pull parts onto the outline while you drag. Typed values stay exact.':'Turn the target guide on to use the magnet.'}
+          aria-pressed={guideSnap} onClick={()=>setGuideSnap(v=>!v)}>Magnet</button>}
         {([
           ['grab','Move','G',Move3D],['rotate','Rotate','R',Rotate3D],
           ['scale','Scale','S',Scaling],['extrude','Extrude','E',Box],['inset','Inset','I',SquareDashed]
@@ -1060,7 +1140,28 @@ export default function BlenderSandbox({
             ))
           )}
         </div>
-        <button className="studio-tool w-full my-1" disabled={!scene.meshes.length || !!modalTransform || exportStatus==='Exporting...'} onClick={exportModel}>{exportStatus}</button>
+        {scene.reference&&<div className="mt-1 flex items-center gap-1 rounded-md bg-sky-500/10 px-2 py-1 text-[11px] text-sky-100">
+          <span className="min-w-0 flex-1 truncate" title={scene.reference.name}>{scene.reference.name} · view only, {scene.reference.triangles.toLocaleString('en')} triangles</span>
+          <button type="button" className="rounded p-1 hover:bg-white/10" aria-label={scene.reference.hidden?'Show reference model':'Hide reference model'}
+            onClick={()=>commitScene(p=>({...p,reference:p.reference&&{...p.reference,hidden:!p.reference.hidden}}))}>
+            {scene.reference.hidden?<EyeOff className="h-3 w-3"/>:<Eye className="h-3 w-3"/>}
+          </button>
+          <button type="button" className="rounded p-1 hover:bg-white/10" aria-label="Remove reference model"
+            onClick={()=>commitScene(p=>({...p,reference:undefined}))}><X className="h-3 w-3"/></button>
+        </div>}
+        <div className="my-1 grid grid-cols-2 gap-1">
+          <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={isExercise||files.opening} onClick={files.pick}>
+            <FolderOpen className="h-3.5 w-3.5" aria-hidden />{files.opening?'Opening…':'Open…'}
+          </button>
+          <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={!scene.meshes.length||exportStatus==='Exporting...'} onClick={exportModel}>
+            <Download className="h-3.5 w-3.5" aria-hidden />{exportStatus}
+          </button>
+          <button type="button" className="studio-tool col-span-2 flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={!scene.meshes.length} onClick={files.save}>
+            <Save className="h-3.5 w-3.5" aria-hidden />Save scene (.kcscene.json)
+          </button>
+        </div>
+        {isExercise&&<p className="px-1 pb-1 text-[11px] text-slate-300">Files open in the Blender sandbox. Here you build the parts yourself.</p>}
+        {files.input}
         {scene.guide&&initialScene?.meshes.length===0&&<div className="rounded-xl p-2 bg-slate-950/70 text-xs space-y-1">
           <strong className="text-slate-100">Build checklist</strong>
           {scene.guide.map((target,index)=>{
@@ -1212,7 +1313,11 @@ export default function BlenderSandbox({
             </label>
           </div>
           <div className="text-xs text-slate-300">{selection(scene).length} selected · Shift + click to group</div>
-          {scene.guide&&<button className="studio-tool" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</button>}
+          {hasGuide&&<div className="grid grid-cols-2 gap-1">
+            <button className="studio-tool" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</button>
+            <button className="studio-tool disabled:opacity-50" disabled={alignPartToGuide(scene)===scene} title="Match the position, rotation and scale of the outline"
+              onClick={()=>{playWireSnap(soundEnabled);commitScene(p=>alignPartToGuide(p),true)}}>Align part to guide</button>
+          </div>}
           <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button data-guide={"finish-"+finish} key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
           <div className="border-t border-white/10 pt-2 space-y-1.5">
             <div className="text-xs font-bold text-white">Modifier stack</div>
@@ -1263,12 +1368,18 @@ export default function BlenderSandbox({
         <div className="absolute bottom-4 max-w-[96%] w-max left-1/2 -translate-x-1/2 z-30 liquid-glass-strong px-4 py-2 rounded-xl border-orange-400/50 flex flex-wrap items-center gap-3 text-xs font-mono text-orange-200 shadow-lg">
           <span className="w-2 h-2 rounded-full bg-orange-400 animate-ping" />
           <span className="font-bold">{modalTransform.deltaLabel}</span>
+          {guideCue && <GuideCue label={guideCue.label} />}
           <button className="studio-tool" onClick={confirmModalTransform}>Apply</button>
           <button className="studio-tool" onClick={cancelModalTransform}>Cancel</button>
-          <span className="text-slate-400 hidden sm:inline">
+          {!guideCue && <span className="text-slate-400 hidden sm:inline">
             LMB / Enter: Confirm • RMB / Esc: Cancel
-          </span>
+          </span>}
         </div>
+      )}
+
+      {/* A gizmo drag has no HUD of its own. */}
+      {guideCue && !modalTransform && (
+        <div className="pointer-events-none absolute bottom-14 left-1/2 z-30 -translate-x-1/2"><GuideCue label={guideCue.label} /></div>
       )}
 
       {/* Shift + A Floating Add Mesh Menu */}
@@ -1477,6 +1588,9 @@ export default function BlenderSandbox({
       <div className="model-canvas">
       <BlenderViewport
         tool={tool} request={request} snap={snapEnabled}
+        snapTarget={guideActive?snapTarget:undefined} guideCue={guideCue} onGuideCue={showCue}
+        reducedMotion={reducedMotion}
+        reference={scene.reference&&!scene.reference.hidden?files.modelFor(scene.reference.id):null}
         onTransform={(mesh,action)=>commitScene(prev=>({...prev,lastAction:action,
           meshes:prev.meshes.map(m=>m.id===mesh.id?mesh:m)}))}
         modelRef={modelRef}
@@ -1511,6 +1625,8 @@ export default function BlenderSandbox({
           Objs {scene.meshes.filter((m) => !m.hidden).length} · {scene.cameraPreset.toUpperCase()}
         </div>
       </div>
+      <FileNotice notice={files.notice} onDismiss={files.dismiss} />
+      {files.dragging && <DropHint locked={isExercise} />}
       {!modalTransform && <div className="model-hint pointer-events-none">
         {scene.mode==='edit'?'Select a face · E Extrude · I Inset · Tab Exit':tool&&activeObject?
         'Drag handle · Esc Select · Alt+G/R/S Clear · F Focus':'Click Select · G/R/S + Number · Alt+Z X-Ray · F Focus'}

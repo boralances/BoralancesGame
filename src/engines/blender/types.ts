@@ -58,6 +58,14 @@ export interface ModalTransformState {
   numericInput?: string;
 }
 
+/** An opened model from another program. It can be looked at, not edited, and lesson checks never see it. */
+export interface SceneReference {
+  id: string;
+  name: string;
+  triangles: number;
+  hidden?: boolean;
+}
+
 export interface BlenderSceneState {
   selectedIds?:string[]; guide?:BlenderMesh[]; meshes: BlenderMesh[];
   selectedMeshId: string | null;
@@ -67,6 +75,7 @@ export interface BlenderSceneState {
   cameraPreset: CameraPreset;
   lastAction: string | null;
   xray?: boolean;
+  reference?: SceneReference;
 }
 
 export function createDefaultBlenderScene(): BlenderSceneState {
