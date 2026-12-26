@@ -6,7 +6,9 @@ import type * as MonacoTypes from 'monaco-editor';
 import { Code2, GitCompare, RotateCcw } from 'lucide-react';
 import type { CodingEditorState, CodingInitialFile } from './types';
 import {LanguageLogo} from '@/components/icons/LanguageLogo';
-import RunLab from './RunLab';
+import RunLab, { type RunLabHandle } from './RunLab';
+import { jumpTo, setRunMarkers } from '@/components/ide/markers';
+import type { Diagnostic } from '@/lib/diagnostics';
 import { CompareEditor } from '@/components/ide/CompareEditor';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
@@ -47,16 +49,23 @@ export default function CodingSandbox({
   const [wordWrapEnabled, setWordWrapEnabled] = useState(false);
   const activeFontSize = localFontSize ?? safeFontSize;
   const file = initialFile ?? DEFAULT_FILE;
-  const [buffer,setBuffer] = useState(file.code);
+  const startCode = file.startCode ?? file.code;
+  const [buffer,setBuffer] = useState(startCode);
   const [comparing, setComparing] = useState(false);
   // Keyed on the content, so a parent that rebuilds an equal file object keeps the user's code.
   useEffect(() => {
-    setBuffer(file.code);
+    setBuffer(startCode);
     setComparing(false);
-  }, [file.filename, file.code, resetSignal]);
+  }, [file.filename, startCode, resetSignal]);
   const live=file.language!=='css';
   const results = live?undefined:file.test?.(buffer);
   const editorRef = useRef<MonacoTypes.editor.IStandaloneCodeEditor | null>(null);
+  const monacoRef = useRef<Monaco | null>(null);
+  const lab = useRef<RunLabHandle>(null);
+  const showDiagnostics = useCallback((items: Diagnostic[]) => {
+    const model = editorRef.current?.getModel();
+    if (monacoRef.current && model) setRunMarkers(monacoRef.current, model, items);
+  }, []);
   const [cursorInfo, setCursorInfo] = useState({ line: file.initialCursorLine, col: 1, selections: 1 });
   const [lastKeyBadge, setLastKeyBadge] = useState<string | null>(null);
   const onStateChangeRef = useRef(onStateChange);
@@ -120,8 +129,9 @@ export default function CodingSandbox({
     });
   };
 
-  const handleMount: OnMount = (editor) => {
+  const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
+    monacoRef.current = monaco;
     editor.onDidDispose(() => {
       if (editorRef.current === editor) editorRef.current = null;
     });
@@ -132,6 +142,7 @@ export default function CodingSandbox({
     editor.focus();
 
     editor.onDidChangeModelContent(() => {
+      showDiagnostics([]);
       emitSnapshot('content-change');
     });
 
@@ -161,15 +172,15 @@ export default function CodingSandbox({
     const editor = editorRef.current;
     if (!editor) return;
     const model = editor.getModel();
-    if (model && model.getValue() !== file.code) {
-      model.setValue(file.code);
+    if (model && model.getValue() !== startCode) {
+      model.setValue(startCode);
     }
     editor.setPosition({
       lineNumber: file.initialCursorLine,
       column: file.initialCursorColumn ?? 1,
     });
     editor.focus();
-  }, [file.filename, file.code, file.initialCursorLine, file.initialCursorColumn, resetSignal]);
+  }, [file.filename, startCode, file.initialCursorLine, file.initialCursorColumn, resetSignal]);
 
   const toggleCompare = () => {
     if (comparing) requestAnimationFrame(() => editorRef.current?.focus());
@@ -192,8 +203,23 @@ export default function CodingSandbox({
     requestAnimationFrame(() => editorRef.current?.focus());
   };
 
+  const handleJump = (item: Diagnostic) => {
+    setComparing(false);
+    // After the diff is gone: a hidden editor cannot take focus.
+    requestAnimationFrame(() => editorRef.current && jumpTo(editorRef.current, item));
+  };
+
+  /** Capture phase, so Monaco does not also insert a line. F5 still reloads when focus is elsewhere. */
+  const handleRunKeys = (e: React.KeyboardEvent) => {
+    const wanted = e.key === 'F5' ? !e.ctrlKey && !e.metaKey && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
+    if (!wanted || !lab.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) lab.current.run();
+  };
+
   return (
-    <div className="code-room flex flex-col w-full h-full bg-[#0b1020]">
+    <div className="code-room flex flex-col w-full h-full bg-[#0b1020]" onKeyDownCapture={handleRunKeys}>
       {/* VS Code Studio Tab Bar */}
       <div className="flex items-center justify-between gap-3 px-3 py-1.5 bg-[#0f1629] border-b border-white/10 select-none">
         <div className="flex items-center gap-2 shrink-0">
@@ -310,7 +336,7 @@ export default function CodingSandbox({
         </div>
       </div>
 
-      {live&&<RunLab key={file.filename+'\n'+file.code} file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")}/>}
+      {live&&<RunLab key={file.filename+'\n'+startCode} file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")} ref={lab} onDiagnostics={showDiagnostics} onJump={handleJump}/>}
       {results && <div className="border-b border-white/10 bg-slate-900 p-3">
         <div className="text-xs font-bold text-cyan-200 mb-2">Function tests · {results.filter(r=>r.value===r.expected).length} / {results.length} passed</div>
         <div className="flex flex-wrap gap-2">
@@ -339,7 +365,7 @@ export default function CodingSandbox({
         <Editor
           height="100%"
           language={file.language}
-          defaultValue={file.code}
+          defaultValue={startCode}
           theme="keycraft-studio-dark"
           beforeMount={handleBeforeMount}
           onMount={handleMount}
