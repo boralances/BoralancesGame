@@ -35,8 +35,11 @@ async function capstones() {
     assert.equal(modelChecks(solved, scene.guide).length, 6);
     for (let i = 0; i < solved.meshes.length; i++) {
       const moved = structuredClone(solved);
+      // A mouse cannot hit exact values, so a near miss counts. Just past the 0.12 limit does not.
+      moved.meshes[i].position[0] += 0.03;
+      assert(project.model.validate(moved), project.id + ' accepts a near miss');
       moved.meshes[i].position[0] += 0.1;
-      assert(!project.model.validate(moved));
+      assert(!project.model.validate(moved), project.id + ' refuses a misplaced part');
     }
 
     // Stage 2: the reference wiring passes; removing any single wire fails.
