@@ -4,6 +4,7 @@ import {
   makeHandleId,
   type BlueprintFlowNode,
   type BlueprintNodeData,
+  type BlueprintNodeKind,
 } from '@/engines/blueprints/types';
 import type { Lesson } from './types';
 
@@ -158,6 +159,23 @@ function bpDualLogPlay(): { nodes: BlueprintFlowNode[]; edges: Edge[] } {
   return { nodes, edges };
 }
 
+/** The starter plus one node of the requested kind. Its values are up to the learner. */
+export function withNode(nodes: BlueprintFlowNode[], kind: BlueprintNodeKind, edges: Edge[] = []) {
+  return { nodes: [...nodes, createBlueprintNode(kind, { x: 380, y: 150 }, `new-${kind}`, { values: {} })], edges };
+}
+
+/** Execution wires between nodes, each as [source, output pin, target]. */
+export function withWires(nodes: BlueprintFlowNode[], ...wires: [string, string, string][]) {
+  const edges: Edge[] = wires.map(([source, pin, target]) => ({
+    id: `wire-${source}-${pin}`,
+    source,
+    sourceHandle: makeHandleId('out', 'exec', pin),
+    target,
+    targetHandle: makeHandleId('in', 'exec', 'exec'),
+  }));
+  return { nodes, edges };
+}
+
 export const BLUEPRINT_LESSONS: Lesson[] = [
   {
     id: 'bp-1',
@@ -179,6 +197,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 20,
         initialNodes: bpBeginPlayOnly(),
         initialEdges: [],
+        coachGraph: withNode(bpBeginPlayOnly(), 'branch'),
         validate: (s) =>
           s.nodes.some(
             (n) => n.type === 'blueprintNode' && (n.data as BlueprintNodeData).kind === 'branch'
@@ -195,6 +214,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 25,
         initialNodes: bpBeginAndBranch(),
         initialEdges: [],
+        coachGraph: withWires(bpBeginAndBranch(), ['begin-play', 'exec', 'branch-1']),
         validate: (s) =>
           s.edges.some(
             (e) =>
@@ -214,6 +234,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 25,
         initialNodes: bpBeginAndBranch(),
         initialEdges: [],
+        coachGraph: withNode(bpBeginAndBranch(), 'print_string'),
         validate: (s) =>
           s.nodes.some(
             (n) =>
@@ -231,6 +252,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 25,
         initialNodes: bpReadyToWirePrint().nodes,
         initialEdges: bpReadyToWirePrint().edges,
+        coachGraph: withWires(bpReadyToWirePrint().nodes, ['begin-play', 'exec', 'branch-1'], ['branch-1', 'true', 'print-1']),
         validate: (s) =>
           s.edges.some(
             (e) =>
@@ -250,6 +272,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 30,
         initialNodes: bpReadyToPlay().nodes,
         initialEdges: bpReadyToPlay().edges,
+        coachGraph: bpReadyToPlay(),
         validate: (s) => s.compiled && s.logs.some((l) => l.type === 'print'),
       },
       {
@@ -263,6 +286,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 20,
         initialNodes: bpBeginPlayOnly(),
         initialEdges: [],
+        coachGraph: withNode(bpBeginPlayOnly(), 'delay'),
         validate: (s) =>
           s.nodes.some(
             (n) => n.type === 'blueprintNode' && (n.data as BlueprintNodeData).kind === 'delay'
@@ -302,6 +326,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 20,
         initialNodes: bpSequenceStarter(),
         initialEdges: [],
+        coachGraph: withNode(bpSequenceStarter(), 'sequence'),
         validate: (s) =>
           s.nodes.some(
             (n) => n.type === 'blueprintNode' && (n.data as BlueprintNodeData).kind === 'sequence'
@@ -318,6 +343,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 25,
         initialNodes: bpSequenceStarter(),
         initialEdges: [],
+        coachGraph: withNode(bpSequenceStarter(), 'print_string'),
         validate: (s) =>
           s.nodes.filter(
             (n) =>
@@ -335,6 +361,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 35,
         initialNodes: bpTwoPrintsWithSeq(),
         initialEdges: [],
+        coachGraph: bpDualLogPlay(),
         validate: (s) => {
           const hasBegin = s.edges.some((e) => e.source === 'begin-play' && e.target === 'seq-1');
           const hasT0 = s.edges.some(
@@ -369,6 +396,18 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 25,
         initialNodes: bpBoolDataPin(),
         initialEdges: [],
+        coachGraph: {
+          nodes: bpBoolDataPin(),
+          edges: [
+            {
+              id: 'e-bool',
+              source: 'bool-1',
+              sourceHandle: makeHandleId('out', 'bool', 'value'),
+              target: 'branch-1',
+              targetHandle: makeHandleId('in', 'bool', 'condition'),
+            },
+          ],
+        },
         validate: (s) =>
           s.edges.some(
             (e) =>
@@ -388,6 +427,7 @@ export const BLUEPRINT_LESSONS: Lesson[] = [
         xp: 30,
         initialNodes: bpDualLogPlay().nodes,
         initialEdges: bpDualLogPlay().edges,
+        coachGraph: bpDualLogPlay(),
         validate: (s) =>
           s.compiled && s.logs.filter((l) => l.type === 'print').length >= 2,
       },

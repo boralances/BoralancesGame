@@ -46,6 +46,7 @@ const ENTRY_CHECKS: Record<string, Check> = {
   computeItCompleted: isNumber,
   completedLessonIds: isString,
   completedJobs: isString,
+  studioBonusIds: isString,
   defeatedBossIds: isString,
   unlockedSkins: isString,
   claimedAchievementIds: isString,

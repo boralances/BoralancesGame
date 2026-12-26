@@ -1,9 +1,11 @@
 import {pathway} from './languagePath';
+import {functionSolution,SITE_SOLUTIONS} from './solutions';
+import {partLine} from './partSpec';
 import type {Lesson,LessonChallenge,BlenderChallenge,CodingChallenge} from './types';
 import type {CodingLanguage} from '@/store/useGameStore';
 import {createDefaultBlenderScene,type BlenderMesh} from '@/engines/blender/types';
 import {finishes} from '@/engines/blender/groups';
-import {modelChecks} from './workshops';
+import {matchesParts} from './workshops';
 
 function project(id:string,title:string,subtitle:string,challenges:LessonChallenge[]):Lesson{
  const first=challenges[0];
@@ -36,6 +38,7 @@ function coding(lang:CodingLanguage){
   const id=lang+'-'+i;
   const c:CodingChallenge={...basics,id,title,track:'coding',instruction:signature+'\n'+task+' Write the function only. The test runner supplies the entry point.',
    hint,initialFile:{guide:hint,filename:name+'.'+ext,language,initialCursorLine:1,code:'',runCases:examples.map(([a,b])=>({label:name+'('+a+', '+b+')',expected:fn(a,b)}))},
+   solution:functionSolution(lang,name,signature),
    validate:s=>s.lastShortcut==='runtime-pass'};
   return project(id,title,task,[c]);
  });
@@ -59,6 +62,7 @@ export function textLabs(lang:CodingLanguage){
   const id=lang+'-text-'+i;
   return project(id,title,task,[{...basics,id,title,track:'coding',hint:hint+' '+tip,instruction:signature+'\n'+task+' Inputs are ASCII. Write only the function.',
     initialFile:{guide:hint+' '+tip,filename:name+'.'+ext,language,initialCursorLine:1,code:'',runCases:samples.map(s=>({label:name+'('+JSON.stringify(s)+')',expected:fn(s)}))},
+    solution:functionSolution(lang,name,signature),
     validate:s=>s.lastShortcut==='runtime-pass'}]);
  });
 }
@@ -72,7 +76,7 @@ export const sites=[
  ['Photo gallery','Build a responsive gallery with header, main, footer, three figures, and #next and #prev buttons. Show only one figure at a time. Begin at the first and wrap around at either end. Use inline SVG artwork.','1. Create three figures. 2. Track the current index. 3. Wrap it with modulo. 4. Show only the selected figure.'],
  ['Reading room','Build a responsive FAQ with header, main, footer, and three buttons #q1, #q2, #q3 controlling panels #a1, #a2, #a3. Start closed. Opening one closes the others. Click again to collapse.','1. Mark up question buttons. 2. Hide answers. 3. Track the active question. 4. Test opening, switching and closing.']
 ].map(([title,task,hint],i)=>project('site-'+i,title,task,[{...basics,id:'site-'+i,track:'coding',title,hint,instruction:task+' Include an h1 and a style tag.'+(i>=3?' Include a media query, auto-fit or auto-fill.':''),
- initialFile:{guide:hint,code:'',language:'html',filename:'index.html',initialCursorLine:1,site:i},validate:s=>s.lastShortcut==='runtime-pass'}]));
+ initialFile:{guide:hint,code:'',language:'html',filename:'index.html',initialCursorLine:1,site:i},solution:SITE_SOLUTIONS[i],validate:s=>s.lastShortcut==='runtime-pass'}]));
 
 type Part=[string,BlenderMesh['type'],number,number,number,number,number,number,number,boolean?];
 const assets:[string,Part[]][]=[
@@ -119,9 +123,9 @@ export const sculptures=assets.map(([title,parts],i)=>{
   return {id:name,name,type,position:[x,z,y],rotation:[0,0,0],scale:[w,h,d],mirrorX,finish,color,roughness,metalness,extrusions:[],bevel:type==='cube'};
  });
  const c:BlenderChallenge={...basics,id:'asset-'+i,title,track:'blender',hint:'Use the inspector. Bevel every cube. Mirror only the marked parts. Scroll the measurements to see every piece.',
- instruction:parts.map(([name,type,x,y,z,w,d,h,f,m])=>name+' · '+type+' · XYZ '+[x,y,z].join(', ')+' · Scale '+[w,d,h].join(', ')+' · '+finishes[f][0]+(type==='cube'?' + Bevel':'')+(m?' + Mirror X':'')).join('\n'),
+ instruction:'Build the '+title.toLowerCase()+' from '+guide.length+' parts.\n'+guide.map(partLine).join('\n'),
  initialScene:{...createDefaultBlenderScene(),guide,meshes:[],selectedMeshId:null,shading:'material'},
- validate:s=>s.meshes.length===guide.length&&guide.every(p=>s.meshes.some(m=>modelChecks({...s,meshes:[{...m,id:p.id}]},[p]).every(([,ok])=>ok)))};
+ validate:s=>matchesParts(s,guide)};
  return project(c.id,title,'Build all '+guide.length+' parts from a blank scene using the measurements and finish list.',[c]);
 });
 export const games=['S.*~.*F','S~*.*~.*F','S*~.*~*.*~F','S#*~.*#F','S*#~.*#*F','S#*~#*#~*.*F','S*~~.#*F','S#*>.*~*F','S*~~#*>.*#F'].map((map,i)=>{

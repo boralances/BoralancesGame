@@ -48,8 +48,14 @@ export interface GameState {
   totalAttempts: number;
   correctAttempts: number;
   reactionTimesMs: number[];
-  codingProgress: Record<string,{step:number;times:number[];xp:number}>;
-  saveCodingStep:(key:string,times:number[],xp:number)=>void;
+  /** Guided steps are stored under 'legacy:<id>', studio builds under the plain lesson id. */
+  codingProgress: Record<string,{step:number;times:number[];xp:number;helped?:boolean;helpedStep?:number}>;
+  saveCodingStep:(key:string,times:number[],xp:number,helped?:boolean)=>void;
+  /** Records that the step in progress was solved with help. */
+  markCodingHelp:(key:string)=>void;
+  /** Lessons whose studio build bonus has been paid. It is paid once per lesson. */
+  studioBonusIds: string[];
+  claimStudioBonus:(lessonId:string,bonusXp:number)=>number;
   completedLessonIds: string[];
   lessonBestScores: Record<string, LessonBestScore>;
   activeTrack: TrackId;
@@ -137,7 +143,8 @@ export interface GameState {
   recordMistake: () => void;
   refillHearts: () => void;
   resetCombo: () => void;
-  completeLesson: (lessonId: string, score: LessonBestScore) => void;
+  /** Clears the lesson's saved steps, or only those under `progressKey` when it is given. */
+  completeLesson: (lessonId: string, score: LessonBestScore, progressKey?: string) => void;
   recordWritingPageResult: (
     pageKey: string,
     stars: 1 | 2 | 3,
@@ -313,6 +320,7 @@ export const useGameStore = create<GameState>()(
       correctAttempts: 0,
       reactionTimesMs: [],
       codingProgress: {},
+      studioBonusIds: [],
           completedLessonIds: [],
       lessonBestScores: {},
       activeTrack: 'blender',
@@ -525,16 +533,25 @@ export const useGameStore = create<GameState>()(
 
       resetCombo: () => set({ combo: 0 }),
 
-      saveCodingStep:(key,times,xp)=>set(s=>{
+      claimStudioBonus: (lessonId, bonusXp) => {
+        const s = get();
+        if (s.studioBonusIds.includes(lessonId)) return 0;
+        set({ ...earn(s, bonusXp, 0), studioBonusIds: [...s.studioBonusIds, lessonId] });
+        return bonusXp;
+      },
+      saveCodingStep:(key,times,xp,helped)=>set(s=>{
         if((s.codingProgress[key]?.step??0)>=times.length)return s;
-        return {codingProgress:{...s.codingProgress,[key]:{step:times.length,times:[...times],xp}}};
+        return {codingProgress:{...s.codingProgress,[key]:{step:times.length,times:[...times],xp,...(helped?{helped}:{})}}};
       }),
-      completeLesson: (lessonId, score) =>
+      markCodingHelp:(key)=>set(s=>{
+        const saved=s.codingProgress[key]??{step:0,times:[],xp:0};
+        return {codingProgress:{...s.codingProgress,[key]:{...saved,helped:true,helpedStep:saved.step}}};
+      }),
+      completeLesson: (lessonId, score, progressKey) =>
         set((s) => {
           const today = getTodayIso();
           const codingProgress={...s.codingProgress};
-          delete codingProgress[lessonId];
-          delete codingProgress['legacy:'+lessonId];
+          for(const key of progressKey?[progressKey]:[lessonId,'legacy:'+lessonId])delete codingProgress[key];
           const completedLessonIds = s.completedLessonIds.includes(lessonId)
             ? s.completedLessonIds
             : [...s.completedLessonIds, lessonId];
@@ -818,6 +835,7 @@ export const useGameStore = create<GameState>()(
           correctAttempts: 0,
           reactionTimesMs: [],
           codingProgress: {},
+          studioBonusIds: [],
           completedLessonIds: [],
           lessonBestScores: {},
           writingPageStars: {},

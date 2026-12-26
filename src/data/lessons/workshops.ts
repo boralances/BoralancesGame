@@ -21,16 +21,43 @@ export const kits:[string,Mesh[]][]=[
 ];
 const units=['Hard surface','Edit-mode architecture','Modifier mastery','Low-poly props','Sci-fi kitbashing','Boss builds'];
 const xyz=([x,y,z]:number[])=>[x,z,y].map(n=>+n.toFixed(3)).join(', ');
+/** How far a part may sit from its guide and still count, in metres. Easy to reach with a mouse. */
+export const FIT_TOLERANCE=.12;
+const PRECISE=.035;
+/**
+ * Position tolerance shrinks when two parts of one type are close together, so neither can pass for the other.
+ * Scale tolerance also shrinks for thin parts, so a wrong shape never counts as a match.
+ */
+export function fitTolerance(p:Mesh,guide:Mesh[]){
+ const gap=Math.min(...guide.filter(q=>q.id!==p.id&&q.type===p.type).map(q=>
+  Math.max(...(['position','scale'] as const).flatMap(k=>p[k].map((v,i)=>Math.abs(v-q[k][i]))))));
+ const position=Math.max(PRECISE,Math.min(FIT_TOLERANCE,gap*.45));
+ return {position,scale:p.scale.map(v=>Math.max(PRECISE,Math.min(position,v*.4))),rotation:PRECISE};
+}
+/** True when the mesh sits on its guide part. Finish, modifiers and face edits are separate checks. */
+export function fitsGuide(p:Mesh,m:Mesh,guide:Mesh[]){
+ const t=fitTolerance(p,guide),near=(a:number,b:number,max:number)=>Math.abs(a-b)<max;
+ return p.position.every((v,i)=>near(v,m.position[i],t.position))&&p.scale.every((v,i)=>near(v,m.scale[i],t.scale[i]))&&
+  p.rotation.every((v,i)=>near(v,m.rotation[i],t.rotation));
+}
 export function modelChecks(scene:BlenderSceneState,parts:Mesh[]){
  const pairs=parts.map(p=>[p,scene.meshes.find(m=>m.id===p.id)!]);
  return [
  ['Visible parts & primitive types',scene.meshes.length===parts.length&&pairs.every(([p,m])=>m&&!m.hidden&&p.type===m.type)],
- ['Position, rotation & scale',pairs.every(([p,m])=>m&&(['position','rotation','scale'] as const).every(k=>p[k].every((v,i)=>Math.abs(m[k][i]-v)<.035)))],
+ ['Position, rotation & scale',pairs.every(([p,m])=>m&&fitsGuide(p,m,scene.guide??parts))],
  ['Studio finish',pairs.every(([p,m])=>m&&p.color===m.color&&(!p.finish||p.finish===m.finish&&p.roughness===m.roughness&&p.metalness===m.metalness))],
  ['Modifier stack',pairs.every(([p,m])=>m&&(['mirrorX','mirrorY','mirrorZ','bevel','subdivide'] as const).every(k=>!!p[k]===!!m[k])&&(p.arrayCount??1)===(m.arrayCount??1)&&(!p.arrayOffset||p.arrayOffset.every((n,i)=>n===m.arrayOffset?.[i])))],
  ['Face edits',pairs.every(([p,m])=>m&&p.extrusions.length===m.extrusions.length&&(p.insets?.length??0)===(m.insets?.length??0)&&(!p.insets?.length||m.insets?.[0].amount===.2&&m.insets[0].normal[1]===1)&&(!p.extrusions.length||m.extrusions[0].depth===.3&&m.extrusions[0].normal[1]===1))],
  ['Export geometry ready',scene.meshes.length>0&&scene.meshes.every(m=>m.scale.every(v=>v>0)&&[...m.position,...m.rotation,...m.scale].every(Number.isFinite))]
  ] as [string,boolean][];
+}
+/** True when the scene is exactly these parts, whatever their names, ids and order. */
+export function matchesParts(scene:BlenderSceneState,parts:Mesh[]){
+ const left=new Set(scene.meshes);
+ return parts.every(p=>{
+  const m=[...left].find(x=>modelChecks({...scene,guide:parts,meshes:[{...x,id:p.id}]},[p]).every(([,ok])=>ok));
+  return !!m&&left.delete(m);
+ })&&!left.size;
 }
 export const modeling:Lesson[]=Array.from({length:60},(_,i)=>{
  const u=Math.floor(i/10),[kit,base]=kits[i%10],id='modeling-'+i;
@@ -92,6 +119,6 @@ export const scenarios=Array.from({length:56},(_,i)=>{
  print('Clear',loop,'completed');instruction='Loop '+count+' times. Body delays then prints Spawn. Completed prints Clear.';
  }
  edges.forEach(e=>{if(nodes.find(n=>n.id===e.source)?.data.kind==='delay')e.sourceHandle='out:exec:completed'});
- const lesson:Lesson={id,title,track:'blueprints',unitNumber:77+u,unitTitle:topics[u],subtitle:instruction,estimatedMinutes:5,challenges:[{id,title,track:'blueprints',instruction:'Start at BeginPlay. '+instruction+' Compile & Play.',hint:'Use white execution pins. Preserve the supplied values. Delay continues via Completed.',shortcutTokens:[],xp:100,initialNodes:nodes,initialEdges:[],testSpecs:[{kind:'scenario',id,label:title,value:JSON.stringify(trace)}],validate:s=>!!s.allTestsPassed}]};
+ const lesson:Lesson={id,title,track:'blueprints',unitNumber:77+u,unitTitle:topics[u],subtitle:instruction,estimatedMinutes:5,challenges:[{id,title,track:'blueprints',instruction:'Start at BeginPlay. '+instruction+' Compile & Play.',hint:'Use white execution pins. Preserve the supplied values. Delay continues via Completed.',shortcutTokens:[],xp:100,initialNodes:nodes,initialEdges:[],coachGraph:{nodes,edges},testSpecs:[{kind:'scenario',id,label:title,value:JSON.stringify(trace)}],validate:s=>!!s.allTestsPassed}]};
  return {lesson,edges};
 });

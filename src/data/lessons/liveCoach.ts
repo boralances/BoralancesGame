@@ -7,7 +7,8 @@ import {exerciseError} from '@/engines/world3d/exercises';
 import type {World3DLevel} from '@/data/world3dLevels';
 import {routePlan,type Cue} from './coachSteps';
 import type {LessonChallenge} from './types';
-import {modelChecks} from './workshops';
+import {matchGraph,requiredValues,clashes,sameWire} from './graphPlan';
+import {modelChecks,fitTolerance} from './workshops';
 
 export type Advice={index:number;note:string;target:string;wrong:boolean};
 export type Reader=(c:LessonChallenge|undefined,steps:Cue[])=>Advice|undefined;
@@ -45,9 +46,11 @@ export function modelAdvice(s:BlenderSceneState,open:boolean,menu:boolean,active
   if(!open)return tip(i,'Open Inspector to adjust '+m.name+'.','inspector');
   if(active!==m.id||(s.selectedIds?.length??0)>1)return tip(i,'Select only '+m.name+' in the scene list to work on '+p.name+'.','obj-'+m.id);
   if(m.hidden)return tip(i,'Show '+m.name+' using its eye icon.','eye-'+m.id,true);
+  const fit=fitTolerance(p,parts);
+  const slack=(k:string,a:number)=>k==='scale'?fit.scale[a]:k==='position'?fit.position:fit.rotation;
   for(const k of ['position','scale','rotation'] as const)for(const a of [0,2,1]){
    const fmt=(x:number)=>+(x*(k==='rotation'?180/Math.PI:1)).toFixed(3);
-   if(Math.abs(p[k][a]-m[k][a])>=.035)return tip(i,p.name+' · '+k+' '+'XZY'[a]+' is '+fmt(m[k][a])+'. Enter '+fmt(p[k][a])+' and press Enter.',k+a,m[k][a]!== (k==='scale'?1:0));
+   if(Math.abs(p[k][a]-m[k][a])>=slack(k,a))return tip(i,p.name+' · '+k+' '+'XZY'[a]+' is '+fmt(m[k][a])+'. Enter '+fmt(p[k][a])+' and press Enter.',k+a,m[k][a]!== (k==='scale'?1:0));
   }
   if(!checks(m)[2][1])return tip(i,'Apply '+(p.finish??p.color)+' to '+p.name+'.','finish-'+(p.finish??p.color),true);
   for(const k of ['mirrorX','mirrorY','mirrorZ','bevel','subdivide'] as const)if(!!m[k]!==!!p[k])return tip(i,'Turn '+k+' '+(p[k]?'on':'off')+' for '+p.name+'.',k,!!m[k]);
@@ -83,7 +86,7 @@ export function codeAdvice(raw:string,result:string,passed:boolean,busy:boolean,
   if(!/print\s*\(|console\.log\s*\(|cout\s*<<|printf?\s*\(|fmt\.Print\w*\s*\(|puts\s*\(/.test(code))return tip(1,'Add an output statement. '+steps[1].body,'editor');
   if(!/[);]\s*$/.test(code)&&!code.endsWith('}'))return tip(2,steps[2].body,'editor');
  }
- return tip(last,steps[last].body,'run');
+ return tip(last,steps[last].body,f&&f.output===undefined&&f.site===undefined?'editor':'run');
 }
 
 export function graphAdvice(nodes:BlueprintFlowNode[],edges:Edge[],menu:boolean,search:string,failure:string|undefined,c:LessonChallenge|undefined,steps:Cue[]){
@@ -95,9 +98,8 @@ export function graphAdvice(nodes:BlueprintFlowNode[],edges:Edge[],menu:boolean,
   return tip(i,(filtered?'Clear the search, then choose ':menu?'Select ':'Right-click an empty spot on the grid and add ')+name+'.',menu?filtered?'search':'node-'+kind:'pane');
  };
  const wire=(i:number,a:BlueprintFlowNode,b:BlueprintFlowNode,out:string,input:string)=>{
-  const linked=edges.some(e=>e.source===a.id&&e.target===b.id&&e.sourceHandle===out&&e.targetHandle===input);
-  if(linked)return;
-  const wrong=edges.some(e=>e.target===b.id&&e.targetHandle===input||e.source===a.id&&e.sourceHandle===out&&out.includes(':exec:'));
+  if(edges.some(e=>sameWire(e,a.id,b.id,out,input)))return;
+  const wrong=edges.some(e=>clashes(e,a.id,b.id,out,input));
   const pin=(id:string)=>id.split(':').pop();
   return tip(i,(wrong?'Remove the misplaced wire. ':'')+'Drag '+a.data.title+' ('+pin(out)+') to '+b.data.title+' ('+pin(input)+').','pin-'+a.id+out+'|pin-'+b.id+input,wrong);
  };
@@ -125,18 +127,14 @@ export function graphAdvice(nodes:BlueprintFlowNode[],edges:Edge[],menu:boolean,
   if(!edges.some(e=>e.target===print.id))return wire(1,start,print,start.data.outputs instanceof Array?start.data.outputs[0].id:'out:exec:exec','in:exec:exec');
  }
  if(ref){
-  const match=new Map<string,BlueprintFlowNode>(),used=new Set<string>();
+  const match=matchGraph(ref,nodes,edges);
   for(const [i,n] of ref.nodes.entries()){
    const d=n.data as BlueprintNodeData;
-   const candidates=nodes.filter(x=>x.data.kind===d.kind&&!used.has(x.id));
-   const m=candidates.find(x=>x.id===n.id)??candidates.find(x=>ref.edges.some(e=>e.target===n.id&&edges.some(l=>l.source===match.get(e.source)?.id&&l.target===x.id)))??candidates[0];
+   const m=match.get(n.id);
    if(!m)return missing(i,d.kind);
-   used.add(m.id);match.set(n.id,m);
-   for(const pin of [...d.inputs,...d.outputs]){
-    const k=pin.fieldKey;
-    if(!k||d.values[k]===undefined||ref.edges.some(e=>e.target===n.id&&e.targetHandle===pin.id))continue;
-    const val=(m.data as BlueprintNodeData).values[k];
-    if(String(val)!==String(d.values[k]))return tip(i,d.title+' · '+(pin.label||k)+' is “'+val+'”. Change it to “'+d.values[k]+'”.','field-'+m.id+k,true);
+   for(const {key,label,value} of requiredValues(ref,n)){
+    const val=(m.data as BlueprintNodeData).values[key];
+    if(String(val)!==String(value))return tip(i,d.title+' · '+label+' is “'+val+'”. Change it to “'+value+'”.','field-'+m.id+key,true);
    }
    for(const e of ref.edges){
     if(e.source!==n.id&&e.target!==n.id)continue;
@@ -149,6 +147,7 @@ export function graphAdvice(nodes:BlueprintFlowNode[],edges:Edge[],menu:boolean,
   }
  }else if(!nodes.length)return missing(0,'event_begin_play');
  else if(!edges.length)return tip(1,steps[1]?.body??'Connect the execution pins.','pane');
+ if(!failure&&bp&&!bp.testSpecs)return tip(last,'Click Compile, then Play.','play');
  return tip(last,failure||'Click Test & Check to verify your graph.',failure?'pane':'test',!!failure);
 }
 

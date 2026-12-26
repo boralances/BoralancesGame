@@ -1,8 +1,5 @@
 'use client';
 
-import {StepCoach} from '@/components/lesson/StepCoach';
-import {lessonCues} from '@/data/lessons/coachSteps';
-import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -12,8 +9,9 @@ import {
   CheckCircle2,
   Flame,
   Gem,
-  Heart,
   HelpCircle,
+  Lightbulb,
+  ListChecks,
   SkipForward,
   Skull,
   Sparkles,
@@ -24,8 +22,14 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { ConceptBriefing } from './ConceptBriefing';
 import { getCodingLessonsByLanguage, getLessonById, getLessonsByTrack } from '@/data/lessons';
+import { modelGoals, modelTarget, nextModelStep, type Goal } from '@/data/lessons/assist';
+import { codeGoals, nextCodeStep } from '@/data/lessons/codeAssist';
+import { lessonCues } from '@/data/lessons/coachSteps';
+import { graphGoals, nextGraphStep } from '@/data/lessons/graphAssist';
+import { practiceLesson } from '@/data/lessons/practice';
+import { tracks } from '@/data/lessons/studioProjects';
+import type { LessonChallenge } from '@/data/lessons/types';
 import {
   getComboMultiplier,
   useGameStore,
@@ -33,8 +37,8 @@ import {
 } from '@/store/useGameStore';
 import { formatShortcutTokens, getHighlightKeyCodes } from '@/lib/keymap';
 import { playError, playLessonComplete, playStepSuccess } from '@/lib/audio';
+import { readQuery, replaceQuery } from '@/lib/urlState';
 import { blurOnClick, useShortcutGuard } from '@/hooks/useShortcutGuard';
-import { SandboxHost } from './SandboxHost';
 import { MechanicalKeyboard } from '@/components/keyboard/MechanicalKeyboard';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
@@ -42,22 +46,84 @@ import type { BlenderSceneState } from '@/engines/blender/types';
 import type { BlueprintGraphState } from '@/engines/blueprints/types';
 import type { CodingEditorState } from '@/engines/coding/types';
 import type { WritingState } from '@/engines/writing/types';
+import { currentReader } from './liveFeed';
+import { ConceptBriefing } from './ConceptBriefing';
+import { GoalList } from './GoalList';
+import { HelpPanel } from './HelpPanel';
+import { editCode, playLevelMove, pressGuide, readCanvas, type LiveWork, type WorkSeed } from './liveWork';
+import { ModeSwitch, type LessonMode } from './ModeSwitch';
+import { QuickReference } from './QuickReference';
+import { SandboxHost } from './SandboxHost';
+import { StepCoach } from './StepCoach';
 
 interface LessonArenaProps {
   lessonId: string;
 }
 
-import {tracks} from '@/data/lessons/studioProjects';
-import {practiceLesson} from '@/data/lessons/practice';
-export function LessonArena({lessonId}:LessonArenaProps){
-  const [guided,setGuided]=useState(false);
-  return <Session key={lessonId+String(guided)} lessonId={lessonId} guided={guided} toggle={()=>setGuided(v=>!v)}/>;
+/** Where a mode was left, so that switching back continues there. */
+interface SessionSnapshot {
+  stepIdx: number;
+  times: number[];
+  xp: number;
+  runHelped: boolean;
+  phase: 'learn' | 'practice';
+  bossTimeLeft: number;
+  seed?: WorkSeed;
+  stepHelped: boolean;
 }
-function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;toggle:()=>void}){
-  const lesson=useMemo(()=>{
-    const base=getLessonById(lessonId);
-    return base&&!guided?practiceLesson(base):base;
-  },[lessonId,guided]);
+
+const hasTwoModes = (lessonId: string) => {
+  const lesson = getLessonById(lessonId);
+  return !!lesson && lesson.track !== 'writing' && !lessonId.startsWith('lab-');
+};
+/** Guided progress keeps the key it was always saved under. */
+const progressKeyFor = (lessonId: string, mode: LessonMode) => (mode === 'guided' && hasTwoModes(lessonId) ? 'legacy:' : '') + lessonId;
+
+function startingMode(lessonId: string): LessonMode {
+  if (!hasTwoModes(lessonId)) return 'guided';
+  const asked = readQuery().get('mode');
+  if (asked === 'studio' || asked === 'guided') return asked;
+  const saved = useGameStore.getState().codingProgress;
+  return saved[progressKeyFor(lessonId, 'studio')] && !saved[progressKeyFor(lessonId, 'guided')] ? 'studio' : 'guided';
+}
+
+export function LessonArena({ lessonId }: LessonArenaProps) {
+  return <ModeGate key={lessonId} lessonId={lessonId} />;
+}
+
+function ModeGate({ lessonId }: LessonArenaProps) {
+  const hydrated = useHydrated();
+  const [picked, pick] = useState<LessonMode | null>(null);
+  const [kept, keep] = useState<Partial<Record<LessonMode, SessionSnapshot>>>({});
+  const mode = hydrated ? picked ?? startingMode(lessonId) : 'guided';
+  const switchMode = (next: LessonMode, snapshot?: SessionSnapshot) => {
+    keep({ ...kept, [mode]: snapshot });
+    pick(next);
+    replaceQuery({ mode: next === 'studio' ? next : undefined });
+  };
+  // Saved progress is only readable in the browser, so the session starts over once it is.
+  return <Session key={`${mode}-${hydrated}`} lessonId={lessonId} mode={mode} ready={hydrated} restore={kept[mode]} onSwitch={switchMode} />;
+}
+
+/** Keys are worth showing for shortcut drills. Builds need the room for the workspace. */
+const isDrill = (c: LessonChallenge) =>
+  c.track === 'writing' || (c.track === 'blender' ? !c.initialScene?.guide?.length : c.track === 'blueprints' ? !c.testSpecs?.length : !c.solution);
+
+interface SessionProps {
+  lessonId: string;
+  mode: LessonMode;
+  ready: boolean;
+  restore?: SessionSnapshot;
+  /** Without a snapshot, the mode being left starts over next time. */
+  onSwitch: (mode: LessonMode, snapshot?: SessionSnapshot) => void;
+}
+
+function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
+  const lesson = useMemo(() => {
+    const base = getLessonById(lessonId);
+    return base && mode === 'studio' ? practiceLesson(base) : base;
+  }, [lessonId, mode]);
+  const twoModes = hasTwoModes(lessonId);
   const hydrated = useHydrated();
   const hearts = useGameStore((s) => s.hearts);
   const maxHearts = useGameStore((s) => s.maxHearts);
@@ -92,15 +158,25 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   const safeZen = hydrated ? zenMode : false;
   const safeGems = hydrated ? gems ?? 150 : 150;
 
-  const [phase, setPhase] = useState<'learn' | 'practice'>('learn');
-  const progressKey=(guided?'legacy:':'')+lessonId;
-  const [resume]=useState(()=>{
-    if(lesson?.track!=='coding')return;
-    const saved=useGameStore.getState().codingProgress[progressKey];
-    if(saved&&saved.step<lesson.challenges.length&&saved.times.length===saved.step)return saved;
+  const [phase, setPhase] = useState<'learn' | 'practice'>(restore?.phase ?? (ready && skipLearnBriefing ? 'practice' : 'learn'));
+  const progressKey = progressKeyFor(lessonId, mode);
+  const [resume] = useState(() => {
+    if (restore) return { step: restore.stepIdx, times: restore.times, xp: restore.xp, helped: restore.runHelped };
+    if (!ready || lesson?.track !== 'coding') return undefined;
+    const saved = useGameStore.getState().codingProgress[progressKey];
+    return saved && saved.step < lesson.challenges.length && saved.times.length === saved.step ? saved : undefined;
   });
-  const [stepIdx, setStepIdx] = useState(resume?.step??0);
-  const [showHint, setShowHint] = useState(false);
+  const [stepIdx, setStepIdx] = useState(resume?.step ?? 0);
+  const [referenceOpen, setReferenceOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(() => ready && window.innerWidth >= 768);
+  const [work, setWork] = useState<LiveWork>({});
+  const [seed, setSeed] = useState<WorkSeed | undefined>(restore?.seed);
+  const [undo, setUndo] = useState<WorkSeed[]>([]);
+  const [helpLog, setHelpLog] = useState<string[]>([]);
+  const [stepHelped, setStepHelped] = useState(restore ? restore.stepHelped : resume !== undefined && 'helpedStep' in resume && resume.helpedStep === resume.step);
+  const [helping, setHelping] = useState(false);
+  const [bonusPaid, setBonusPaid] = useState(0);
   const [stepClearedToast, setStepClearedToast] = useState<{
     xp: number;
     multiplier: number;
@@ -108,12 +184,16 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   const [damageToast, setDamageToast] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
   const [bossTimeLeft, setBossTimeLeft] = useState<number>(
-    lesson?.bossMeta?.timeLimitSec ?? 90
+    restore?.bossTimeLeft ?? lesson?.bossMeta?.timeLimitSec ?? 90
   );
 
   const stepStartRef = useRef<number>(0);
-  const sessionXpRef = useRef(0);
-  const sessionTimesRef = useRef<number[]>([]);
+  const sessionXpRef = useRef(resume?.xp ?? 0);
+  const sessionTimesRef = useRef<number[]>([...(resume?.times ?? [])]);
+  /** Help or a skip anywhere in this run gives up the studio bonus. */
+  const runHelpedRef = useRef(resume?.helped ?? false);
+  const stepHelpedRef = useRef(stepHelped);
+  const workRef = useRef<LiveWork>({});
   const transitioningRef = useRef(false);
   const bossStrikeFiredRef = useRef(false);
   const wrongKeyStrikesRef = useRef(0);
@@ -125,22 +205,14 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   }, [detectOsOnce]);
 
   useEffect(() => {
-    setPhase(skipLearnBriefing ? 'practice' : 'learn');
-    setStepIdx(resume?.step??0);
-    setFinished(false);
-    setBossTimeLeft(lesson?.bossMeta?.timeLimitSec ?? 90);
-    sessionXpRef.current = resume?.xp??0;
-    sessionTimesRef.current = [...(resume?.times??[])];
-  }, [lessonId, skipLearnBriefing, lesson?.bossMeta?.timeLimitSec,resume]);
-
-  useEffect(() => {
     if (!lesson?.isBoss || phase !== 'practice' || finished) return;
     if (!safeZen && safeHearts === 0) return;
+    if (referenceOpen || helpOpen) return;
     const id = setInterval(() => {
       setBossTimeLeft((t) => Math.max(0, t - 1));
     }, 1000);
     return () => clearInterval(id);
-  }, [lesson?.isBoss, phase, finished, safeZen, safeHearts]);
+  }, [lesson?.isBoss, phase, finished, safeZen, safeHearts, referenceOpen, helpOpen]);
 
   useEffect(() => {
     if (!lesson?.isBoss || phase !== 'practice' || finished) return;
@@ -148,7 +220,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
       bossStrikeFiredRef.current = true;
       recordMistake();
       playError(safeSound);
-      setDamageToast('💥 Boss Strike! -1 ❤️ (+30s overtime)');
+      setDamageToast('Boss strike: you lost 1 heart. 30 more seconds.');
       setTimeout(() => setDamageToast(null), 2200);
       setBossTimeLeft(30);
     } else if (bossTimeLeft > 0) {
@@ -160,8 +232,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
     stepStartRef.current = Date.now();
     transitioningRef.current = false;
     wrongKeyStrikesRef.current = 0;
-    setShowHint(autoShowHints);
-  }, [stepIdx, lessonId, autoShowHints]);
+  }, [stepIdx, lessonId]);
 
   const challenge = lesson?.challenges[stepIdx];
   const totalChallenges = lesson?.challenges.length ?? 1;
@@ -183,18 +254,39 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
     [challenge, safeOsMode]
   );
 
+  const studioBonus = useMemo(
+    () => (hasTwoModes(lessonId) ? Math.round(practiceLesson(getLessonById(lessonId)!).challenges.reduce((sum, c) => sum + c.xp, 0) / 2) : 0),
+    [lessonId]
+  );
+  const clearStep = useCallback(() => {
+    workRef.current = {};
+    stepHelpedRef.current = false;
+    setWork({});
+    setSeed(undefined);
+    setUndo([]);
+    setHelpLog([]);
+    setStepHelped(false);
+  }, []);
+  const report = useCallback((next: LiveWork) => {
+    workRef.current = next;
+    setWork(next);
+  }, []);
+
   const advanceStep = useCallback(() => {
     if (!lesson || !challenge || transitioningRef.current || finished) return;
     transitioningRef.current = true;
 
     const elapsedMs = stepStartRef.current > 0 ? Date.now() - stepStartRef.current : 1200;
-    const { earnedXp, multiplier: mult } = recordCorrect(elapsedMs, challenge.xp);
+    const { earnedXp, multiplier: mult } = recordCorrect(
+      elapsedMs,
+      stepHelpedRef.current ? Math.round(challenge.xp / 2) : challenge.xp
+    );
     sessionXpRef.current += earnedXp;
     sessionTimesRef.current.push(elapsedMs);
 
     const last=stepIdx+1>=lesson.challenges.length;
     if(!last&&lesson.track==='coding'){
-      useGameStore.getState().saveCodingStep(progressKey,sessionTimesRef.current,sessionXpRef.current);
+      useGameStore.getState().saveCodingStep(progressKey, sessionTimesRef.current, sessionXpRef.current, runHelpedRef.current);
     }
     if(last){
         const avgMs = Math.round(
@@ -205,7 +297,12 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
           accuracy: 100,
           avgMs,
           xpEarned: sessionXpRef.current,
-        });
+        }, progressKey);
+        if (mode === 'studio' && !runHelpedRef.current) {
+          const paid = useGameStore.getState().claimStudioBonus(lesson.id, studioBonus);
+          sessionXpRef.current += paid;
+          setBonusPaid(paid);
+        }
         if (lesson.isBoss && lesson.bossMeta) {
           recordBossDefeat(lesson.id, lesson.bossMeta.bonusXp);
           sessionXpRef.current += lesson.bossMeta.bonusXp;
@@ -218,6 +315,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
         setFinished(true);
       } else {
         setStepIdx((i) => i + 1);
+        clearStep();
       }
     }, 850);
     if(last)playLessonComplete(safeSound);else playStepSuccess(safeSound,safeCombo+1);
@@ -232,33 +330,39 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
     safeCombo,
     safeSound,
     stepIdx,
+    clearStep,
+    mode,
+    studioBonus,
   ]);
 
   const handleBlenderState = useCallback(
     (state: BlenderSceneState) => {
+      report({ scene: state });
       if (challenge?.track === 'blender' && challenge.validate(state)) {
         advanceStep();
       }
     },
-    [advanceStep, challenge]
+    [advanceStep, challenge, report]
   );
 
   const handleBlueprintState = useCallback(
     (state: BlueprintGraphState) => {
+      report({ graph: state });
       if (challenge?.track === 'blueprints' && challenge.validate(state)) {
         advanceStep();
       }
     },
-    [advanceStep, challenge]
+    [advanceStep, challenge, report]
   );
 
   const handleCodingState = useCallback(
     (state: CodingEditorState) => {
+      report({ code: state });
       if (challenge?.track === 'coding' && (state.lastShortcut==='runtime-pass'||challenge.validate(state))) {
         advanceStep();
       }
     },
-    [advanceStep, challenge]
+    [advanceStep, challenge, report]
   );
 
   const handleWritingState = useCallback(
@@ -269,6 +373,147 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
     },
     [advanceStep, challenge]
   );
+
+  /** The current step's work, whether or not the learner has touched it yet. */
+  const readWork = useCallback((): WorkSeed => {
+    const live = workRef.current;
+    if (challenge?.track === 'blender') return { scene: live.scene ?? seed?.scene ?? challenge.initialScene };
+    if (challenge?.track === 'blueprints') {
+      const from = live.graph ?? seed?.graph ?? { nodes: challenge.initialNodes ?? [], edges: challenge.initialEdges ?? [] };
+      return { graph: { nodes: readCanvas(from.nodes), edges: from.edges } };
+    }
+    if (challenge?.track === 'coding') return { code: live.code?.code ?? seed?.code ?? challenge.initialFile.code };
+    return {};
+  }, [challenge, seed]);
+
+  const goals = useMemo<Goal[]>(() => {
+    if (!challenge || challenge.track === 'writing' || phase !== 'practice') return [];
+    const list =
+      challenge.track === 'blender'
+        ? modelGoals(challenge, work.scene ?? seed?.scene ?? challenge.initialScene!)
+        : challenge.track === 'blueprints'
+          ? graphGoals(challenge, work.graph ?? {
+              compiled: false, logs: [], lastAction: null, nodes: challenge.initialNodes ?? [], edges: challenge.initialEdges ?? [], ...seed?.graph,
+            })
+          : codeGoals(challenge, work.code, false);
+    return stepClearedToast || finished ? list.map((g) => ({ ...g, done: true })) : list;
+  }, [challenge, finished, phase, seed, stepClearedToast, work]);
+
+  // Typed node values are not reported by every graph, so the goals re-read the canvas after each edit.
+  const refreshGraph = useCallback(() => {
+    requestAnimationFrame(() => {
+      const { graph } = readWork();
+      if (graph && workRef.current.graph) report({ graph: { ...workRef.current.graph, ...graph } });
+    });
+  }, [readWork, report]);
+
+  /** Puts work into the sandbox and checks it, because sandboxes stay silent about work they are given. */
+  const applyWork = async (next: WorkSeed, lastAction: string | null) => {
+    if (next.scene) {
+      setSeed(next);
+      handleBlenderState(next.scene);
+    } else if (next.graph) {
+      setSeed(next);
+      handleBlueprintState({ ...next.graph, compiled: false, logs: [], lastAction });
+    } else if (next.code !== undefined && !(await editCode(readWork().code ?? '', { code: next.code }))) setSeed(next);
+  };
+
+  const helpNextStep = async () => {
+    if (!challenge || helping || transitioningRef.current) return;
+    setHelping(true);
+    try {
+      const before = readWork();
+      let message: string | undefined;
+      // Marked before the change lands, because the change itself may finish the step and pay it out.
+      const markHelped = () => {
+        setUndo((stack) => [...stack, before]);
+        stepHelpedRef.current = true;
+        runHelpedRef.current = true;
+        setStepHelped(true);
+        // Kept in the save, so reloading the page does not turn a helped step into a clean one.
+        if (challenge.track === 'coding') useGameStore.getState().markCodingHelp(progressKey);
+      };
+      if (challenge.track === 'blender' && before.scene) {
+        const step = nextModelStep(challenge, before.scene);
+        message = step?.message;
+        if (step) {
+          markHelped();
+          await applyWork({ scene: step.scene }, null);
+        }
+      } else if (challenge.track === 'blueprints' && before.graph) {
+        if (currentReader('course')) {
+          markHelped();
+          setUndo([]);
+          message = await playLevelMove(lessonCues(challenge));
+        } else {
+          const step = nextGraphStep(challenge, { ...workRef.current.graph, ...before.graph });
+          message = step.message;
+          if (step.press) pressGuide(step.press);
+          else {
+            markHelped();
+            await applyWork({ graph: { nodes: step.nodes!, edges: step.edges! } }, step.lastAction ?? null);
+          }
+        }
+      } else if (challenge.track === 'coding') {
+        const code = before.code ?? '';
+        const step = nextCodeStep(challenge, code, workRef.current.code?.selections.length);
+        message = step.message;
+        if (step.press) pressGuide(step.press);
+        else {
+          markHelped();
+          if (!(await editCode(code, step)) && step.code !== undefined) setSeed({ code: step.code });
+        }
+      }
+      const said = message;
+      // A step that finished the exercise has already moved on to a fresh log.
+      if (said && !transitioningRef.current) setHelpLog((log) => [...log, said]);
+    } finally {
+      setHelping(false);
+    }
+  };
+
+  const undoHelp = () => {
+    const back = undo.at(-1);
+    if (!back) return;
+    setUndo(undo.slice(0, -1));
+    setHelpLog((log) => [...log, 'Took that step back.']);
+    void applyWork(back.scene ? { scene: { ...back.scene } } : back, null);
+  };
+
+  const restartStep = () => {
+    if (!challenge) return;
+    setUndo([]);
+    setHelpLog((log) => [...log, 'Put the starting workspace back.']);
+    const start: WorkSeed =
+      challenge.track === 'blender'
+        ? { scene: { ...challenge.initialScene! } }
+        : challenge.track === 'blueprints'
+          ? { graph: { nodes: [...(challenge.initialNodes ?? [])], edges: [...(challenge.initialEdges ?? [])] } }
+          : { code: challenge.track === 'coding' ? challenge.initialFile.code : undefined };
+    void applyWork(start, null);
+  };
+
+  const switchMode = (next: LessonMode) => {
+    // A solved step is paid at once, but the page only moves on a moment later. Its answer must not come back.
+    const solved = transitioningRef.current || finished;
+    const at = solved ? stepIdx + 1 : stepIdx;
+    if (at >= totalChallenges) return onSwitch(next);
+    onSwitch(next, {
+      stepIdx: at,
+      times: sessionTimesRef.current,
+      xp: sessionXpRef.current,
+      runHelped: runHelpedRef.current,
+      phase,
+      bossTimeLeft,
+      stepHelped: !solved && stepHelpedRef.current,
+      seed: solved ? undefined : phase === 'practice' ? readWork() : seed,
+    });
+  };
+
+  const codingFile = useMemo(() => {
+    if (challenge?.track !== 'coding') return undefined;
+    return seed?.code === undefined ? challenge.initialFile : { ...challenge.initialFile, startCode: seed.code };
+  }, [challenge, seed?.code]);
 
   if (!lesson || !challenge) {
     return (
@@ -288,7 +533,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
   const nextLesson=series[series.findIndex(l=>l.id===lesson.id)+1];
 
   return (
-    <div className="studio-session h-screen w-screen flex flex-col overflow-hidden bg-[#070a14]" data-course={lesson.track}>
+    <div className="studio-session h-dvh w-full flex flex-col overflow-hidden bg-[#070a14]" data-course={lesson.track}>
       {/* Compact Lesson Top Bar */}
       <header className="shrink-0 h-13 px-3 sm:px-4 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -296,6 +541,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
             href="/"
             className="liquid-glass p-2 rounded-xl text-slate-300 hover:text-white transition"
             title="Back to Skill Tree"
+            aria-label="Back to Skill Tree"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
@@ -307,43 +553,10 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
           </div>
         </div>
 
-        {lesson.track!=='writing'&&!lesson.id.startsWith('lab-')&&<button className="shrink-0 text-xs font-semibold text-teal-100 rounded-lg bg-teal-900/60 px-3 py-1.5 border border-teal-400/30"
-          onClick={()=>{if(phase==='learn'||window.confirm('Switch practice mode? This clears the current workspace.'))toggle()}}>
-          {guided?'Build from scratch':'Legacy drills'}</button>}
-        {/* 1. LEARN -> 2. PRACTICE Stepper + Progress Bar */}
+        {twoModes && phase === 'practice' && !finished && <ModeSwitch mode={mode} onChange={switchMode} className="in-header shrink-0" />}
         <div className="flex-1 max-w-lg flex items-center gap-3">
-          <div className="hidden md:flex items-center rounded-xl liquid-glass p-0.5 text-[10px] font-mono font-extrabold shrink-0">
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                setPhase('learn');
-              }}
-              className={`px-2.5 py-1 rounded-lg transition ${
-                phase === 'learn'
-                  ? 'bg-cyan-500/30 text-cyan-100'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              1. LEARN
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                setPhase('practice');
-              }}
-              className={`px-2.5 py-1 rounded-lg transition ${
-                phase === 'practice'
-                  ? 'bg-emerald-500/30 text-emerald-100'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              2. PRACTICE
-            </button>
-          </div>
-
-          <div className="flex-1 h-3 rounded-full bg-slate-800/90 border border-white/10 overflow-hidden p-0.5">
+          <div role="progressbar" aria-label="Lesson progress" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}
+            className="flex-1 h-3 rounded-full bg-slate-800/90 border border-white/10 overflow-hidden p-0.5">
             <motion.div
               className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-lime-300 shadow-[0_0_12px_rgba(52,211,153,0.6)]"
               initial={{ width: 0 }}
@@ -370,6 +583,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
               blurOnClick(e);
               setOsMode(osMode === 'mac' ? 'windows' : 'mac');
             }}
+            aria-label={`Keyboard layout: ${hydrated && osMode === 'mac' ? 'Mac' : 'Windows'}. Switch.`}
             className="liquid-glass px-2 py-1 rounded-xl text-[11px] font-mono font-bold text-cyan-200 hover:bg-white/10 transition"
           >
             {hydrated && osMode === 'mac' ? '⌘ Mac' : 'Ctrl Win'}
@@ -381,6 +595,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
               blurOnClick(e);
               toggleSound();
             }}
+            aria-label={safeSound ? 'Mute sound' : 'Turn sound on'}
             className="liquid-glass p-1.5 rounded-xl text-slate-300 hover:text-white transition"
           >
             {hydrated && !soundEnabled ? (
@@ -399,6 +614,9 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
           osMode={safeOsMode}
           soundEnabled={safeSound}
           onStartPractice={() => setPhase('practice')}
+          mode={twoModes ? mode : undefined}
+          onMode={switchMode}
+          resumeAt={stepIdx}
         />
       ) : (
         <>
@@ -434,7 +652,8 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/45 border border-amber-400/45 text-xs font-mono font-extrabold text-amber-300">
-                  <Timer className="w-3.5 h-3.5" />
+                  <Timer className="w-3.5 h-3.5" aria-hidden />
+                  {(referenceOpen || helpOpen) && <span>Paused</span>}
                   {Math.floor(bossTimeLeft / 60)}:{String(bossTimeLeft % 60).padStart(2, '0')}
                 </div>
               </div>
@@ -456,8 +675,8 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="hidden items-center gap-1 sm:flex">
                   {formattedBadges.map((b, i) => (
                     <React.Fragment key={`${b}-${i}`}>
                       {i > 0 && <span className="text-slate-500 text-xs font-bold">+</span>}
@@ -472,24 +691,41 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   type="button"
                   onClick={(e) => {
                     blurOnClick(e);
-                    setPhase('learn');
+                    setReferenceOpen(true);
                   }}
                   className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-cyan-200 hover:bg-cyan-500/15 flex items-center gap-1 transition"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  Lesson guide
+                  Reference
                 </button>
+
+                {goals.length > 1 && (
+                  <button
+                    type="button"
+                    aria-expanded={goalsOpen}
+                    aria-controls="step-goals"
+                    onClick={(e) => {
+                      blurOnClick(e);
+                      setGoalsOpen(!goalsOpen);
+                    }}
+                    className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-200 hover:bg-emerald-500/15 flex items-center gap-1 transition"
+                  >
+                    <ListChecks className="w-3.5 h-3.5" aria-hidden />
+                    Goals {goals.filter((g) => g.done).length}/{goals.length}
+                  </button>
+                )}
 
                 <button
                   type="button"
+                  aria-expanded={helpOpen}
                   onClick={(e) => {
                     blurOnClick(e);
-                    setShowHint((v) => !v);
+                    setHelpOpen(!helpOpen);
                   }}
                   className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-amber-200 hover:bg-amber-500/15 flex items-center gap-1 transition"
                 >
-                  <HelpCircle className="w-3.5 h-3.5" />
-                  Hint
+                  <HelpCircle className="w-3.5 h-3.5" aria-hidden />
+                  {lesson.track === 'writing' ? 'Hint' : 'Help'}
                 </button>
 
                 {!lesson.id.startsWith('lab-')&&<button
@@ -497,11 +733,14 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   disabled={safeGems < 15}
                   onClick={(e) => {
                     blurOnClick(e);
+                    if (transitioningRef.current || finished) return;
                     if (spendGems(15)) {
+                      stepHelpedRef.current = true;
+                      runHelpedRef.current = true;
                       advanceStep();
                     }
                   }}
-                  title="Spend 15 Gems to skip this step"
+                  title={`Skip this step for 15 gems. It earns half XP${mode === 'studio' ? ' and gives up the studio bonus for this run' : ''}.`}
                   className={`px-2.5 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1 border transition ${
                     safeGems >= 15
                       ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30'
@@ -509,41 +748,75 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                   }`}
                 >
                   <SkipForward className="w-3.5 h-3.5" />
-                  Skip (15 <Gem className="w-3 h-3 inline text-sky-300" />)
+                  Skip <span className="sr-only">for</span> 15 <Gem className="w-3 h-3 inline text-sky-300" aria-label="gems" />
                 </button>}
               </div>
             </div>
 
             {challenge.track!=='writing'&&<div className="max-w-5xl mx-auto mt-1"><StepCoach challenge={challenge} key={challenge.id} track={challenge.track} steps={lessonCues(challenge)} brief={challenge.instruction}/></div>}
-            {showHint && (
-              <div className="max-w-5xl mx-auto mt-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100">
-                <StudioIcon name="💡"/> {challenge.hint}
+            {goalsOpen && goals.length > 1 && <GoalList goals={goals} id="step-goals" />}
+            {(autoShowHints || (helpOpen && lesson.track === 'writing')) && (
+              <div className="max-w-5xl mx-auto mt-1.5 flex items-start gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100">
+                <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {challenge.hint}
               </div>
             )}
           </div>
 
       {/* Main Live Interactive Sandbox */}
-      <div className="relative flex-1 min-h-0">
+      <div className="relative flex flex-1 min-h-0">
+        <div className="relative h-full min-w-0 flex-1" onInput={challenge.track === 'blueprints' ? refreshGraph : undefined}>
         <SandboxHost
           track={lesson.track}
           key={challenge.id} resetSignal={stepIdx}
-          blenderInitial={challenge.track === 'blender' ? challenge.initialScene : undefined}
+          blenderInitial={challenge.track === 'blender' ? seed?.scene ?? challenge.initialScene : undefined}
           blueprintInitialNodes={
-            challenge.track === 'blueprints' ? challenge.initialNodes : undefined
+            challenge.track === 'blueprints' ? seed?.graph?.nodes ?? challenge.initialNodes : undefined
           }
           blueprintInitialEdges={
-            challenge.track === 'blueprints' ? challenge.initialEdges : undefined
+            challenge.track === 'blueprints' ? seed?.graph?.edges ?? challenge.initialEdges : undefined
           }
           blueprintTestSpecs={
             challenge.track === 'blueprints' ? challenge.testSpecs : undefined
           }
-          codingInitialFile={challenge.track === 'coding' ? challenge.initialFile : undefined}
+          codingInitialFile={codingFile}
           writingInitialConfig={challenge.track === 'writing' ? challenge.writingConfig : undefined}
           onBlenderState={handleBlenderState}
           onBlueprintState={handleBlueprintState}
           onCodingState={handleCodingState}
           onWritingState={handleWritingState}
         />
+        </div>
+        {helpOpen && !finished && lesson.track !== 'writing' && (
+          <HelpPanel
+            key={challenge.id}
+            challenge={challenge}
+            keys={formattedBadges}
+            fallbackTarget={
+              challenge.track === 'blender'
+                ? modelTarget(nextModelStep(challenge, work.scene ?? seed?.scene ?? challenge.initialScene!))
+                : challenge.track === 'coding' ? 'editor' : 'pane'
+            }
+            log={helpLog}
+            busy={helping || !!stepClearedToast}
+            helped={stepHelped}
+            bonusAtStake={mode === 'studio' && !useGameStore.getState().studioBonusIds.includes(lessonId)}
+            timed={!!lesson.isBoss}
+            onNextStep={() => void helpNextStep()}
+            onUndo={undo.length ? undoHelp : undefined}
+            onRestart={stepHelped ? restartStep : undefined}
+            onClose={() => setHelpOpen(false)}
+          />
+        )}
+        {referenceOpen && (
+          <QuickReference
+            lesson={lesson}
+            challenge={challenge}
+            osMode={safeOsMode}
+            mode={twoModes ? mode : undefined}
+            onMode={switchMode}
+            onClose={() => setReferenceOpen(false)}
+          />
+        )}
 
         {/* XP Burst Toast on Step Clear */}
         <AnimatePresence>
@@ -569,7 +842,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
         {/* Heart Damage Toast */}
         {damageToast && (
           <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-2xl bg-rose-600/90 border border-rose-300/60 text-white text-xs font-extrabold shadow-xl">
-            <StudioText text={String(damageToast)}/>
+            {damageToast}
           </div>
         )}
 
@@ -622,6 +895,21 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
                 </div>
               </div>
 
+              {mode === 'studio' && (
+                <p className="text-sm text-slate-200">
+                  {bonusPaid
+                    ? `Studio bonus: +${bonusPaid} XP is included.`
+                    : runHelpedRef.current && !useGameStore.getState().studioBonusIds.includes(lessonId)
+                      ? `Finish a run without help or skips to earn the +${studioBonus} XP studio bonus.`
+                      : 'You already earned the studio bonus for this lesson.'}
+                </p>
+              )}
+              {mode === 'guided' && twoModes && !useGameStore.getState().studioBonusIds.includes(lessonId) && (
+                <button type="button" className="studio-tool" onClick={() => switchMode('studio')}>
+                  Try the studio build for +{studioBonus} bonus XP
+                </button>
+              )}
+
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
                 {nextLesson && (
                   <Link
@@ -641,7 +929,7 @@ function Session({lessonId,guided,toggle}:LessonArenaProps & {guided:boolean;tog
       </div>
 
       {/* Docked 75% 3D Mechanical Keyboard Overlay */}
-      {(guided||lesson.track==="writing")&&<MechanicalKeyboard
+      {isDrill(challenge) && <MechanicalKeyboard
         targetCodes={keyHighlight.targetCodes}
         modifierCodes={keyHighlight.modifierCodes}
         mouseAction={keyHighlight.mouseAction}
