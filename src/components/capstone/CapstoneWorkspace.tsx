@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { RewardBurst } from '@/components/common/RewardBurst';
 import { ArrowLeft, Check, Lock, RotateCcw, X } from 'lucide-react';
 import { SandboxErrorBoundary } from '@/components/common/SandboxErrorBoundary';
 import { SandboxHost } from '@/components/lesson/SandboxHost';
@@ -90,7 +91,8 @@ export function CapstoneWorkspace({ project, stage, onStage, onBack }: CapstoneW
         </ol>
       </nav>
       {reward && (
-        <div role="status" className="rounded-xl border border-amber-300/60 bg-amber-400/15 p-4 text-amber-100">
+        <div role="status" className="relative rounded-xl border border-amber-300/60 bg-amber-400/15 p-4 text-amber-100">
+          <RewardBurst />
           <p className="font-bold">Project shipped</p>
           <p className="mt-1 text-sm">
             You earned {reward.xp} XP and {reward.gems} gems. <Link href="/shop" className="underline">Claim your capstone trophy</Link>.

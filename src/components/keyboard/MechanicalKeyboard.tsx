@@ -1,12 +1,31 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronUp, Keyboard, Mouse } from 'lucide-react';
 import { KEYBOARD_ROWS_75 } from './keyboardLayout';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { playKeyClick } from '@/lib/audio';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { TouchKeys } from './TouchKeys';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
+
+/** Centre of each key in key units, for stereo placement and the light that spreads from a hit. */
+const KEY_POSITIONS = new Map<string, { x: number; row: number }>();
+const ROW_WIDTHS = KEYBOARD_ROWS_75.map((row, rowIdx) => {
+  let x = 0;
+  for (const key of row) {
+    const width = key.width ?? 1;
+    KEY_POSITIONS.set(key.code, { x: x + width / 2, row: rowIdx });
+    x += width;
+  }
+  return x;
+});
+const panFor = (code: string) => {
+  const at = KEY_POSITIONS.get(code);
+  return at ? (at.x / ROW_WIDTHS[at.row]) * 2 - 1 : 0;
+};
+const HIT_COLORS: Record<string, string> = { vaporwave: '232,121,249', carbon: '251,146,60', mint: '52,211,153' };
 
 interface MechanicalKeyboardProps {
   targetCodes: string[];
@@ -46,36 +65,49 @@ export function MechanicalKeyboard({
     return () => clearTimeout(timer);
   }, [wrongKeyCode, wrongPulseId]);
 
+  const reducedMotion = useReducedMotion();
+  const deck = useRef<HTMLDivElement>(null);
+  const held = useRef(new Set<string>());
+
   useEffect(() => {
+    /** Light spreads outward from the key. Animated on the elements, so React does not re-render for it. */
+    const spreadLight = (code: string) => {
+      const from = KEY_POSITIONS.get(code);
+      if (!from || reducedMotion || !deck.current) return;
+      const color = HIT_COLORS[safeKeyboardTheme] ?? '56,189,248';
+      deck.current.querySelectorAll<HTMLElement>('[data-code]').forEach((el) => {
+        const at = KEY_POSITIONS.get(el.dataset.code ?? '');
+        if (!at) return;
+        const distance = Math.hypot(at.x - from.x, at.row - from.row);
+        if (distance > 3.2) return;
+        const strength = (1 - distance / 3.6).toFixed(2);
+        el.animate(
+          [{ boxShadow: `0 0 14px 2px rgba(${color},${strength})` }, { boxShadow: `0 0 0 0 rgba(${color},0)` }],
+          { duration: 320, delay: distance * 34, easing: 'ease-out' }
+        );
+      });
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
-      setPressedCodes((prev) => {
-        if (prev.has(code)) return prev;
-        const isMod =
-          code.includes('Shift') ||
-          code.includes('Control') ||
-          code.includes('Alt') ||
-          code.includes('Meta') ||
-          code === 'Space' ||
-          code === 'Enter' ||
-          code === 'Tab';
-        playKeyClick(soundEnabled, isMod, safeSwitchProfile);
-        const next = new Set(prev);
-        next.add(code);
-        return next;
-      });
+      if (held.current.has(code)) return;
+      held.current.add(code);
+      const isMod = /Shift|Control|Alt|Meta/.test(code) || code === 'Space' || code === 'Enter' || code === 'Tab';
+      playKeyClick(soundEnabled, isMod, safeSwitchProfile, panFor(code));
+      spreadLight(code);
+      setPressedCodes(new Set(held.current));
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      setPressedCodes((prev) => {
-        if (!prev.has(e.code)) return prev;
-        const next = new Set(prev);
-        next.delete(e.code);
-        return next;
-      });
+      // macOS sends no keyup for letters released while Command is held.
+      if (e.code.startsWith('Meta')) held.current.clear();
+      else if (!held.current.delete(e.code)) return;
+      setPressedCodes(new Set(held.current));
     };
 
-    const onBlur = () => setPressedCodes(new Set());
+    const onBlur = () => {
+      held.current.clear();
+      setPressedCodes(new Set());
+    };
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
@@ -85,7 +117,7 @@ export function MechanicalKeyboard({
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onBlur);
     };
-  }, [soundEnabled, safeSwitchProfile]);
+  }, [soundEnabled, safeSwitchProfile, safeKeyboardTheme, reducedMotion]);
 
   const targetSet = new Set(targetCodes);
   const modifierSet = new Set(modifierCodes);
@@ -96,7 +128,7 @@ export function MechanicalKeyboard({
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400">
             <Keyboard className="w-3.5 h-3.5 text-cyan-400" />
-            <span>ANSI 75% Mechanical Deck</span>
+            <span>Keyboard</span>
             <span className="px-1.5 py-0.5 rounded bg-white/5 text-[10px] font-mono text-slate-300 border border-white/10">
               {safeOsMode === 'mac' ? 'macOS' : 'Win / Linux'}
             </span>
@@ -115,23 +147,27 @@ export function MechanicalKeyboard({
                 blurOnClick(e);
                 toggleKeyboard();
               }}
-              className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition"
+              aria-expanded={!safeCollapsed}
+              className="hidden md:flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition"
             >
               {safeCollapsed ? (
                 <>
                   <ChevronUp className="w-3.5 h-3.5" />
-                  Show Keys
+                  Show keys
                 </>
               ) : (
                 <>
                   <ChevronDown className="w-3.5 h-3.5" />
-                  Hide Keys
+                  Hide keys
                 </>
               )}
             </button>
           </div>
         </div>
 
+        <div className="md:hidden">
+          <TouchKeys targetCodes={targetCodes} modifierCodes={modifierCodes} osMode={safeOsMode} />
+        </div>
         <AnimatePresence initial={false}>
           {!safeCollapsed && (
             <motion.div
@@ -139,7 +175,8 @@ export function MechanicalKeyboard({
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="overflow-hidden"
+              className="hidden md:block overflow-hidden"
+              aria-hidden="true"
             >
               <div
                 className={`liquid-glass rounded-2xl p-2 border ${
@@ -152,7 +189,7 @@ export function MechanicalKeyboard({
                     : 'bg-[#0d1324]/80 border-white/12'
                 }`}
               >
-                <div className="flex flex-col gap-1">
+                <div ref={deck} className="flex flex-col gap-1">
                   {KEYBOARD_ROWS_75.map((row, rowIdx) => (
                     <div key={rowIdx} className="flex gap-1 w-full">
                       {row.map((key) => {
@@ -190,14 +227,12 @@ export function MechanicalKeyboard({
                         }
 
                         return (
-                          <motion.div
+                          <div
                             key={key.code}
+                            data-code={key.code}
+                            data-pressed={isPressed}
                             style={{ flex: key.width ?? 1 }}
-                            animate={{
-                              y: isPressed ? 2.5 : 0,
-                            }}
-                            transition={{ type: 'spring', stiffness: 700, damping: 32 }}
-                            className={`relative h-7 sm:h-8 rounded-md border border-b-[3px] flex items-center justify-center font-mono text-[10px] sm:text-[11px] leading-none transition-colors ${keyClasses}`}
+                            className={`kc-key relative h-7 sm:h-8 rounded-md border border-b-[3px] flex items-center justify-center font-mono text-[10px] sm:text-[11px] leading-none ${keyClasses}`}
                           >
                             {(isTarget || isModTarget) && !isPressed && (
                               <span
@@ -207,7 +242,7 @@ export function MechanicalKeyboard({
                               />
                             )}
                             <span className="truncate px-0.5">{label}</span>
-                          </motion.div>
+                          </div>
                         );
                       })}
                     </div>
