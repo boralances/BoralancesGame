@@ -29,8 +29,9 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
      status('Loading hand tracking…');
      const {FilesetResolver,HandLandmarker}=await import('@mediapipe/tasks-vision');
      if(stop)return;
-     model=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks('/hand'),{
-       baseOptions:{modelAssetPath:'/hand/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,
+     const embedded=(window as Window & {cameraAssets?:{wasmLoaderPath:string;wasmBinaryPath:string;modelAssetPath:string}}).cameraAssets;
+     model=await HandLandmarker.createFromOptions(embedded ?? await FilesetResolver.forVisionTasks('/hand'),{
+       baseOptions:{modelAssetPath:embedded?.modelAssetPath ?? '/hand/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,
        minHandDetectionConfidence:.7,minHandPresenceConfidence:.7,minTrackingConfidence:.65
      });
      if(stop)return cleanup();

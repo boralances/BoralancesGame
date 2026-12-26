@@ -42,7 +42,7 @@ w({mode:'production',target:'web',entry:path.join(offline,'entry.jsx'),devtool:f
    }
  };
  const boot='<script type="application/octet-stream" id="studio-gzip">'+packed+'</script>'+script('('+restore.toString()+')()');
- const html='<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft Studio</title><style>'+css+':root{--jakarta:system-ui;--jetbrains:Consolas}</style></head><body class="font-sans antialiased bg-[#070a14] text-slate-100 min-h-screen overflow-x-hidden"><div id="app">Opening KeyCraft Studio…</div>'+script(engine)+boot+'<template>'+[...licenses].join('\n').replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
+ const html='<!doctype html><html lang="en" class="dark" data-studio><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft Studio</title><style>'+css+':root{--jakarta:system-ui;--jetbrains:Consolas}</style></head><body class="font-sans antialiased bg-[#070a14] text-slate-100 min-h-screen overflow-x-hidden"><div id="app">Opening KeyCraft Studio…</div>'+script(engine)+boot+'<template>'+[...licenses].join('\n').replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
  if(Buffer.byteLength(html)>24000000)throw Error('Studio exceeds the 24 MB upload limit');
  fs.writeFileSync('public/KeyCraft-Studio.html',html);
  fs.mkdirSync('publish',{recursive:true});

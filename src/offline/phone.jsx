@@ -1,0 +1,44 @@
+import React,{useEffect,useState,useRef} from 'react';
+import {createRoot} from 'react-dom/client';
+import {QRCodeSVG} from 'qrcode.react';
+import {staticPair} from '../components/writing/staticPair';
+import {HandCamera} from '../components/writing/HandCamera';
+
+function Phone(){
+ const [reply,share]=useState('');
+ const [message,status]=useState('Preparing your reply…');
+ const [camera,start]=useState(false);
+ const [copied,copy]=useState(false);
+ const link=useRef(null);
+ useEffect(()=>{
+   const offer=location.hash.slice(1);
+   if(!location.protocol.startsWith('https')||!window.isSecureContext||!window.RTCPeerConnection){
+     status('Open this page over HTTPS in Safari or Chrome.');return;
+   }
+   if(!offer.startsWith('KC1.')){status('Open a typing lesson on your computer. Choose Pair phone and scan its QR code to open this page.');return}
+   const peer=staticPair(offer,share,msg=>{status(msg);if(msg!=='Connected')start(false)});
+   link.current=peer;
+   const close=()=>{peer.close();start(false);status('Disconnected. Scan a fresh code to reconnect.')};
+   window.addEventListener('pagehide',close);
+   return ()=>{window.removeEventListener('pagehide',close);peer.close()};
+ },[]);
+ return <main>
+  <header><small>KEYCRAFT / TYPING</small><h1>Keyboard camera</h1></header>
+  <p role="status">{reply?'Show this code to your computer’s webcam after clicking Scan phone reply.':message}</p>
+  {reply&&<>
+    <QRCodeSVG level="L" value={reply} size={450} marginSize={4}/>
+    <details><summary>No computer camera? Copy the reply</summary>
+      <p>Transfer this one-time reply to your own computer using a shared clipboard or private message. Paste it in the exercise and click Connect.</p>
+      <textarea readOnly aria-label="Pairing reply" value={reply} onFocus={e=>e.target.select()}/>
+      <button onClick={async()=>{try{await navigator.clipboard.writeText(reply);copy(true)}catch{document.querySelector('textarea').select()}}}>{copied?'Copied':'Copy reply'}</button>
+    </details>
+  </>}
+  {message==='Connected'&&<>
+    <p>Keep this page open. Video stays on your phone. Only finger positions go to the paired device.</p>
+    <button onClick={()=>start(!camera)}>{camera?'Stop camera':'Open camera'}</button>
+    {camera&&<HandCamera send={tips=>link.current?.send(tips)}/>}
+    <button className="secondary" onClick={()=>{start(false);link.current?.close();status('Disconnected. Scan a new QR to reconnect.')}}>Disconnect</button>
+  </>}
+ </main>;
+}
+createRoot(document.getElementById('app')).render(<Phone/>);

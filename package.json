@@ -9,8 +9,9 @@
     "lint": "next lint",
     "test:unit": "node src/project-tests.cjs && node src/command-bar-tests.cjs && node src/upgrade-tests.cjs && node src/lesson-execution-tests.cjs",
     "test:runtime": "node src/runtime-tests.cjs && node src/worker-recovery-tests.cjs",
-    "build:standalone": "node src/build-ide.cjs && node src/build-studio.cjs",
-    "test:all": "npm run test:unit && npm run test:runtime && npm run build && npm run build:standalone && node src/offline-execution-tests.cjs"
+    "build:standalone": "node src/build-ide.cjs && node src/build-studio.cjs && node src/build-phone.cjs",
+    "test:all": "npm run test:unit && npm run test:runtime && npm run build && npm run build:standalone && node src/offline-execution-tests.cjs",
+    "test:phone": "node src/test-static-phone.cjs && node src/test-static-phone.cjs --paste"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0",
@@ -21,6 +22,7 @@
     "@xyflow/react": "^12.10.0",
     "framer-motion": "^12.23.24",
     "JSCPP": "^2.0.9",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.546.0",
     "next": "^15.5.4",
     "qrcode.react": "^4.2.0",
@@ -36,6 +38,7 @@
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.1",
     "@types/three": "^0.180.0",
+    "playwright-core": "^1.66.1",
     "simple-icons": "^13.21.0",
     "tailwindcss": "^4.1.14",
     "typescript": "^5.9.3"

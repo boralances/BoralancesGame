@@ -4,11 +4,13 @@ import {QRCodeSVG} from 'qrcode.react';
 import {getFingerForChar} from '@/data/writingCurriculum';
 import {detectFinger,type Frame,type Tip} from './fingers';
 import {HandCamera} from './HandCamera';
+import {StaticPairPanel} from './StaticPairPanel';
 import {connectPhone} from './pair';
 
 export type FingerCheck=(key:string,code:string)=>boolean;
 
 export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerCheck|null>;zen:boolean}){
+ const standalone=typeof document!=='undefined' && document.documentElement.hasAttribute('data-studio');
  const [mode,setMode]=useState<'off'|'local'|'phone'>('off');
  const [message,status]=useState('');
  const [url,show]=useState('');
@@ -40,7 +42,7 @@ export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerChec
  },[check,mode,practice,zen]);
  useEffect(()=>{
    frames.current=[];show('');report('');track(false);fold(false);
-   if(mode!=='phone')return;
+   if(mode!=='phone'||standalone)return;
    const token=crypto.randomUUID().replaceAll('-','');
    status('Preparing a two-minute pairing code…');
    const link=connectPhone(token,false,()=>{show(location.origin+'/finger#'+token);status('Scan with your phone on the same Wi-Fi.')},msg=>{
@@ -52,6 +54,7 @@ export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerChec
    if(location.protocol==='file:'||!window.isSecureContext)return status('Open the hosted site over HTTPS to use camera coaching.');
    if(next==='phone'&&(!window.RTCPeerConnection||location.protocol!=='https:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname)))
      return status('Pairing requires a shared HTTPS site, accessible from your phone. You can use a local camera on localhost.');
+   if(standalone&&(!window.CompressionStream||!window.DecompressionStream))return status('Use a browser with gzip support.');
    status('');setMode(next);
  }
  const btn='studio-tool';
@@ -60,7 +63,7 @@ export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerChec
    <strong>Finger coach · Beta</strong>
    {mode==='off'?<>
      <button className={btn} onClick={e=>{e.currentTarget.blur();begin('phone')}}>Pair phone</button>
-     <button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>Use this camera</button>
+     {!standalone&&<button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>Use this camera</button>}
    </>:<>
      <span>{tracked?'Tracking':'Waiting for hands'}</span>
      <button className={btn} onClick={e=>{e.currentTarget.blur();fold(!compact)}}>{compact?'Show setup':'Hide setup'}</button>
@@ -70,6 +73,7 @@ export function FingerCoach({check,zen}:{check:React.MutableRefObject<FingerChec
   {!compact&&<p className="text-slate-300">Physical QWERTY keyboard only. A clear wrong-finger estimate costs one heart. Uncertain readings are skipped. Video stays on the camera device.</p>}
   {!zen&&!compact&&<label className="inline-flex gap-2 items-center"><input type="checkbox" checked={practice} onChange={e=>{e.target.blur();setPractice(e.target.checked)}}/>Practice without finger penalties</label>}
   <div hidden={compact} className="space-y-2">
+    {standalone&&mode==='phone'&&<StaticPairPanel receive={receive}/>}
     {message&&<p>{message}</p>}
     {url&&<QRCodeSVG value={url} size={184} marginSize={4}/>}
     {mode==='local'&&<HandCamera send={receive}/>}

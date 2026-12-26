@@ -1,0 +1,76 @@
+// Browser smoke test with a fake webcam. Serve just the two upload files.
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {chromium}=require('playwright-core'),jsQR=require('jsqr');
+async function readQR(page){
+ const image=await page.locator('svg:has(path[fill="#ffffff"]), svg:has(path[fill="#FFFFFF"])').first().evaluate(async svg=>{
+   const clone=svg.cloneNode(true);
+   clone.setAttribute('width','1100');clone.setAttribute('height','1100');
+   const img=new Image();img.src='data:image/svg+xml;base64,'+btoa(new XMLSerializer().serializeToString(clone));
+   await img.decode();
+   const c=document.createElement('canvas');c.width=c.height=1100;
+   const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+   const bytes=ctx.getImageData(0,0,1100,1100).data;
+   let result='';
+   for(let i=0;i<bytes.length;i+=16384)result+=String.fromCharCode(...bytes.subarray(i,i+16384));
+   return btoa(result);
+ });
+ const qr=jsQR(new Uint8ClampedArray(Buffer.from(image,'base64')),1100,1100);
+ assert(qr,'QR was not readable');
+ return qr.data;
+}
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--enable-unsafe-swiftshader']});
+ try{
+ const ctx=await browser.newContext({permissions:['camera']});
+ const desktop=await ctx.newPage(),phone=await ctx.newPage();
+ for(const p of [desktop,phone]){
+  p.setDefaultTimeout(18000);
+  p.on('pageerror',e=>console.error(e.message.slice(0,190)));
+  p.on('console',m=>{if(['error','warning'].includes(m.type())) console.log(m.text().slice(0,150))});
+  await p.route('https://keycraft.test/**',route=>{
+   const name=new URL(route.request().url()).pathname.split('/').pop();
+   if(['index.html','phone.html'].includes(name))return route.fulfill({path:'publish/'+name,contentType:'text/html; charset=utf-8'});
+   console.error('Unexpected external asset',name);return route.abort();
+  });
+ }
+ try{
+ await desktop.goto('https://keycraft.test/class/index.html#/writing/writing-p1-c1');
+ await desktop.getByText('Pair phone',{exact:true}).click();
+ await desktop.getByText('Scan phone reply',{exact:true}).waitFor();
+ const url=await readQR(desktop);
+ assert(url.startsWith('https://keycraft.test/class/phone.html#KC1.'));
+ await phone.goto(url);
+ await phone.getByText('Copy reply',{exact:true}).waitFor({state:'attached'});
+ const answer=await readQR(phone);
+ assert.equal(answer,await phone.locator('textarea').inputValue());
+ if(process.argv.includes('--paste')){
+   await desktop.getByLabel('Phone reply',{exact:true}).fill(answer);
+   await desktop.getByRole('button',{name:'Connect',exact:true}).click();
+ }else{
+   // Feed a camera-sized view of the actual return QR to the desktop decoder.
+   const svg=await phone.locator('svg').first().evaluate(node=>new XMLSerializer().serializeToString(node));
+   await desktop.evaluate(async svg=>{
+     const canvas=document.createElement('canvas');
+     canvas.width=1280;canvas.height=720;
+     const img=new Image();img.src='data:image/svg+xml;base64,'+btoa(svg);
+     await img.decode();
+     const ctx=canvas.getContext('2d');
+     const draw=()=>{ctx.fillStyle='#444';ctx.fillRect(0,0,1280,720);ctx.drawImage(img,360,80,560,560)};
+     navigator.mediaDevices.getUserMedia=async()=>{
+       const stream=canvas.captureStream(12);
+       draw();const timer=setInterval(()=>{if(stream.active)draw();else clearInterval(timer)},100);
+       return stream;
+     };
+   },svg);
+   await desktop.getByText('Scan phone reply',{exact:true}).click();
+ }
+ await phone.getByText('Open camera',{exact:true}).click();
+ await desktop.getByText('Connected',{exact:true}).waitFor();
+ console.log('Both QR codes decoded and data channel connected');
+ await phone.getByText('Calibrate the keyboard below',{exact:true}).waitFor({timeout:40000});
+ console.log('Hand model running with fake camera');
+ await phone.getByText('Stop camera',{exact:true}).click();
+ await desktop.getByText('Disconnect',{exact:true}).click();
+ }catch(e){for(const p of [desktop,phone])console.log((await p.locator('body').innerText()).slice(0,430));throw e}
+ }finally{await browser.close()}
+})().catch(e=>{console.error(String(e).slice(0,540));process.exitCode=1});
