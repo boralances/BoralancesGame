@@ -28,7 +28,8 @@ function Batch({items,shape}:{items:Stamp[];shape:'cap'|'stone'|'blade'|'rock'|'
    mesh.computeBoundingSphere();
  },[items]);
  return <instancedMesh ref={ref} args={[geometry,undefined,items.length]} receiveShadow castShadow={shape==='rock'||shape==='blade'}>
-   <meshStandardMaterial roughness={.78} flatShading={shape==='blade'||shape==='rock'}/>
+   {/* Lambert skips the reflection map, which these matte surfaces would not show anyway. */}
+   <meshLambertMaterial flatShading={shape==='blade'||shape==='rock'}/>
  </instancedMesh>
 }
 export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
@@ -66,6 +67,7 @@ export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
          rock.push([u,.19+h,v,h*1.53,h*.87,h*1.53,'#ed503d'],[u+.02,.19+h*1.42,v,.055,.026,.06,'#fffbe1']);
        }
      }
+     if(kind==='floor'&&meadow&&(i*7+j*13)%5===0)rock.push([x+.22,.23,z-.2,.1,.1,.1,(i+j)%2?'#facc15':'#f472b6']);
      if(kind==='wall'&&meadow){
        for(let k=0;k<6;k++){
          const a=k*2.4;
@@ -116,22 +118,6 @@ export const Landscape=memo(function Landscape({level}:{level:World3DLevel}){
  },[level]);
  return <>{(Object.keys(batches) as (keyof typeof batches)[]).map(shape=>batches[shape].length>0&&<Batch key={shape} shape={shape} items={batches[shape]}/>)}</>;
 });
-
-export function Rift({color}:{color:string}){
- const uniforms=useMemo(()=>({t:{value:0},ink:{value:new T.Color(color)}}),[color]);
- useFrame(({clock})=>{uniforms.t.value=clock.elapsedTime});
- return <mesh position={[0,.56,0]}>
-  <circleGeometry args={[.253,48]}/>
-  <shaderMaterial uniforms={uniforms} side={T.DoubleSide} transparent depthWrite={false}
-  vertexShader="varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}"
-  fragmentShader={`varying vec2 v;uniform float t;uniform vec3 ink;
-   void main(){float r=length(v);float w=sin(atan(v.y,v.x)*4.+r*15.-t*3.);
-   float wave=pow(.5+.5*w,4.)*.44;
-   gl_FragColor=vec4(ink*(.19+r*.62+wave)+vec3(pow(r,6.)*.75+.24*wave),.91);
-   #include <colorspace_fragment>
-   }`}/>
- </mesh>
-}
 
 export const Equipment=memo(function Equipment({skin}:{skin:string}){
  const gold=<meshStandardMaterial color="#ffce64" roughness={.26} metalness={.32}/>;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -19,29 +19,91 @@ import {
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { StylizedMascot } from '@/components/brand/StylizedMascot';
+import { readQuery, replaceQuery } from '@/lib/urlState';
+import {
+  QUEST_FILTERS,
+  isBossLevel,
+  levelsInWorld,
+  parseFilter,
+  parseWorld,
+  summarizeWorlds,
+  type QuestFilter,
+  type StarMap,
+} from './questFilters';
+
+const NO_STARS: StarMap = {};
+
+/** One memoised cell per level, so switching a filter only touches what changed. */
+const LevelTile = React.memo(function LevelTile({ level, stars, next }: { level: number; stars: number; next: boolean }) {
+  const boss = isBossLevel(level);
+  return (
+    <Link
+      href={`/world3d/${level}`}
+      prefetch={false}
+      aria-current={next ? 'step' : undefined}
+      aria-label={`Level ${level}${boss ? ', boss' : ''}, ${stars ? `${stars} of 3 stars` : 'not cleared'}`}
+      className={`py-2 aria-[current=step]:ring-2 ring-cyan-300 rounded-xl border text-center transition hover:scale-105 ${
+        stars > 0
+          ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
+          : boss
+          ? 'bg-rose-500/15 border-rose-500/50 text-rose-200 hover:bg-rose-500/25'
+          : 'bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/[0.09]'
+      }`}
+    >
+      <div className="text-sm font-mono font-extrabold flex items-center justify-center gap-0.5">
+        {boss && <Skull className="w-3 h-3 text-rose-400" aria-hidden="true" />}
+        {level}
+      </div>
+      <div className="flex items-center justify-center gap-0.5 mt-1" aria-hidden="true">
+        {[1, 2, 3].map((s) => (
+          <Star key={s} className={`w-2.5 h-2.5 ${s <= stars ? 'text-amber-400 fill-amber-400' : 'text-slate-600'}`} />
+        ))}
+      </div>
+    </Link>
+  );
+});
 
 export function World3DHub() {
   const router = useRouter();
   const hydrated = useHydrated();
   const world3dStars = useGameStore((s) => s.world3dStars);
   const mascotSkin = useGameStore((s) => s.mascotSkin);
-  const safeStars = hydrated ? world3dStars ?? {} : {};
+  const safeStars = hydrated ? world3dStars ?? NO_STARS : NO_STARS;
   const safeMascot = hydrated ? mascotSkin || '🦉' : '🦉';
 
   const [selectedWorld, setSelectedWorld] = useState<number | null>(null);
-  const nextIndex = Array.from({length: WORLD3D_TOTAL_LEVELS}, (_,i) => i+1)
-    .findIndex(n => !(safeStars[n] > 0));
-  const currentWorld = selectedWorld ?? (Math.floor(Math.max(0,nextIndex) / LEVELS_PER_WORLD) + 1);
+  const [filter, setFilter] = useState<QuestFilter>('all');
+
+  // The address keeps the view, so Back from a level returns to the same list.
+  useEffect(() => {
+    const query = readQuery();
+    setFilter(parseFilter(query.get('show')));
+    setSelectedWorld(parseWorld(query.get('world')));
+  }, []);
+
+  const showView = (nextFilter: QuestFilter, world: number | null) => {
+    setFilter(nextFilter);
+    setSelectedWorld(world);
+    replaceQuery({
+      show: nextFilter === 'all' ? undefined : nextFilter,
+      world: world ? String(world) : undefined,
+    });
+  };
+
+  const worlds = useMemo(() => summarizeWorlds(filter, safeStars), [filter, safeStars]);
+  const firstOpenWorld = worlds.findIndex((w) => w.done < LEVELS_PER_WORLD) + 1;
+  const currentWorld = selectedWorld ?? (firstOpenWorld || 1);
   const [jumpInput, setJumpInput] = useState('');
 
   const activeWorld =
     WORLD3D_WORLDS.find((w) => w.worldNumber === currentWorld) ?? WORLD3D_WORLDS[0];
   const startLevel = (activeWorld.worldNumber - 1) * LEVELS_PER_WORLD + 1;
-  const levels = Array.from({ length: LEVELS_PER_WORLD }, (_, idx) => startLevel + idx);
-
-  const totalCleared = Object.values(safeStars).filter(n => n > 0).length;
+  const levels = useMemo(() => levelsInWorld(currentWorld, filter, safeStars), [currentWorld, filter, safeStars]);
+  const totalCleared = worlds.reduce((sum, w) => sum + w.done, 0);
+  const totalMatches = worlds.reduce((sum, w) => sum + w.matches, 0);
+  const elsewhere = worlds.findIndex((w) => w.matches > 0) + 1;
   const nextUnfinished =
-    levels.find((n) => !(safeStars[n] > 0)) ?? startLevel;
+    Array.from({ length: LEVELS_PER_WORLD }, (_, i) => startLevel + i).find((n) => !(safeStars[n] > 0)) ?? startLevel;
 
   const handleJump = (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,20 +167,17 @@ export function World3DHub() {
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
           {WORLD3D_WORLDS.map((w) => {
             const active = w.worldNumber === currentWorld;
-            const wStart = (w.worldNumber - 1) * LEVELS_PER_WORLD + 1;
-            let done = 0;
-            for (let i = 0; i < LEVELS_PER_WORLD; i++) {
-              if ((safeStars[wStart + i] ?? 0) > 0) done++;
-            }
+            const { done, matches } = worlds[w.worldNumber - 1];
             return (
               <button
                 key={w.worldNumber}
                 type="button"
+                aria-pressed={active}
                 onClick={(e) => {
                   blurOnClick(e);
-                  setSelectedWorld(w.worldNumber);
+                  showView(filter, w.worldNumber);
                 }}
-                className={`p-2.5 rounded-xl border text-left transition ${
+                className={`p-2.5 rounded-xl border text-left transition ${filter !== 'all' && !matches ? 'opacity-60 ' : ''}${
                   active
                     ? 'bg-emerald-500/20 border-emerald-400/70 text-white'
                     : 'bg-white/[0.04] border-white/10 text-slate-300 hover:bg-white/[0.08]'
@@ -132,7 +191,7 @@ export function World3DHub() {
                     />
                     W{w.worldNumber}
                   </span>
-                  <span className="text-slate-400">{done}/100</span>
+                  <span className="text-slate-300">{filter === 'all' ? `${done}/100` : `${matches} ${matches === 1 ? 'match' : 'matches'}`}</span>
                 </div>
                 <div className="text-[13px] font-extrabold mt-0.5 line-clamp-1">{w.name}</div>
                 <div className="text-[11px] text-slate-300">{w.badge}</div>
@@ -161,40 +220,44 @@ export function World3DHub() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
-          {levels.map((num) => {
-            const stars = safeStars[num] ?? 0;
-            const isBoss = num % 10 === 0;
-            return (
-              <Link
-                key={num} aria-current={num === nextUnfinished ? "step" : undefined}
-                href={`/world3d/${num}`}
-                className={`py-2 aria-[current=step]:ring-2 ring-cyan-300 rounded-xl border text-center transition hover:scale-105 ${
-                  stars > 0
-                    ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
-                    : isBoss
-                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-200 hover:bg-rose-500/25'
-                    : 'bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/[0.09]'
-                }`}
-              >
-                <div className="text-sm font-mono font-extrabold flex items-center justify-center gap-0.5">
-                  {isBoss && <Skull className="w-3 h-3 text-rose-400" />}
-                  {num}
-                </div>
-                <div className="flex items-center justify-center gap-0.5 mt-1">
-                  {[1, 2, 3].map((s) => (
-                    <Star
-                      key={s}
-                      className={`w-2.5 h-2.5 ${
-                        s <= stars ? 'text-amber-400 fill-amber-400' : 'text-slate-700'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </Link>
-            );
-          })}
+        <div role="group" aria-label="Filter levels" className="flex flex-wrap gap-1.5">
+          {QUEST_FILTERS.map(({ id, label, hint }) => (
+            <button
+              key={id}
+              type="button"
+              title={hint}
+              aria-pressed={filter === id}
+              className="studio-tool min-h-9"
+              onClick={() => showView(id, currentWorld)}
+            >
+              {label}
+            </button>
+          ))}
+          <p role="status" className="ml-auto self-center text-xs text-slate-300">
+            {filter === 'all' ? '' : `${levels.length} here, ${totalMatches} in all worlds`}
+          </p>
         </div>
+
+        {levels.length ? (
+          <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+            {levels.map((num) => (
+              <LevelTile key={num} level={num} stars={safeStars[num] ?? 0} next={num === nextUnfinished} />
+            ))}
+          </div>
+        ) : (
+          <div className="py-8 text-center text-sm text-slate-200 space-y-3">
+            <p>
+              {filter === 'improve'
+                ? totalMatches ? 'No level here has 1 or 2 stars.' : 'No level has 1 or 2 stars yet. Clear one, then come back to polish it.'
+                : 'Every level in this world is cleared.'}
+            </p>
+            {elsewhere > 0 && (
+              <button type="button" className="studio-tool" onClick={() => showView(filter, elsewhere)}>
+                Go to {WORLD3D_WORLDS[elsewhere - 1].name}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

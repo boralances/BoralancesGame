@@ -1,6 +1,6 @@
 'use client';
 
-import {skills,skillInfo} from '@/engines/world3d/skills';
+import {commandLabel} from './commands';
 import {StudioText} from '@/components/icons/StudioIcons';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -67,18 +67,14 @@ function WorldBpNode({ id,data }: NodeProps<Node<BpNodeData>>) {
 
 const NODE_TYPES = { worldBp: WorldBpNode };
 
-const ACTION_META: Record<WorldAction, { label: string; headerColor: string }> = {
-  move: { label: 'Move Forward', headerColor: 'linear-gradient(90deg,#0284c7,#0ea5e9)' },
-  turnLeft: { label: 'Turn Left ↺', headerColor: 'linear-gradient(90deg,#7c3aed,#a855f7)' },
-  turnRight: { label: 'Turn Right ↻', headerColor: 'linear-gradient(90deg,#9333ea,#c084fc)' },
-  jump: { label: 'Jump Gap 🦘', headerColor: 'linear-gradient(90deg,#d97706,#f59e0b)' },
-  turnAround: { label: 'Turn around', headerColor: '#0e7490' },
-  safeMove: { label: 'Safe move', headerColor: '#0e7490' },
-  ...Object.fromEntries(skills.map(([key,,label])=>[key,{label,headerColor:'#14615c'}])) as Record<import('./skills').Skill,{label:string;headerColor:string}>,
-  jumpGap: { label: 'Jump if gap', headerColor: '#0e7490' },
-  scan: { label: 'Scan ahead', headerColor: '#0e7490' },
-  collect: { label: 'Collect Gem 💎', headerColor: 'linear-gradient(90deg,#059669,#10b981)' },
+const HEADERS: Partial<Record<WorldAction, string>> = {
+  move: 'linear-gradient(90deg,#0284c7,#0ea5e9)',
+  turnLeft: 'linear-gradient(90deg,#7c3aed,#a855f7)',
+  turnRight: 'linear-gradient(90deg,#9333ea,#c084fc)',
+  jump: 'linear-gradient(90deg,#b45309,#d97706)',
+  collect: 'linear-gradient(90deg,#047857,#059669)',
 };
+const actionMeta = (action: WorldAction) => ({ label: commandLabel(action), headerColor: HEADERS[action] ?? '#14615c' });
 
 function extractChain(nodes: Node<BpNodeData>[], edges: Edge[], ids:string[]=[]): WorldAction[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -101,6 +97,8 @@ function extractChain(nodes: Node<BpNodeData>[], edges: Edge[], ids:string[]=[])
 }
 
 interface World3DBlueprintEditorProps {activeIndex?:number;
+  /** Receives the function the shared command bar calls to add a node. */
+  addRef: React.RefObject<((action: WorldAction) => void) | null>;
   externalActions?: WorldAction[] | null;
   onGap:(pins:string)=>void;
   onActionsChange: (actions: WorldAction[]) => void;
@@ -119,7 +117,7 @@ const START_NODE: Node<BpNodeData> = {
 
 export function World3DBlueprintEditor({
   externalActions,
-  activeIndex=-1,onGap,onActionsChange,
+  activeIndex=-1,addRef,onGap,onActionsChange,
 }: World3DBlueprintEditorProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<BpNodeData>>([START_NODE]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -133,7 +131,7 @@ export function World3DBlueprintEditor({
     let prevId = 'bp-start';
     externalActions.forEach((act, idx) => {
       const id = `bp-sol-${idx + 1}`;
-      const meta = ACTION_META[act];
+      const meta = actionMeta(act);
       const col = (idx + 1) % 3;
       const row = Math.floor((idx + 1) / 3);
       nextNodes.push({
@@ -175,7 +173,7 @@ export function World3DBlueprintEditor({
 
   const appendNode = (act: WorldAction) => {
     const id = `bp-n-${seq}`;
-    const meta = ACTION_META[act];
+    const meta = actionMeta(act);
     const tailId = nodes[nodes.length - 1]?.id ?? 'bp-start';
     const col = nodes.length % 3;
     const row = Math.floor(nodes.length / 3);
@@ -199,6 +197,11 @@ export function World3DBlueprintEditor({
     setSeq((n) => n + 1);
   };
 
+  useEffect(() => {
+    addRef.current = appendNode;
+    return () => { addRef.current = null; };
+  });
+
   const clearGraph = () => {
     setNodes([START_NODE]);
     setEdges([]);
@@ -208,26 +211,13 @@ export function World3DBlueprintEditor({
   return (
     <div className="flex flex-col h-full gap-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {(['move', 'turnLeft', 'turnRight', 'jump', 'collect', 'turnAround', 'safeMove', 'jumpGap', 'scan',...skills.map(row=>row[0])] as WorldAction[]).map((act) => (
-          <button
-            data-guide={"cmd-"+act} key={act} title={skillInfo.get(act)?.[3]}
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              appendNode(act);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-extrabold text-white transition"
-          >
-            + <StudioText text={String(ACTION_META[act].label)}/>
-          </button>
-        ))}
         <button
           type="button"
           onClick={(e) => {
             blurOnClick(e);
             clearGraph();
           }}
-          className="ml-auto px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-bold text-rose-200"
+          className="studio-tool ml-auto px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-bold text-rose-200"
         >
           Clear Graph
         </button>
