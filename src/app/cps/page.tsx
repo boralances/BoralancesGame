@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
+import {StudioPageHeader} from '@/components/layout/StudioPageHeader';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeft, MousePointerClick, RotateCcw, Activity} from 'lucide-react';
+import {MousePointerClick, RotateCcw, Activity} from 'lucide-react';
 
 type Score = {seconds:number; clicks:number; when:number};
 const key = 'keycraft.cps.v1';
@@ -64,11 +64,8 @@ export default function CpsPage(){
   const runs=history.filter(r=>r.seconds===seconds);
   const best=runs.reduce((b,r)=>Math.max(b,rate(r)),0);
   const peak=Math.max(1,...bins.current);
-  return <main className="max-w-4xl mx-auto px-5 py-8 space-y-6">
-    <Link href="/" className="inline-flex items-center gap-2 text-sm text-slate-300"><ArrowLeft size={16}/> Studio dashboard</Link>
-    <div className="flex flex-wrap gap-4 items-center justify-between">
-      <div><h1 className="text-3xl font-extrabold tracking-tight">CPS tester</h1>
-      <p className="mt-2 text-sm text-slate-400">Measure clicks per second. The first click starts the timer.</p></div>
+  return <><StudioPageHeader trackBadge="Speed test" title="CPS tester" subtitle="Measure clicks per second. The first click starts the timer."/><main className="max-w-4xl mx-auto px-5 py-8 space-y-6">
+    <div>
       <div className="flex gap-1">{[1,5,10,15,30].map(n=><button className="studio-tool" key={n} aria-pressed={seconds===n} disabled={phase==='running'} onClick={()=>reset(n)}>{n}s</button>)}</div>
     </div>
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -98,5 +95,5 @@ export default function CpsPage(){
     {!runs.length&&<p className="text-sm text-slate-400">Finish a round to record your first score.</p>}
     {runs.slice(0,5).map(r=><div key={r.when} className="flex justify-between border-b border-white/10 pb-3 text-sm">
       <span>{new Date(r.when).toLocaleTimeString()}</span><span>{r.clicks} clicks</span><b className="text-cyan-300">{rate(r).toFixed(2)} CPS</b></div>)}
-  </main>
+  </main></>
 }

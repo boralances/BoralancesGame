@@ -5,7 +5,6 @@ import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Check,
   Download,
@@ -28,6 +27,7 @@ import {
   type ThemeId,
   type TrackId,
 } from '@/store/useGameStore';
+import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
 import { getTrackMeta } from '@/data/lessons';
 import { playKeyClick } from '@/lib/audio';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
@@ -164,36 +164,19 @@ export function CustomizeStudio() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="liquid-glass p-2.5 rounded-xl text-slate-300 hover:text-white transition"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">
-              Studio Customization &amp; Learning Path
-            </h1>
-            <p className="text-xs text-slate-400">
-              Tailor Liquid Glass optics, accent colors, audio switches, editor typography, and course order.
-            </p>
-          </div>
-        </div>
-
-        <Link
-          href="/"
-          onClick={() => setActiveTrack(firstEnabled)}
-          className="duo-btn duo-btn-cyan px-4 py-2.5 text-xs"
-        >
+    <>
+    <StudioPageHeader
+      trackBadge="Personal"
+      title="Customize"
+      subtitle="Themes, sound, editor settings, backups and your course order."
+      actions={
+        <Link href="/" onClick={() => setActiveTrack(firstEnabled)} className="duo-btn duo-btn-cyan px-4 py-2.5 text-xs">
           <Play className="w-3.5 h-3.5 fill-current" />
-          Apply &amp; Return to Skill Tree
+          Apply &amp; return to skill tree
         </Link>
-      </div>
-
+      }
+    />
+    <div className="max-w-7xl mx-auto px-4 sm:px-5 py-6 space-y-6">
       {/* 3 Studio Tabs */}
       <div className="inline-flex flex-wrap p-1 rounded-2xl liquid-glass gap-1">
         <button
@@ -771,5 +754,6 @@ export function CustomizeStudio() {
         </div>
       )}
     </div>
+    </>
   );
 }

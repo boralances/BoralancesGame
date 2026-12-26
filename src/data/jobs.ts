@@ -71,7 +71,13 @@ export function engineering(n:number){
 }
 export const clients=['Northlight RPG','Signal Arcade','Cobalt Works','Juniper Games','Atlas Audio','Polar Shift','Copper Sky','Mosaic Labs'];
 export const tiers=['Junior','Mid','Senior','Lead','Principal'];
-export const career=(count:number)=>['Junior Intern','Indie Creator','Senior Dev','Lead Architect','Studio Director','Principal Creator'][[4,10,20,30,100].filter(n=>count>=n).length];
+const promotions=[4,10,20,30,100];
+export const career=(count:number)=>['Junior Intern','Indie Creator','Senior Dev','Lead Architect','Studio Director','Principal Creator'][promotions.filter(n=>count>=n).length];
+/** Where the player stands between two career titles. `next` is null at the top rank. */
+export function careerProgress(count:number){
+ const next=promotions.find(n=>count<n)??null,from=promotions.filter(n=>count>=n).at(-1)??0;
+ return {title:career(count),next:next===null?null:career(next),remaining:next===null?0:next-count,fraction:next===null?1:(count-from)/(next-from)};
+}
 export const disciplines=['blender','blueprints','coding'] as const;
 export const board=Array.from({length:1536},(_,i)=>{
  const group=Math.floor(i/512),slot=i%512,n=slot-11,track=disciplines[group];

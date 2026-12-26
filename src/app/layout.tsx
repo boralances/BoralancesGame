@@ -1,9 +1,11 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { ThemeApplier } from '@/components/theme/ThemeApplier';
 import { AmbientBackdrop } from '@/components/theme/AmbientBackdrop';
 import { CommandPalette } from '@/components/command/CommandPalette';
+import { MobileNavDrawer } from '@/components/layout/MobileNavDrawer';
+import { MobileBottomDock } from '@/components/layout/MobileBottomDock';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -17,7 +19,15 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ['400', '500', '600', '700'],
 });
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ??
+  'http://localhost:3000';
+
+export const viewport: Viewport = { themeColor: '#070a14', viewportFit: 'cover' };
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: 'KeyCraft Studio — Gamified Creator & Dev Trainer',
   description:
     'Master Blender 4.x 3D Design, Unreal Engine 5 Blueprints, and VS Code shortcuts in real interactive web sandboxes.',
@@ -42,6 +52,8 @@ export default function RootLayout({
         <AmbientBackdrop />
         <CommandPalette />
         {children}
+        <MobileBottomDock />
+        <MobileNavDrawer />
       </body>
     </html>
   );
