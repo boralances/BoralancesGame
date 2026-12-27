@@ -26,9 +26,17 @@ import { getFingerForChar, getWritingChapter } from '@/data/writingCurriculum';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { playError, playKeyClick, playLessonComplete, playStepSuccess } from '@/lib/audio';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
+import { useLabels } from '@/lib/i18n';
+import { isTextKey, pressesChar } from '@/lib/keyboardLayouts';
+import { buildDrill, eraseChar, paceSamples, typeChar, type KeyCounts, type PaceTotals } from '@/lib/typing';
+import { LayoutSelect } from '@/components/keyboard/LayoutSelect';
 import { FingerHandsGuide } from './FingerHandsGuide';
+import { TypingReport } from './TypingReport';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
+
+const DRILL_XP = 12;
+const DRILL_GEMS = 2;
 
 interface WritingChapterArenaProps {
   chapterId: string;
@@ -59,6 +67,13 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const recordMistake = useGameStore((s) => s.recordMistake);
   const zenMode = useGameStore((s) => s.zenMode);
   const mascotSkin = useGameStore((s) => s.mascotSkin);
+  const osMode = useGameStore((s) => s.osMode);
+  const savedLayout = useGameStore((s) => s.keyboardLayout);
+  const allHits = useGameStore((s) => s.typingHits);
+  const allMisses = useGameStore((s) => s.typingMisses);
+  const recordTypingKeys = useGameStore((s) => s.recordTypingKeys);
+  const recordPractice = useGameStore((s) => s.recordPractice);
+  const { t } = useLabels();
 
   const safeSound = hydrated ? soundEnabled : true;
   const safeSwitch = hydrated ? switchProfile : 'thock';
@@ -67,6 +82,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const safeStars = hydrated ? writingPageStars ?? {} : {};
   const safeBackspace = hydrated ? backspaceAllowed : false;
   const safeStopOnError = hydrated ? stopOnError : false;
+  const layout = hydrated ? savedLayout : 'ansi';
   const safeMascot = hydrated ? mascotSkin || '🦉' : '🦉';
 
   const [pageIdx, setPageIdx] = useState(0);
@@ -80,12 +96,14 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const fingerCheck=useRef<FingerCheck|null>(null);
   const [large, setLarge] = useState(false);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
-  const [misses, setMisses] = useState<Record<string, number>>({});
+  const [misses, setMisses] = useState<KeyCounts>({});
+  const [hits, setHits] = useState<KeyCounts>({});
+  const [pace, setPace] = useState<PaceTotals[]>([]);
+  /** Text of a weakest-keys drill. It replaces the page until the learner returns. */
+  const [drill, setDrill] = useState<string | null>(null);
+  const totals = useRef<PaceTotals>({ correct: 0, errors: 0 });
+  const afterDeadKey = useRef(false);
   const [bestRun, setBestRun] = useState(0);
-  const [review, setReview] = useState<number | null>(null);
-  const [again, setAgain] = useState(false);
-  const weakKeys = Object.keys(misses).sort((a,b)=>misses[b]-misses[a]).slice(0,5);
-  const drill = [...weakKeys, ...weakKeys.slice().reverse(), ...weakKeys];
   const [quiet,setQuiet]=useState(false);
   const [race,setRace]=useState(false);
   const [lastWasError, setLastWasError] = useState(false);
@@ -94,6 +112,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const [running, setRunning] = useState(false);
   const [pageDone, setPageDone] = useState<{
     stars: 1 | 2 | 3;
+    seconds: number;
     wpm: number;
     accuracy: number;
     xp: number;
@@ -104,15 +123,22 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
 
   const startTimeRef = useRef<number | null>(null);
 
-  const currentPage = data?.pages[pageIdx];
+  const chapterPage = data?.pages[pageIdx];
+  const currentPage = useMemo(
+    () => (chapterPage && drill !== null ? { ...chapterPage, title: 'Weakest keys', text: drill } : chapterPage),
+    [chapterPage, drill]
+  );
+  const isCode = Boolean(data?.part.isCode) && drill === null;
   const targetText = currentPage?.text ?? '';
 
   const resetPage = useCallback(() => {
     setPausedAt(null);
     setMisses({});
     setBestRun(0);
-    setReview(null);
-    setAgain(false);
+    setHits({});
+    setPace([]);
+    totals.current = { correct: 0, errors: 0 };
+    afterDeadKey.current = false;
     setTyped('');
     setCorrectHits(0);
     setErrorHits(0);
@@ -135,7 +161,13 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
     resetPage();
   }, [data, hydrated, resetPage]);
 
+  function showDrill(text: string | null) {
+    resetPage();
+    setDrill(text);
+  }
+
   useEffect(() => {
+    setDrill(null);
     resetPage();
   }, [pageIdx, resetPage]);
 
@@ -160,6 +192,8 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       if (startTimeRef.current) {
         const sec = (Date.now() - startTimeRef.current) / 1000;
         setElapsedSec(Math.floor(sec));
+        const now = { ...totals.current };
+        setPace((all) => (all.length < Math.floor(sec) ? [...all, ...Array<PaceTotals>(Math.floor(sec) - all.length).fill(now)] : all));
         const pct = Math.min(100, Math.round(((sec * targetCharsPerSec) / Math.max(1, targetText.length)) * 100));
         setGhostPct(pct);
       }
@@ -178,11 +212,11 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
 
   const nextChar = typed.length < targetText.length ? targetText[typed.length] : null;
   const nextMapping = useMemo(
-    () => (nextChar ? getFingerForChar(nextChar) : null),
-    [nextChar]
+    () => (nextChar ? getFingerForChar(nextChar, layout) : null),
+    [nextChar, layout]
   );
 
-  const nextKey=nextChar===' '?'Space':nextChar;
+  const nextKey=nextChar===' '?t('Space'):nextChar==='\n'?'Enter':nextChar;
   const coachTitle=pageDone? (pageDone.accuracy===100?'Every key was right.':'You finished the page.'):
     lastWasError&&safeStopOnError?'Take a breath and try that key again.':
     !running?'Start when you’re ready.':keyStreak>=12?'That’s a steady rhythm.':lastWasError?'Keep going at your own pace.':'One key at a time.';
@@ -194,11 +228,17 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
     window.speechSynthesis.speak(u);
   };
 
+  useEffect(() => {
+    if (isCode && typed) document.querySelector('.typing-current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [isCode, typed]);
+
   // Physical keystroke handler
   useEffect(() => {
     if (!data || !currentPage) return;
 
-    const finishPage = (finalCorrect: number, finalErrors: number) => {
+    const finishPage = (finalCorrect: number, finalErrors: number, finalHits: KeyCounts, finalMisses: KeyCounts) => {
+      setPace((all) => [...all, { correct: finalCorrect, errors: finalErrors }]);
+      recordTypingKeys(finalHits, finalMisses);
       const finalElapsedMin = startTimeRef.current
         ? Math.max(0.02, (Date.now() - startTimeRef.current) / 60000)
         : 0.05;
@@ -206,7 +246,14 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       const finalAcc = Math.round((finalCorrect / Math.max(1, finalCorrect + finalErrors)) * 100);
       const stars: 1 | 2 | 3 = finalAcc >= 96 ? 3 : finalAcc >= 88 ? 2 : 1;
       const beatGhost = finalWpm >= currentPage.targetWpm;
-      const xp = 15 + stars * 5 + (beatGhost ? 10 : 0);
+      const xp = drill !== null ? DRILL_XP : 15 + stars * 5 + (beatGhost ? 10 : 0);
+      if (drill !== null) {
+        recordPractice(DRILL_XP, DRILL_GEMS);
+        playStepSuccess(safeSound, stars);
+        setRunning(false);
+        setPageDone({ stars, seconds: finalElapsedMin * 60, wpm: finalWpm, accuracy: finalAcc, xp, beatGhost });
+        return;
+      }
       const pageKey = `${data.chapter.id}:p${currentPage.pageNumber}`;
       recordWritingPageResult(pageKey, stars, xp);
       if (data.chapter.isBoss && currentPage.pageNumber === 10) {
@@ -218,51 +265,48 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         playStepSuccess(safeSound, stars);
       }
       setRunning(false);
-      setPageDone({ stars, wpm: finalWpm, accuracy: finalAcc, xp, beatGhost });
+      setPageDone({ stars, seconds: finalElapsedMin * 60, wpm: finalWpm, accuracy: finalAcc, xp, beatGhost });
     };
 
     const handleKeyDown = (e: KeyboardEvent, delayed=false) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
       if (e.isComposing) return;
+      const expected = targetText[typed.length];
+      // An accent key waits for the next key, so it is judged by its position on the chosen layout.
+      const byPosition = (e.key === 'Dead' || afterDeadKey.current) && !!expected && pressesChar(e, expected, layout);
+      const char = byPosition ? expected : e.key === 'Enter' && isCode ? '\n' : e.key;
+      const isText = isTextKey(e, osMode) || (byPosition && !e.metaKey);
+      if (!isText && (e.ctrlKey || e.metaKey || e.altKey)) return;
       if (e.repeat && e.key.length===1) { e.preventDefault(); return; }
       if (target?.closest('button,a') && (e.key==='Enter' || e.key===' ')) return;
       if (pausedAt) return;
-      if(!delayed && fingerCheck.current && e.key.length===1){
+      if(!delayed && !pageDone && fingerCheck.current && (e.key.length===1||char==='\n')){
         e.preventDefault();
         setTimeout(()=>{if(fingerCheck.current)delayedPress.current?.(e)},105);
         return;
       }
-      if (pageDone && review !== null && review < drill.length) {
-        if (e.key.length !== 1) return;
-        e.preventDefault();
-        const verdict=fingerCheck.current?.(e.key,e.code,drill[review],true);
-        const hit = e.key === drill[review] && (!verdict||verdict==='pass');
-        setAgain(!hit);
-        if (hit) setReview(review+1);
-        return;
-      }
       if (pageDone && e.key === 'Enter') {
         e.preventDefault();
-        if (pageIdx < data.pages.length - 1) setPageIdx((i) => i + 1);
+        if (drill !== null) showDrill(null);
+        else if (pageIdx < data.pages.length - 1) setPageIdx((i) => i + 1);
         return;
       }
       if (pageDone) return;
-      if (!safeZen && safeHearts === 0) return;
+      if (!safeZen && safeHearts === 0 && drill === null) return;
 
       if (e.key === 'Backspace') {
         e.preventDefault();
         if (safeBackspace && typed.length > 0) {
           playKeyClick(safeSound, true, safeSwitch);
-          setTyped((prev) => prev.slice(0, -1));
+          setTyped((prev) => eraseChar(targetText, prev));
         }
         return;
       }
 
-      if (e.key.length !== 1) return;
+      if (char.length !== 1) return;
       e.preventDefault();
+      afterDeadKey.current = e.key === 'Dead';
 
       setPressedCode(e.code);
       setTimeout(() => setPressedCode(null), 130);
@@ -272,14 +316,16 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         setRunning(true);
       }
 
-      const verdict=fingerCheck.current?.(e.key,e.code,targetText[typed.length]);
+      const verdict=fingerCheck.current?.(char,e.code,expected,drill!==null);
       if(verdict==='retry')return;
       const wrongFinger=verdict==='penalty'||verdict==='wrong';
-      const expected = targetText[typed.length];
-      if (e.key === expected && !wrongFinger) {
-        playKeyClick(safeSound, e.key === ' ', safeSwitch);
-        const nextTyped = typed + e.key;
+      if (char === expected && !wrongFinger) {
+        playKeyClick(safeSound, char === ' ' || char === '\n', safeSwitch);
+        const nextTyped = typeChar(targetText, typed, char);
         const nextCorrect = correctHits + 1;
+        const nextHits = { ...hits, [char]: (hits[char] ?? 0) + 1 };
+        setHits(nextHits);
+        totals.current = { correct: nextCorrect, errors: errorHits };
         setTyped(nextTyped);
         setCorrectHits(nextCorrect);
         {
@@ -288,12 +334,14 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         }
         setLastWasError(false);
         if (nextTyped.length >= targetText.length) {
-          finishPage(nextCorrect, errorHits);
+          finishPage(nextCorrect, errorHits, nextHits, misses);
         }
       } else {
         playError(safeSound);
         const nextErrors = errorHits + 1;
-        setMisses(prev=>({...prev,[expected]:(prev[expected]??0)+1}));
+        const nextMisses = { ...misses, [expected]: (misses[expected] ?? 0) + 1 };
+        setMisses(nextMisses);
+        totals.current = { correct: correctHits, errors: nextErrors };
         setErrorHits(nextErrors);
         setKeyStreak(0);
         setLastWasError(true);
@@ -304,7 +352,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
           recordMistake();
           setHeartLostToast(true);
           setTimeout(() => setHeartLostToast(false), 1800);
-        } else if (e.key!==expected && !safeZen && safeHearts > 0) {
+        } else if (char!==expected && drill === null && !safeZen && safeHearts > 0) {
           const shieldLimit = data.chapter.isBoss ? 3 : 5;
           const nextShield = shieldErrors + 1;
           if (nextShield >= shieldLimit) {
@@ -318,10 +366,10 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         }
 
         if (!wrongFinger && !safeStopOnError) {
-          const nextTyped = typed + e.key;
+          const nextTyped = typeChar(targetText, typed, char);
           setTyped(nextTyped);
           if (nextTyped.length >= targetText.length) {
-            finishPage(correctHits, nextErrors);
+            finishPage(correctHits, nextErrors, hits, nextMisses);
           }
         }
       }
@@ -331,7 +379,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
     window.addEventListener('keydown', handleKeyDown);
     return () => {delayedPress.current=null;window.removeEventListener('keydown', handleKeyDown)};
   }, [
-    correctHits, pausedAt, review, misses, keyStreak,
+    correctHits, pausedAt, misses, hits, keyStreak, drill, isCode, layout, osMode, recordTypingKeys, recordPractice,
     currentPage,
     data,
     errorHits,
@@ -380,7 +428,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
             <X className="w-5 h-5" />
           </Link>
 
-          <span className="typing-location">Typing · {pageIdx+1} of {data.pages.length}</span>
+          <span className="typing-location">{t('Typing')} · {pageIdx+1} / {data.pages.length}</span>
           <div className="flex-1 max-w-xl duo-progress-bar" role="progressbar" aria-label="Page progress" aria-valuenow={progressPct}>
             <div className="duo-progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
@@ -452,28 +500,28 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-4 space-y-3.5">
         <div className="practice-heading">
-          <div><small>Part {data.part.partNumber} · Chapter {data.chapter.chapterNumber}</small><h1>{currentPage.title}</h1></div>
+          <div><small>{data.part.isCode?`${data.part.title} · ${data.chapter.title}`:`Part ${data.part.partNumber} · Chapter ${data.chapter.chapterNumber}`}</small><h1>{currentPage.title}</h1></div>
           <div className="practice-modes">
-            <button aria-pressed={large} onClick={e=>{blurOnClick(e);setLarge(!large)}}>Large text</button>
-            {running && <button aria-pressed={!!pausedAt} onClick={e=>{blurOnClick(e);togglePause()}}>{pausedAt?'Resume':'Pause'}</button>}
-            <button aria-pressed={quiet} onClick={e=>{blurOnClick(e);setQuiet(v=>!v)}}>Quiet view</button>
-            {!quiet&&<button aria-pressed={race} onClick={e=>{blurOnClick(e);setRace(v=>!v)}}>Pace race</button>}
+            <button aria-pressed={large} onClick={e=>{blurOnClick(e);setLarge(!large)}}>{t('Large text')}</button>
+            {running && <button aria-pressed={!!pausedAt} onClick={e=>{blurOnClick(e);togglePause()}}>{t(pausedAt?'Resume':'Pause')}</button>}
+            <button aria-pressed={quiet} onClick={e=>{blurOnClick(e);setQuiet(v=>!v)}}>{t('Quiet view')}</button>
+            {!quiet&&<button aria-pressed={race} onClick={e=>{blurOnClick(e);setRace(v=>!v)}}>{t('Pace race')}</button>}
             <button aria-label="Restart this page" title="Restart this page" onClick={e=>{blurOnClick(e);resetPage()}}><RotateCcw size={16}/></button>
           </div>
         </div>
-        <FingerCoach page={chapterId+"-"+pageIdx} check={fingerCheck} zen={safeZen}/>
+        <FingerCoach page={chapterId+"-"+pageIdx} check={fingerCheck} zen={safeZen||drill!==null} layout={layout}/>
         <section className="practice-coach">
           <Sprout happy={!!pageDone||keyStreak>=12} mood={pausedAt?"sleep":pageDone?"party":lastWasError?"care":keyStreak>=12?"party":"idle"}/>
           <div className="coach-words">
-            <h2>{pausedAt ? "Paused · Your time is on hold" : coachTitle}</h2>
-            {pageDone?<p>{pageDone.accuracy}% accuracy · {pageDone.wpm} words per minute</p>:
-              <p>{!running?'Rest your index fingers on F and J. ':''}{nextMapping?.label} <span aria-hidden="true">·</span> <kbd>{nextKey}</kbd></p>}
+            <h2>{t(pausedAt ? "Paused · Your time is on hold" : coachTitle)}</h2>
+            {pageDone?<p>{t('Accuracy')} {pageDone.accuracy}% · {pageDone.wpm} {t('words per minute')}</p>:
+              <p>{!running?t('Rest your index fingers on F and J.')+' ':''}{nextMapping&&t(nextMapping.label)} <span aria-hidden="true">·</span> <kbd>{nextKey}</kbd></p>}
           </div>
           {!quiet&&<dl className="practice-stats">
-            <div><dt>WPM</dt><dd>{totalHits?wpm:'–'}</dd></div>
-            <div><dt>Accuracy</dt><dd>{totalHits?accuracy+'%':'–'}</dd></div>
-            <div><dt>Streak</dt><dd>{keyStreak}</dd></div>
-            <div><dt>Time</dt><dd>{formatTimer(elapsedSec)}</dd></div>
+            <div><dt>WPM</dt><dd>{pageDone?pageDone.wpm:totalHits?wpm:'–'}</dd></div>
+            <div><dt>{t('Accuracy')}</dt><dd>{totalHits?accuracy+'%':'–'}</dd></div>
+            <div><dt>{t('Streak')}</dt><dd>{keyStreak}</dd></div>
+            <div><dt>{t('Time')}</dt><dd>{formatTimer(elapsedSec)}</dd></div>
           </dl>}
         </section>
         {race&&!quiet&&<>
@@ -519,7 +567,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-mono font-bold text-slate-400">
-              {typed.length} of {targetText.length} characters
+              {typed.length} / {targetText.length} {t('characters')}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -534,7 +582,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
                     : 'bg-white/5 border-white/10 text-slate-400'
                 }`}
               >
-                <Delete className="w-3 h-3" /> Backspace · {safeBackspace ? 'On' : 'Off'}
+                <Delete className="w-3 h-3" /> {t('Backspace')} · {t(safeBackspace ? 'On' : 'Off')}
               </button>
               <button
                 type="button"
@@ -548,13 +596,13 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
                     : 'bg-white/5 border-white/10 text-slate-400'
                 }`}
               >
-                <Hand className="w-3 h-3" /> Retry mistakes · {safeStopOnError ? 'On' : 'Off'}
+                <Hand className="w-3 h-3" /> {t('Retry mistakes')} · {t(safeStopOnError ? 'On' : 'Off')}
               </button>
             </div>
           </div>
 
           <progress aria-label="Page progress" className="w-full h-1.5 accent-teal-300" value={typed.length} max={Math.max(1,targetText.length)} />
-          <div className="typing-tape font-mono select-none" data-large={large} data-paused={!!pausedAt}>
+          <div className="typing-tape font-mono select-none" data-large={large} data-code={isCode||undefined} data-paused={!!pausedAt}>
             {targetText.split('').map((ch, idx) => {
               let cls = 'waiting';
               if (idx < typed.length) {
@@ -566,6 +614,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
                 cls =
                   'typing-current';
               }
+              if (ch === '\n') return <React.Fragment key={idx}><span className={cls+' typing-enter'}>↵</span>{'\n'}</React.Fragment>;
               return (
                 <span key={idx} className={cls}>
                   {ch === ' ' && idx === typed.length ? '␣' : ch}
@@ -627,13 +676,23 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
           </button>
         </div>
 
-        {/* Left & Right SVG Hands + Visual QWERTY Keyboard */}
-        <FingerHandsGuide
+        {!pageDone && <div className="flex justify-end"><LayoutSelect /></div>}
+        {pageDone ? <TypingReport
+          samples={paceSamples(pace, pageDone.seconds)}
+          targetWpm={currentPage.targetWpm}
+          hits={hits}
+          misses={misses}
+          allHits={allHits}
+          allMisses={allMisses}
+          layout={layout}
+          onDrill={weak=>showDrill(buildDrill(weak))}
+        /> : <FingerHandsGuide
+          layout={layout}
           nextChar={nextChar}
           mapping={nextMapping}
           pressedCode={pressedCode}
           errorCode={errorCode}
-        />
+        />}
       </main>
 
       {/* Duolingo Celebratory Bottom Banner on Page Complete */}
@@ -641,14 +700,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         <div className="sticky bottom-0 z-30 border-t-2 border-[#58CC02]/60 bg-[#0b2410]/95 backdrop-blur-xl px-4 py-3.5">
           <div className="typing-review max-w-5xl mx-auto">
             <strong>Best streak · {bestRun}</strong>
-            {weakKeys.length>0 ? <>
-              {review===null ? <>
-                <span>Missed keys {weakKeys.map(k=><kbd key={k}>{k===' '?'Space':k} ×{misses[k]}</kbd>)}</span>
-                <button onClick={e=>{blurOnClick(e);setReview(0)}}>Practice missed keys</button>
-              </> : review===drill.length ? <span role="status">✓ All {drill.length} practice keys complete</span> :
-                <><span role="status">{again?'Try again':'Type'} <kbd>{drill[review]===' '?'Space':drill[review]}</kbd> · {review}/{drill.length} · No hearts at risk</span>
-                  <button onClick={e=>{blurOnClick(e);setReview(null);setAgain(false)}}>End practice</button></>}
-            </> : <span>★ Perfect page</span>}
+            {errorHits===0 && <span>★ Perfect page</span>}
             <button onClick={e=>{blurOnClick(e);resetPage()}}>Replay page</button>
           </div>
           <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -656,7 +708,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
               <CheckCircle2 className="w-9 h-9 text-[#58CC02]" />
               <div>
                 <div className="text-base font-extrabold text-white flex items-center gap-2">
-                  Page {currentPage.pageNumber} done
+                  {drill !== null ? 'Drill done' : `Page ${currentPage.pageNumber} done`}
                   <span className="text-[#FFC800] tracking-widest">
                     <StudioText text={String('★'.repeat(pageDone.stars))}/>
                   </span>
@@ -672,7 +724,11 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
               </div>
             </div>
 
-            {pageIdx < data.pages.length - 1 ? (
+            {drill !== null ? (
+              <button type="button" onClick={(e) => { blurOnClick(e); showDrill(null); }} className="duo-btn duo-btn-green px-6 py-3 text-xs uppercase tracking-wider">
+                Back to page {currentPage.pageNumber} (Enter)
+              </button>
+            ) : pageIdx < data.pages.length - 1 ? (
               <button
                 type="button"
                 onClick={(e) => {
@@ -698,7 +754,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       )}
 
       <OutOfHeartsModal
-        open={hydrated && !safeZen && safeHearts === 0}
+        open={hydrated && !safeZen && safeHearts === 0 && drill === null}
         contextLabel="Writing"
       />
     </div>

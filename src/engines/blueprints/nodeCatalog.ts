@@ -267,6 +267,76 @@ export const NODE_CATALOG: NodeTemplate[] = [
       ...overrides,
     }),
   },
+  {
+    kind: 'event_begin_overlap',
+    title: 'Event ActorBeginOverlap',
+    category: 'event',
+    createData: (overrides) => ({
+      kind: 'event_begin_overlap',
+      title: 'Event ActorBeginOverlap',
+      category: 'event',
+      inputs: [],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'string', 'otherTag'), label: 'Other Tag', type: 'string', direction: 'out' },
+      ],
+      values: {},
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'timeline_lerp',
+    title: 'Timeline Lerp (0 → 1)',
+    category: 'function',
+    createData: (overrides) => ({
+      kind: 'timeline_lerp',
+      title: 'Timeline Lerp (0 → 1)',
+      category: 'function',
+      inputs: [
+        { id: makeHandleId('in', 'exec', 'exec'), label: 'Play from Start', type: 'exec', direction: 'in' },
+        { id: makeHandleId('in', 'float', 'duration'), label: 'Duration', type: 'float', direction: 'in', fieldKey: 'duration' },
+      ],
+      outputs: [
+        { id: makeHandleId('out', 'exec', 'update'), label: 'Update', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'exec', 'finished'), label: 'Finished', type: 'exec', direction: 'out' },
+        { id: makeHandleId('out', 'float', 'alpha'), label: 'Alpha', type: 'float', direction: 'out' },
+      ],
+      values: { duration: 1 },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'vector_lerp',
+    title: 'Lerp (Vector)',
+    category: 'pure',
+    createData: (overrides) => ({
+      kind: 'vector_lerp',
+      title: 'Lerp (Vector)',
+      category: 'pure',
+      inputs: [
+        { id: makeHandleId('in', 'vector', 'from'), label: 'A', type: 'vector', direction: 'in', fieldKey: 'from' },
+        { id: makeHandleId('in', 'vector', 'to'), label: 'B', type: 'vector', direction: 'in', fieldKey: 'to' },
+        { id: makeHandleId('in', 'float', 'alpha'), label: 'Alpha', type: 'float', direction: 'in', fieldKey: 'alpha' },
+      ],
+      outputs: [{ id: makeHandleId('out', 'vector', 'result'), label: 'Return Value', type: 'vector', direction: 'out' }],
+      values: { from: '(0, 0, 0)', to: '(0, 0, 200)', alpha: 0 },
+      ...overrides,
+    }),
+  },
+  {
+    kind: 'spawn_energy_pulse',
+    title: 'Spawn Energy Pulse',
+    category: 'function',
+    createData: (overrides) => ({
+      kind: 'spawn_energy_pulse',
+      title: 'Spawn Energy Pulse',
+      category: 'function',
+      inputs: [{ id: makeHandleId('in', 'exec', 'exec'), label: '', type: 'exec', direction: 'in' }],
+      outputs: [{ id: makeHandleId('out', 'exec', 'exec'), label: '', type: 'exec', direction: 'out' }],
+      values: {},
+      ...overrides,
+    }),
+  },
 ];
 
 export function createBlueprintNode(

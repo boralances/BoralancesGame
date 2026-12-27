@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @source not "../../public/KeyCraft-IDE.html";
 @source not "../../public/KeyCraft-Studio.html";
+@source not "../../publish/Duo.html";
+@source not "../../publish/DuoW.html";
 
 @theme inline {
   --font-sans: var(--jakarta), ui-sans-serif, system-ui, sans-serif;
@@ -952,3 +954,20 @@ html[data-reduced-motion="true"] .kc-node, html[data-reduced-motion="true"] .kc-
  .typing-room .finger-panel {padding:12px}
  .finger-panel input[type=url]{font-size:16px}
 }
+
+/* Blitz answers. The card remounts per answer, so the flash restarts without timers. */
+.blitz-ok {animation:blitz-ok .35s ease-out}
+.blitz-err {animation:blitz-err .35s ease-out}
+@keyframes blitz-ok {from {border-color:#34d399;background-color:#0f3d2e}}
+@keyframes blitz-err {from {border-color:#fb7185;background-color:#4c1424}}
+html[data-reduced-motion=true] :is(.blitz-ok,.blitz-err) {animation-duration:.01s}
+
+/* Code typing keeps the program's line breaks and scrolls sideways for long lines. */
+.typing-tape[data-code] {white-space:pre;overflow-x:auto;overflow-wrap:normal;font-size:clamp(15px,1.5vw,20px);line-height:1.6;max-height:46dvh}
+.typing-tape[data-code][data-large=true] {font-size:clamp(20px,2vw,28px)}
+.typing-tape[data-code] span {white-space:pre;padding-inline:0}
+.typing-tape .typing-enter {opacity:.55}
+.typing-tape .typing-enter.typing-current {opacity:1}
+
+/* The pad glows with the click combo, from 0 to 1. */
+.cps-pad {box-shadow:inset 0 0 calc(var(--combo,0)*110px) #22d3ee66,0 0 calc(var(--combo,0)*44px) #22d3ee73;transition:box-shadow .12s}

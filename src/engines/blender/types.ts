@@ -6,7 +6,9 @@ export type MeshPrimitiveType =
   | 'cone'
   | 'plane'
   | 'icosphere'
-  | 'capsule';
+  | 'capsule'
+  /** Opened from a .glb or .gltf file. Its shape is in `geometry`. */
+  | 'imported';
 export type ShadingMode = 'solid' | 'wireframe' | 'material';
 export type BlenderMode = 'object' | 'edit';
 export type CameraPreset = 'perspective' | 'front' | 'right' | 'top';
@@ -23,6 +25,26 @@ export interface InsetPart {
   id: string;
   normal: FaceNormalTuple;
   amount: number;
+}
+
+export type Vec3 = [number, number, number];
+
+/** Location, rotation and scale of one object at one frame. */
+export interface MeshKeyframe {
+  /** Whole frame from 1 to 60. */
+  frame: number;
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+}
+
+/** Packed triangles, see importedGeometry.ts. Never changed after import, so copies share the string. */
+export interface ImportedGeometry {
+  vertices: number;
+  triangles: number;
+  /** Has a colour per vertex, because the model used several materials. */
+  colored: boolean;
+  data: string;
 }
 
 export interface BlenderMesh {
@@ -45,6 +67,9 @@ export interface BlenderMesh {
   mirrorX?: boolean;
   arrayCount?: number;
   arrayOffset?: [number, number, number];
+  /** Sorted by frame, at most one per frame. Left out when the object is not animated. */
+  keyframes?: MeshKeyframe[];
+  geometry?: ImportedGeometry;
 }
 
 export interface ModalTransformState {
@@ -76,6 +101,8 @@ export interface BlenderSceneState {
   lastAction: string | null;
   xray?: boolean;
   reference?: SceneReference;
+  /** Playhead position. The transforms of keyed objects always belong to this frame. Default 1. */
+  frame?: number;
 }
 
 export function createDefaultBlenderScene(): BlenderSceneState {

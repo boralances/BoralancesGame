@@ -17,9 +17,10 @@ function compileText(file) {
   return js.replace(/^export \{\};\n?/gm, '').replace(/^export /gm, '');
 }
 const vmModule = () =>
-  '// Generated from blueprintVm.ts and pieWorld.ts by "node src/ue5-tests.cjs --write-vm". Do not edit.\n' +
+  '// Generated from blueprintVm.ts, pieWorld.ts and pieArena.ts by "node src/ue5-tests.cjs --write-vm". Do not edit.\n' +
   `export const VM_SOURCE = ${JSON.stringify(compileText('blueprintVm.ts'))};\n` +
-  `export const WORLD_SOURCE = ${JSON.stringify(compileText('pieWorld.ts'))};\n`;
+  `export const WORLD_SOURCE = ${JSON.stringify(compileText('pieWorld.ts'))};\n` +
+  `export const ARENA_SOURCE = ${JSON.stringify(compileText('pieArena.ts'))};\n`;
 
 /* ---------- Graphs under test ---------- */
 
@@ -41,7 +42,7 @@ function randomDocument(seed, cycles = false) {
   const { next, pick } = random(seed + 1);
   const variables = { Zone: 'string', health: 'float', Health2: 'float', isOpen: 'bool', float: 'float' };
   const value = { string: () => pick([...EVIL, 'Gate', 'Boss']), float: () => pick([0, 1, 2.5, -3, 0.3, 40]), bool: () => next() < 0.5 };
-  const steer = ['branch', 'sequence', 'flip_flop', 'for_loop', 'delay', 'print_string', 'print_string', 'add_impulse', 'set_actor_location'];
+  const steer = ['branch', 'sequence', 'flip_flop', 'for_loop', 'delay', 'print_string', 'print_string', 'add_impulse', 'set_actor_location', 'timeline_lerp', 'spawn_energy_pulse'];
   const nodes = [createBlueprintNode('event_begin_play', { x: 0, y: 0 }, 'n0')];
   const size = 4 + Math.floor(next() * 12);
   for (let i = 1; i < size; i++) {
@@ -54,13 +55,14 @@ function randomDocument(seed, cycles = false) {
       // Get nodes of one variable usually agree on its first value, as they do in the editor.
       if (node.data.kind === 'set_var' || next() < 0.2) node.data.values.value = value[variables[name]]();
     } else {
-      node = createBlueprintNode(next() < 0.75 ? pick(steer) : pick(NODE_CATALOG).kind, position, 'n' + i);
+      node = createBlueprintNode(next() < 0.7 ? pick(steer) : next() < 0.25 ? 'vector_lerp' : pick(NODE_CATALOG).kind, position, 'n' + i);
       const { values } = node.data;
       if ('message' in values) values.message = value.string();
       if ('duration' in values) values.duration = pick([0, 0.2, 1.5]);
       if ('lastIndex' in values) values.lastIndex = pick([0, 1, 2, 9, -1]);
       if ('condition' in values) values.condition = next() < 0.5;
       if ('impulse' in values) values.impulse = pick(['(0, 0, 500)', '(-120.5, 40, 1000)', '(1, 2, 3)']);
+      if ('from' in values) Object.assign(values, { from: pick(['(0, 0, 0)', '(-7.25, 1.0005, 1000)']), to: pick(['(10, -20, 0.3)', '(1, 2, 3)']), alpha: pick([0, 0.5, 1, 1.75, -0.3]) });
       if ('a' in values) Object.assign(values, { a: value.float(), b: value.float() });
     }
     nodes.push(node);
@@ -119,6 +121,7 @@ function record(create, doc, extra = {}) {
     addImpulse: (...v) => log.prints.push('Applied Physics Impulse ' + formatVector(v)),
     setLocation: (...v) => log.prints.push('Actor moved to ' + formatVector(v)),
     getLocation: () => location.match(/-?[\d.]+/g).map(Number),
+    spawnPulse: () => log.prints.push('Spawned an Energy Pulse'),
     onNode: (id) => log.visits.push(id), onWire: (id) => log.wires.push(id),
     onVariable: (name, value) => log.variables.push([name, value]), onError: (m) => log.errors.push(m),
     ...extra,
@@ -206,9 +209,19 @@ function checkFiles(docs) {
 async function checkVm(docs) {
   const { createBlueprintVm } = require('./engines/blueprints/blueprintVm');
   const embedded = embeddedVm();
-  let compared = 0;
+  const { GraphIndex } = require('./engines/blueprints/documentParts');
+  let compared = 0, overlapping = 0, timelines = 0;
   for (const [index, doc] of docs.entries()) {
     const expected = await evaluate(doc);
+    const graph = new GraphIndex(doc);
+    const kinds = new Set([...graph.reachable(graph.ofKind('event_begin_play')[0])].map((n) => n.data.kind));
+    if (kinds.has('timeline_lerp')) timelines++;
+    // In real time a Delay and a timeline run side by side. The evaluator has no clock, so only the errors compare.
+    if (kinds.has('timeline_lerp') && kinds.has('delay')) {
+      overlapping++;
+      if (expected.visits.length < 40) for (const create of [createBlueprintVm, embedded]) assert.deepEqual(playToEnd(create, doc).errors, []);
+      continue;
+    }
     for (const create of [createBlueprintVm, embedded]) {
       const actual = playToEnd(create, doc);
       // The evaluator gives up after 40 nodes. Until then both must do the same.
@@ -224,7 +237,8 @@ async function checkVm(docs) {
     if (expected.prints.length) compared++;
   }
   assert(compared > docs.length / 2);
-  console.log(docs.length + ' graphs ran the same in the evaluator and in real time');
+  assert(timelines - overlapping > 30, 'enough graphs with a timeline were compared');
+  console.log(docs.length - overlapping + ' graphs ran the same in the evaluator and in real time');
 }
 
 function graphBuilder() {
@@ -321,6 +335,117 @@ function checkVmTiming() {
   console.log('Delays, ticks, input, variables and the loop guard passed');
 }
 
+function checkGameplayNodes() {
+  const { createBlueprintVm } = require('./engines/blueprints/blueprintVm');
+  for (const create of [createBlueprintVm, embeddedVm()]) {
+    // Other Tag stays readable behind a Delay until the next overlap.
+    const g = graphBuilder();
+    const touch = g.node('event_begin_overlap'), now = g.node('print_string'), wait = g.node('delay', { duration: 1 }), later = g.node('print_string');
+    g.exec(touch, 'exec', now); g.exec(now, 'exec', wait); g.exec(wait, 'completed', later);
+    g.data(touch, 'string', 'otherTag', now, 'message'); g.data(touch, 'string', 'otherTag', later, 'message');
+    const over = record(create, g.doc);
+    over.vm.overlap('Crystal');
+    assert.equal(over.log.prints.length, 0, 'nothing runs before beginPlay');
+    over.vm.beginPlay();
+    over.vm.overlap('Crystal'); over.vm.overlap('Goal'); over.vm.tick(1);
+    assert.deepEqual(over.log.prints.map((p) => p.slice(26)), ['Crystal', 'Goal', 'Goal']);
+    over.vm.stop(); over.vm.overlap('Hazard');
+    assert.equal(over.log.prints.length, 3);
+
+    // Update on every tick, then Finished once, at exactly 1. The sequence goes on without waiting.
+    const t = graphBuilder();
+    const jump = t.node('input_jump'), order = t.node('sequence'), line = t.node('timeline_lerp', { duration: 1 }), first = t.node('print_string', { message: 'started' });
+    const move = t.node('set_actor_location'), path = t.node('vector_lerp', { from: '(0, 0, 0)', to: '(100, -50, 8)' }), end = t.node('print_string', { message: 'finished' });
+    t.exec(jump, 'pressed', order); t.exec(order, 'then0', line); t.exec(order, 'then1', first); t.exec(line, 'update', move); t.exec(line, 'finished', end);
+    t.data(line, 'float', 'alpha', path, 'alpha'); t.data(path, 'vector', 'result', move, 'location');
+    const x = [];
+    const time = record(create, t.doc, { setLocation: (...v) => x.push(v) });
+    const said = () => time.log.prints.map((p) => p.slice(26));
+    time.vm.beginPlay();
+    time.vm.input('input_jump');
+    assert.deepEqual([x.length, said(), time.vm.activeCount], [0, ['started'], 1]);
+    time.vm.tick(0.25); time.vm.tick(0.5);
+    assert.deepEqual(x, [[25, -12.5, 2], [75, -37.5, 6]]);
+    time.vm.input('input_jump');
+    time.vm.tick(0.5);
+    assert.deepEqual(x.at(-1), [50, -25, 4], 'starting it again plays from the start');
+    time.vm.tick(30);
+    assert.deepEqual(x.at(-1), [100, -50, 8], 'a long frame ends at 1');
+    assert.deepEqual(said(), ['started', 'started', 'finished']);
+    const count = x.length;
+    time.vm.tick(1);
+    assert.deepEqual([x.length, time.vm.activeCount], [count, 0], 'a finished timeline is quiet');
+
+    for (const duration of [0, -2, NaN]) {
+      const z = graphBuilder();
+      const begin = z.node('event_begin_play'), quick = z.node('timeline_lerp', { duration }), up = z.node('print_string', { message: 'update' }), done = z.node('print_string', { message: 'finished' });
+      z.exec(begin, 'exec', quick); z.exec(quick, 'update', up); z.exec(quick, 'finished', done);
+      const zero = record(create, z.doc);
+      zero.vm.beginPlay();
+      for (let i = 0; i < 3; i++) zero.vm.tick(0.016);
+      assert.deepEqual(zero.log.prints.map((p) => p.slice(26)), ['update', 'finished'], 'duration ' + duration);
+    }
+
+    // Finished back into the timeline is a repeating timer, not an infinite loop. Two lerps in a circle end too.
+    const r = graphBuilder();
+    const go = r.node('event_begin_play'), again = r.node('timeline_lerp', { duration: 0.5 }), beat = r.node('print_string');
+    r.exec(go, 'exec', again); r.exec(again, 'finished', beat); r.exec(beat, 'exec', again);
+    const a = r.node('vector_lerp'), b = r.node('vector_lerp'), put = r.node('set_actor_location');
+    r.data(a, 'vector', 'result', b, 'from'); r.data(b, 'vector', 'result', a, 'from'); r.data(a, 'vector', 'result', put, 'location'); r.exec(again, 'update', put);
+    const repeat = record(create, r.doc, { setLocation() {} });
+    repeat.vm.beginPlay();
+    for (let i = 0; i < 100; i++) repeat.vm.tick(0.25);
+    assert.deepEqual([repeat.log.prints.length, repeat.log.errors], [50, []]);
+
+    const s = graphBuilder();
+    const tick = s.node('event_tick'), shoot = s.node('spawn_energy_pulse'), after = s.node('print_string');
+    s.exec(tick, 'exec', shoot); s.exec(shoot, 'exec', after);
+    const fire = record(create, s.doc);
+    fire.vm.beginPlay(); fire.vm.tick(0.1);
+    assert.equal(fire.log.prints[0], 'Spawned an Energy Pulse');
+    assert.equal(fire.log.prints.length, 2, 'the pulse passes execution on');
+  }
+  console.log('Overlap, timeline and energy pulse nodes passed');
+}
+
+/** The three example graphs through every exporter. */
+function checkArenaExports() {
+  const { arenaExample } = require('./engines/blueprints/arenaExamples');
+  const { parseBlueprintFile, serializeBlueprint } = require('./engines/blueprints/blueprintFile');
+  const { toT3D, fromT3D } = require('./engines/blueprints/ue5ClipboardSerializer');
+  const { toUnrealCpp } = require('./engines/blueprints/ue5CppTranspiler');
+  const docs = Object.fromEntries(['crystals', 'targets', 'platforms'].map((id) => [id, arenaExample(id)]));
+  for (const doc of Object.values(docs)) {
+    const file = parseBlueprintFile(serializeBlueprint(doc));
+    assert.deepEqual([plain(file.doc), file.warnings], [plain(doc), []]);
+    const copy = fromT3D(toT3D(doc).text);
+    assert.deepEqual(copy.warnings, []);
+    assert.deepEqual(plain(copy.doc).nodes.map(unrealValues), plain(doc).nodes.map(unrealValues));
+    assert.deepEqual(plain(copy.doc).wires, plain(doc).wires);
+  }
+
+  const overlap = toT3D(docs.crystals), pulse = toT3D(docs.targets), timeline = toT3D(docs.platforms);
+  for (const part of ['MemberName="ReceiveActorBeginOverlap"', 'PinName="OtherActor"', 'MemberName="Tags"', 'K2Node_GetArrayItem', 'PinType.ContainerType=Array', 'MemberName="Conv_NameToString"']) assert(overlap.text.includes(part), part);
+  for (const part of ['K2Node_SpawnActorFromClass', 'PinName="SpawnTransform"', 'MemberName="GetTransform"', 'DefaultObject="/Script/Engine.Actor"']) assert(pulse.text.includes(part), part);
+  for (const part of ['K2Node_Timeline ', 'PinName="PlayFromStart"', 'PinName="Update"', 'PinName="Finished"', 'PinName="Alpha"', 'seconds: 1.5"', 'MemberName="VLerp"']) assert(timeline.text.includes(part), part);
+  assert(overlap.warnings.some((w) => /Actor Tag/.test(w)) && pulse.warnings.some((w) => /projectile/.test(w)) && timeline.warnings.some((w) => /track named Alpha/.test(w)));
+  // A Timeline that was made in Unreal has no length in its text.
+  const foreign = fromT3D(timeline.text.replace(/ *NodeComment=.*\n/g, '').replace(/PinName="Alpha",Direction/, 'PinName="Height",Direction'));
+  assert(foreign.warnings.some((w) => /length of a Timeline/.test(w)));
+  assert(foreign.doc.edges.some((e) => e.sourceHandle === 'out:float:alpha'));
+
+  const cpp = Object.fromEntries(Object.entries(docs).map(([id, doc]) => [id, toUnrealCpp(doc)]));
+  for (const part of ['virtual void NotifyActorBeginOverlap(AActor* OtherActor) override;', 'FString LastOverlapTag;']) assert(cpp.crystals.header.includes(part), part);
+  for (const part of ['Super::NotifyActorBeginOverlap(OtherActor);', 'OtherActor->Tags[0].ToString()', 'Print(LastOverlapTag);', 'SetGenerateOverlapEvents(true)']) assert(cpp.crystals.source.includes(part), part);
+  for (const part of ['#include "Templates/SubclassOf.h"', 'TSubclassOf<AActor> EnergyPulseClass;']) assert(cpp.targets.header.includes(part), part);
+  assert(cpp.targets.source.includes('GetWorld()->SpawnActor<AActor>(EnergyPulseClass, Muzzle, GetActorRotation(), Params);'));
+  assert(cpp.targets.source.includes('bCanEverTick = false'));
+  assert(/float Timeline(\d+)Length = 1\.5f;[^]*bool bTimeline\1Playing = false;/.test(cpp.platforms.header));
+  assert(cpp.platforms.header.includes('virtual void Tick(float DeltaTime) override;'));
+  for (const part of ['bCanEverTick = true', '+= DeltaTime;', 'FMath::Lerp(FVector(1200.0, 0.0, 150.0), FVector(1200.0, 0.0, 400.0), Timeline']) assert(cpp.platforms.source.includes(part), part);
+  console.log('Arena examples passed the file, Unreal text and C++ exports');
+}
+
 /** Values as Unreal receives them: empty texts and zero delays become the defaults the preview uses. */
 function unrealValues([kind, values, ...rest]) {
   if (kind === 'comment') return [kind, values, ...rest];
@@ -331,6 +456,7 @@ function unrealValues([kind, values, ...rest]) {
   if (kind === 'delay') v.duration ||= 0.4;
   if (kind === 'add_impulse') v.impulse = vector(v.impulse);
   if (kind === 'set_actor_location') v.location = vector(v.location);
+  if (kind === 'vector_lerp') Object.assign(v, { from: vector(v.from), to: vector(v.to) });
   if (kind === 'for_loop') v.lastIndex = Math.round(v.lastIndex);
   // These hold display values that Unreal has no place for.
   if (kind === 'get_actor_location') delete v.location;
@@ -369,7 +495,9 @@ function checkUnrealText(docs) {
     const back = parseBlueprintFile(text).doc;
     const want = plain(doc), got = plain(back);
     assert.deepEqual(got.nodes.map(unrealValues), want.nodes.map(unrealValues));
-    assert.deepEqual(got.wires, want.wires);
+    // Unreal's Timeline has no Duration pin.
+    const timelines = new Set(doc.nodes.flatMap((n, i) => (n.data.kind === 'timeline_lerp' ? [i] : [])));
+    assert.deepEqual(got.wires, want.wires.filter((w) => !(w.endsWith(' in:float:duration') && timelines.has(Number(w.split(' ')[2])))));
   }
 
   // Every kind, spelled the way Unreal spells it.
@@ -486,9 +614,9 @@ function checkGames(docs) {
 }
 
 /** Runs an exported game without a browser. Returns what it printed, its page and a way to press keys. */
-function playGame(doc, seconds, onFrame = () => {}) {
+function playGame(doc, seconds, onFrame = () => {}, arena) {
   const { exportGameHtml } = require('./engines/blueprints/exportExecutableHtml');
-  const html = exportGameHtml(doc, 'Test');
+  const html = exportGameHtml(doc, 'Test', arena);
   const listeners = {}, elements = new Map(), prints = [];
   let queue = [];
   const element = (id) => {
@@ -515,7 +643,7 @@ function playGame(doc, seconds, onFrame = () => {}) {
     queue = [];
     now.forEach((callback) => callback((i * 1000) / 60));
   }
-  return { html, prints: prints.map((item) => item.textContent) };
+  return { html, prints: prints.map((item) => item.textContent), hud: get('hud').textContent, result: get('result'), resultText: get('result-text').textContent };
 }
 
 function checkGameWorld() {
@@ -571,6 +699,50 @@ function checkGameInput() {
   console.log('Exported games share the 3D play world and only use keys the graph handles');
 }
 
+/** The exported file and Play in 3D, given the same keys on the same frames, end with the same score. */
+function checkGameArenas() {
+  const { arenaExample } = require('./engines/blueprints/arenaExamples');
+  const { PieArena, ARENAS } = require('./engines/blueprints/pieArena');
+  const { PieWorld } = require('./engines/blueprints/pieWorld');
+  const { createBlueprintVm } = require('./engines/blueprints/blueprintVm');
+  const events = { KeyD: 'input_right', KeyQ: 'input_lane', KeyE: 'input_collect', Space: 'input_jump' };
+  const every = (gap, code, from = 10) => (i) => (i >= from && (i - from) % gap === 0 ? [code] : []);
+  const shoot = every(12, 'KeyE'), hop = every(240, 'Space');
+  const scripts = {
+    crystals: (i) => (i >= 10 && (i - 10) % 24 === 0 ? [{ R: 'KeyD', L: 'KeyQ' }[ 'RRLRRRLRRRLRLRR'[(i - 10) / 24] ]].filter(Boolean) : []),
+    targets: (i) => [...shoot(i), ...hop(i)],
+    // Jumps found by watching the platforms, written down as frame numbers.
+    platforms: every(97, 'Space'),
+  };
+  for (const [id, script] of Object.entries(scripts)) {
+    const doc = arenaExample(id), seconds = 20;
+    const game = playGame(doc, seconds, (i, key) => { for (const code of script(i)) { key('keydown', code); key('keyup', code); } }, id);
+
+    const world = new PieWorld();
+    let arena = null, outcome;
+    const machine = createBlueprintVm(doc, {
+      print() {}, onNode() {}, onWire() {}, onVariable() {}, onError: assert.fail, addImpulse: (...v) => world.addImpulse(...v), setLocation: (...v) => world.setLocation(...v),
+      getLocation: () => world.location, onAction: (kind) => world.runCourseAction(kind), spawnPulse: () => arena.spawnPulse(),
+    });
+    arena = new PieArena(id, world, { overlap: (tag) => machine.overlap(tag), note: (note) => { if (note === 'won' || note === 'lost') outcome = note; } });
+    machine.beginPlay();
+    // The page starts its clock on the first frame, and the first step follows on the second.
+    for (let i = 0; i <= seconds * 60 + 1; i++) {
+      for (const code of script(i)) { machine.input(events[code]); machine.input(events[code], 'released'); }
+      if (i) arena.frame(machine, Math.min(0.05, (i * 1000) / 60 / 1000 - ((i - 1) * 1000) / 60 / 1000));
+    }
+    assert.equal(game.hud, arena.hud, id + ' score');
+    assert.equal(game.resultText, { won: 'You won!', lost: 'No lives left.' }[outcome], id + ' result');
+    if (id !== 'platforms') assert.equal(outcome, 'won', id + ' is won from the exported file');
+    const preset = ARENAS.find((a) => a.id === id);
+    assert(game.html.includes(preset.goalText) && game.html.includes('"arena":"' + id + '"'));
+  }
+  const fire = playGame(arenaExample('targets'), 0, undefined, 'targets');
+  assert.match(fire.html, /data-action="input_collect">Fire </);
+  assert.match(playGame(arenaExample('targets'), 0).html, /id="bar"><span><strong>Free Stage[^]*"arena":"free"/, 'the Free Stage is the default');
+  console.log('Exported arenas play like Play in 3D');
+}
+
 module.exports = async function ue5Tests() {
   assert.equal(fs.readFileSync(VM_TEXT, 'utf8').replace(/\r\n/g, '\n'), vmModule(), 'vmSource.ts is out of date: run node src/ue5-tests.cjs --write-vm');
   const lessons = lessonDocuments();
@@ -579,14 +751,17 @@ module.exports = async function ue5Tests() {
   checkFiles([...lessons.slice(0, 100), ...mixed]);
   await checkVm([...lessons, ...mixed, ...cyclic]);
   checkVmTiming();
+  checkGameplayNodes();
+  checkArenaExports();
   checkUnrealText([...lessons.slice(0, 100), ...mixed, ...cyclic]);
   await checkCpp([...lessons, ...mixed, ...cyclic]);
   checkGameWorld();
   checkGameInput();
+  checkGameArenas();
   checkGames([...lessons.slice(0, 8), ...mixed.slice(0, 40)]);
 };
 
 if (require.main === module) {
   if (process.argv.includes('--write-vm')) fs.writeFileSync(VM_TEXT, vmModule());
-  else console.log('Usage: node src/ue5-tests.cjs --write-vm');
+  else require('./test-loader.cjs').run(module.exports);
 }

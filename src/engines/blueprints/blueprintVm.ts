@@ -16,6 +16,7 @@ export interface BlueprintVmHost {
   onError(msg: string): void;
   /** Course nodes such as runner_step. Without it they only pass execution on. */
   onAction?(kind: string): void;
+  spawnPulse?(): void;
 }
 
 export interface BlueprintVm {
@@ -24,9 +25,11 @@ export interface BlueprintVm {
   tick(dt: number): void;
   /** kind is the event node's kind, such as 'input_jump'. Only input_jump has a released pin. */
   input(kind: string, phase?: 'pressed' | 'released'): void;
+  /** The actor started to touch something. The tag stays readable until the next overlap. */
+  overlap(tag: string): void;
   stop(): void;
   readonly variables: Record<string, VmValue>;
-  /** Delay nodes that are still waiting. */
+  /** Delays that are still waiting and timelines that are still playing. */
   readonly activeCount: number;
 }
 
@@ -37,6 +40,11 @@ interface Waiting {
   node: string;
   left: number;
   frames: Frame[];
+}
+
+interface Timeline {
+  time: number;
+  length: number;
 }
 
 const FRAME_BUDGET = 5000;
@@ -53,10 +61,20 @@ export function formatVector(vector: readonly number[]): string {
   return `(${vector.map((n) => String(Math.round(n * 1000) / 1000 || 0)).join(', ')})`;
 }
 
+/** Lerp (Vector) nodes can feed each other, even in a circle. Deeper ones give the value typed on the pin. */
+export const LERP_DEPTH = 5;
+
+/** Unreal's Lerp (Vector): Alpha is not limited to 0..1. */
+export function lerpVector(from: string, to: string, alpha: number): string {
+  const b = parseVector(to);
+  return formatVector(parseVector(from).map((a, i) => a + (b[i] - a) * alpha));
+}
+
 /**
  * Runs a graph in real time with the evaluator's semantics: a Delay holds only its own execution path,
  * so Sequence and ForLoop wait for it, while ticks and input events start paths of their own.
  * As in Unreal, reaching a Delay that is already waiting does nothing.
+ * A timeline never holds the path that starts it. Starting it again plays it from the start.
  */
 export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost): BlueprintVm {
   interface VmNode {
@@ -83,6 +101,9 @@ export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost)
   let assigned = new Map<string, VmValue>();
   let flipped = new Set<string>();
   let waiting: Waiting[] = [];
+  const timelines = new Map<string, Timeline>();
+  const alphas = new Map<string, number>();
+  let otherTag: string | undefined;
   let running = false;
   let budget = FRAME_BUDGET;
   let delta = -1;
@@ -99,9 +120,14 @@ export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost)
   };
   resetVariables();
 
-  const fail = (message: string) => {
+  const halt = () => {
     running = false;
     waiting = [];
+    timelines.clear();
+  };
+
+  const fail = (message: string) => {
+    halt();
     host.onError(message);
   };
 
@@ -122,6 +148,17 @@ export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost)
         return formatVector(host.getLocation());
       case 'event_tick':
         return delta >= 0 ? delta : (fallback ?? 0);
+      case 'timeline_lerp':
+        return alphas.get(sourceId) ?? 0;
+      case 'event_begin_overlap':
+        return otherTag ?? fallback ?? '';
+      case 'vector_lerp':
+        if (depth >= LERP_DEPTH) return fallback ?? '';
+        return lerpVector(
+          String(read(sourceId, 'vector', 'from', depth + 1)),
+          String(read(sourceId, 'vector', 'to', depth + 1)),
+          Number(read(sourceId, 'float', 'alpha', depth + 1)) || 0
+        );
       default:
         return fallback ?? '';
     }
@@ -172,6 +209,13 @@ export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost)
         waiting.push({ node: id, left, frames });
         return 'wait';
       }
+      case 'timeline_lerp':
+        timelines.set(id, { time: 0, length: Math.max(0, Number(read(id, 'float', 'duration')) || 0) });
+        alphas.set(id, 0);
+        return;
+      case 'spawn_energy_pulse':
+        host.spawnPulse?.();
+        break;
       case 'print_string':
         host.print(String(read(id, 'string', 'message') || 'Hello UE5!'));
         break;
@@ -216,15 +260,30 @@ export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost)
     }
   };
 
+  const playTimeline = (id: string, timeline: Timeline) => {
+    // A node that ran earlier in this tick may have restarted it.
+    if (timelines.get(id) !== timeline) return;
+    timeline.time += delta;
+    const done = timeline.time >= timeline.length - 1e-9;
+    alphas.set(id, done ? 1 : timeline.time / timeline.length);
+    if (done) timelines.delete(id);
+    host.onNode(id);
+    if (running) run(follow(id, 'update'));
+    if (running && done && !timelines.has(id)) run(follow(id, 'finished'));
+  };
+
   return {
     variables,
     get activeCount() {
-      return waiting.length;
+      return waiting.length + timelines.size;
     },
     beginPlay() {
       assigned = new Map();
       flipped = new Set();
       waiting = [];
+      timelines.clear();
+      alphas.clear();
+      otherTag = undefined;
       budget = FRAME_BUDGET;
       delta = -1;
       resetVariables();
@@ -236,19 +295,23 @@ export function createBlueprintVm(doc: BlueprintDocument, host: BlueprintVmHost)
       if (!running) return;
       delta = Number.isFinite(dt) && dt > 0 ? dt : 0;
       budget = FRAME_BUDGET;
+      const playing = order.flatMap((id) => (timelines.has(id) ? [{ id, timeline: timelines.get(id)! }] : []));
       for (const item of waiting) item.left -= delta;
       const ready = waiting.filter((item) => item.left <= 1e-9).sort((a, b) => a.left - b.left);
       waiting = waiting.filter((item) => item.left > 1e-9);
       for (const item of ready) run([...item.frames, ...follow(item.node, 'completed')]);
+      for (const { id, timeline } of playing) playTimeline(id, timeline);
       fire('event_tick', 'exec');
     },
     input(kind, phase = 'pressed') {
       if (kind === 'input_jump') fire(kind, phase);
       else if (kind.startsWith('input_') && phase === 'pressed') fire(kind, 'exec');
     },
-    stop() {
-      running = false;
-      waiting = [];
+    overlap(tag) {
+      if (!running) return;
+      otherTag = tag;
+      fire('event_begin_overlap', 'exec');
     },
+    stop: halt,
   };
 }

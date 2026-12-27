@@ -1,3 +1,6 @@
+import { avatarId } from '@/data/avatars';
+import { KEYBOARD_LAYOUT_IDS } from '@/lib/keyboardLayouts';
+
 /** Defensive hydration for saved profiles. Unknown or malformed fields fall back to defaults. */
 export const STORE_VERSION = 2;
 export const MAX_SNAPSHOTS = 12;
@@ -36,6 +39,8 @@ const FIELD_CHECKS: Record<string, Check> = {
   codingLanguage: oneOf('python', 'go', 'web', 'cpp'),
   blenderDefaultShading: oneOf('solid', 'wireframe', 'material'),
   world3dMode: oneOf('blocks', 'python', 'js', 'blueprints'),
+  keyboardLayout: oneOf(...KEYBOARD_LAYOUT_IDS),
+  uiLanguage: oneOf('en', 'tr'),
 };
 
 /** Element rules for arrays and value rules for maps. Invalid entries are dropped one by one. */
@@ -56,6 +61,11 @@ const ENTRY_CHECKS: Record<string, Check> = {
   world3dStars: isNumber,
   speedRecords: isNumber,
   accuracyRecords: isNumber,
+  practiceRecords: isNumber,
+  typingMisses: isNumber,
+  typingHits: isNumber,
+  blitzRuns: (v) =>
+    isObject(v) && isNumber(v.score) && isNumber(v.avgMs) && Array.isArray(v.pace) && v.pace.length <= 600 && v.pace.every(isNumber),
   savedMaps: isString,
   verifiedMaps: (v) => v === true,
   lessonBestScores: (v) =>
@@ -106,6 +116,7 @@ export function sanitizeProfile<T extends object>(raw: unknown, base: T): T {
       result[key] = value;
     }
   }
+  if (isString(result.avatarIcon)) result.avatarIcon = avatarId(result.avatarIcon as string);
   if (Array.isArray(result.portfolioSnapshots))
     result.portfolioSnapshots = result.portfolioSnapshots.slice(-MAX_SNAPSHOTS);
   return result as T;

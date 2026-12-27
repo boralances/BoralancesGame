@@ -43,6 +43,17 @@ const COLUMNS: Array<{ title: string; rows: Row[] }> = [
     ],
   },
   {
+    title: 'Animation (free sandbox)',
+    rows: [
+      ['Insert keyframe (Object mode)', ['I']],
+      ['Delete keyframe', ['Alt', 'I']],
+      ['Play / pause', ['Space']],
+      ['Previous / next frame', ['←'], ['→']],
+      ['Next / previous keyframe', ['↑'], ['↓']],
+      ['Show timeline', ['Shift', 'F12']],
+    ],
+  },
+  {
     title: 'Camera & shading',
     rows: [
       ['Front view', ['Numpad1']],

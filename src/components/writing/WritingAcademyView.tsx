@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Check,
+  Code2,
   Crown,
   Grid,
   Keyboard,
@@ -21,7 +22,8 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { WRITING_PARTS } from '@/data/writingCurriculum';
+import { useLabels } from '@/lib/i18n';
+import { CODE_FLOW, WRITING_PARTS } from '@/data/writingCurriculum';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
@@ -43,6 +45,8 @@ export function WritingAcademyView() {
   const secretVaultUnlocked = useGameStore((s) => s.secretVaultUnlocked);
   const safeStars = hydrated ? writingPageStars ?? {} : {};
   const safeSecretUnlocked = hydrated ? Boolean(secretVaultUnlocked) : false;
+  const [tab, setTab] = useState<'typing' | 'code'>('typing');
+  const { t } = useLabels();
   const [selectedPartNum, setSelectedPartNum] = useState(1);
   const [viewMode, setViewMode] = useState<'path' | 'grid'>('path');
   const [showSecretClue, setShowSecretClue] = useState(false);
@@ -80,8 +84,50 @@ export function WritingAcademyView() {
     activePart.chapters.find((c) => getChapterStats(c.id).pagesDone < 10) ??
     activePart.chapters[0];
 
+  const tabs = (
+    <div role="group" aria-label={t('Typing courses')} className="flex flex-wrap gap-2">
+      <button type="button" className="studio-tool inline-flex items-center gap-2" aria-pressed={tab === 'typing'} onClick={(e) => { blurOnClick(e); setTab('typing'); }}>
+        <Keyboard className="w-4 h-4" /> {t('Touch typing')}
+      </button>
+      <button type="button" className="studio-tool inline-flex items-center gap-2" aria-pressed={tab === 'code'} onClick={(e) => { blurOnClick(e); setTab('code'); }}>
+        <Code2 className="w-4 h-4" /> {t('Developer Code Flow')}
+      </button>
+    </div>
+  );
+
+  if (tab === 'code') {
+    return (
+      <div className="space-y-5 pb-12">
+        {tabs}
+        <div>
+          <h2 className="text-xl font-bold text-white">{t('Developer Code Flow')}</h2>
+          <p className="text-sm text-slate-300 mt-1">{t('Type real programs, from one line to a whole function. Enter starts a new line and indentation is filled in for you.')}</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {CODE_FLOW.chapters.map((ch) => {
+            const { pagesDone, totalStars } = getChapterStats(ch.id);
+            return (
+              <Link key={ch.id} href={`/writing/${ch.id}`} className="duo-card p-4 space-y-3 hover:border-teal-300/60 transition">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-base font-bold text-white">{ch.title}</span>
+                  <code className="text-xs text-teal-200">{ch.focusKeys}</code>
+                </div>
+                <div className="flex justify-between text-sm text-slate-300">
+                  <span>{pagesDone}/{ch.pageCount} {t('pages')}</span>
+                  <span className="inline-flex items-center gap-1"><Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" /> {totalStars}/{ch.pageCount * 3}</span>
+                </div>
+                <div className="duo-progress-bar h-2"><div className="duo-progress-fill" style={{ width: `${(pagesDone / ch.pageCount) * 100}%` }} /></div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 pb-12">
+      {tabs}
       {/* 8-Part Selector Bar + Winding Path / Grid Switcher */}
       <div className="duo-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

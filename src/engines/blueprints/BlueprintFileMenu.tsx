@@ -36,7 +36,7 @@ const GRAPH_ITEMS: Item[] = [
 ];
 
 const EXPORT_ITEMS: Item[] = [
-  { action: 'export-game', label: 'Export game (.html)', Icon: Gamepad2 },
+  { action: 'export-game', label: 'Export Standalone Game (.html)', Icon: Gamepad2 },
   { action: 'copy-ue5', label: 'Copy for Unreal Engine 5', Icon: ClipboardCopy },
   { action: 'download-t3d', label: 'Download .t3d', Icon: FileDown },
   { action: 'cpp', label: 'UE5 C++', Icon: Code2 },

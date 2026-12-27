@@ -2,17 +2,19 @@
 
 import {LanguageLogo} from '@/components/icons/LanguageLogo';
 import {examples} from '@/data/runtimeExamples';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
 import {
   ArrowLeft,
+  Bug,
   Check,
   ChevronDown,
   Code2,
   Download,
   Eye,
   FileCode2,
+  GitBranch,
   GitCompare,
   Pencil,
   Play,
@@ -27,8 +29,13 @@ import { execute, usesWasm, type RunError } from '@/lib/codeRunner';
 import { explainError, parseDiagnostics, splitRunError, type Diagnostic } from '@/lib/diagnostics';
 import { CompareEditor } from '@/components/ide/CompareEditor';
 import { CODE_CHANGED, ErrorPanel } from '@/components/ide/ErrorPanel';
+import { DebugPanel, DebugStyles } from '@/components/ide/DebugPanel';
+import { GitTerminal } from '@/components/ide/GitTerminal';
 import { jumpTo, setRunMarkers } from '@/components/ide/markers';
 import { IDLE, RunStatusPill, type RunState } from '@/components/ide/RunStatus';
+import { useDebugger } from '@/components/ide/useDebugger';
+import { useGit } from '@/components/ide/useGit';
+import type { Tree } from '@/components/ide/virtualGit';
 import {
   addHandoff,
   cloneWorkspace,
@@ -36,6 +43,7 @@ import {
   isFull,
   loadWorkspace,
   makeFile,
+  MAX_FILES,
   nameProblem,
   saveWorkspace,
   takeHandoff,
@@ -377,16 +385,66 @@ export default function KeyCraftIde() {
     return ()=>window.removeEventListener('message',receive);
   },[preview]);
 
-  const files = filesByLang[lang];
+  const [rightTab, setRightTab] = useState<'output' | 'git'>('output');
+  const project = filesByLang[lang];
+  const git = useGit({
+    id: lang,
+    files: useMemo<Tree>(() => new Map(project.map((file) => [file.name, file.content])), [project]),
+    rules: useMemo(() => ({ maxFiles: MAX_FILES, nameProblem: (name: string, others: string[]) => nameProblem(lang, name, others) }), [lang]),
+    replaceFiles: (tree) => {
+      const kept = project.filter((file) => tree.has(file.name)).map((file) => {
+        const content = tree.get(file.name)!;
+        return content === file.content ? file : { ...file, content };
+      });
+      const added = [...tree].filter(([name]) => !project.some((file) => file.name === name)).map(([name, content]) => makeFile(lang, name, content));
+      const next = [...kept, ...added];
+      setFilesByLang((prev) => ({ ...prev, [lang]: next }));
+      setActiveFileIdx(Math.max(0, next.findIndex((file) => file.name === activeFile.name)));
+      setRunError((error) => (error?.at ? { ...error, at: undefined, noLine: CODE_CHANGED } : error));
+      if (!tree.has(activeFile.name)) setComparing(false);
+      setNaming(null);
+    },
+  });
+  /** A Git mission shows its own files in the editor. The project waits unchanged underneath. */
+  const practice = git.practice?.world.files;
+  const files = useMemo<IdeFile[]>(
+    () => (practice ? [...practice].map(([name, content]) => ({ name, content, monacoLang: 'plaintext' })) : project),
+    [practice, project]
+  );
   const activeFile = files[activeFileIdx] ?? files[0];
+  const folder = practice ? 'practice' : lang;
+  const debug = useDebugger({
+    id: folder + '/' + activeFile.name,
+    language: activeFile.monacoLang,
+    code: activeFile.content,
+    stdin: lang === 'web' ? '' : stdin,
+    terminal: lang === 'python',
+  });
+  const startDebug = () => {
+    endRun(IDLE);
+    setRunError(null);
+    setComparing(false);
+    setFocus(false);
+    setRightTab('output');
+    void debug.start();
+  };
+  const openPractice = (id: string | null, fresh?: boolean) => {
+    endRun(IDLE);
+    setComparing(false);
+    setNaming(null);
+    if (id) git.openPractice(id, fresh);
+    else git.closePractice();
+    setActiveFileIdx(0);
+  };
 
   useEffect(() => {
     if (run.current || prompt) endRun(IDLE);
   }, [lang,activeFile.name,activeFile.content]);
 
-  const starter = STARTER_PROJECTS[lang].find((file) => file.name === activeFile.name);
+  const starter = practice ? undefined : STARTER_PROJECTS[lang].find((file) => file.name === activeFile.name);
 
   const changeContent = (content: string) => {
+    if (practice) return git.editPractice(activeFile.name, content);
     setFilesByLang((prev) => ({
       ...prev,
       [lang]: prev[lang].map((file, i) => (i === activeFileIdx ? { ...file, content } : file)),
@@ -414,6 +472,7 @@ export default function KeyCraftIde() {
       : [...files, makeFile(lang, name)];
     setFilesByLang((prev) => ({ ...prev, [lang]: next }));
     setRunError((error) => (error && renaming && error.file === activeFile.name ? { ...error, file: name } : error));
+    if (renaming) debug.renameFile(lang + '/' + activeFile.name, lang + '/' + name);
     if (!renaming) setActiveFileIdx(next.length - 1);
     setComparing(false);
     setNaming(null);
@@ -423,6 +482,7 @@ export default function KeyCraftIde() {
     if (!window.confirm(`Delete ${activeFile.name}? Its code cannot be recovered.`)) return;
     setFilesByLang((prev) => ({ ...prev, [lang]: prev[lang].filter((_, i) => i !== activeFileIdx) }));
     setActiveFileIdx(Math.max(0, activeFileIdx - 1));
+    debug.renameFile(lang + '/' + activeFile.name, null);
     setRunError((error) => (error?.file === activeFile.name ? null : error));
     setComparing(false);
     setNaming(null);
@@ -431,13 +491,17 @@ export default function KeyCraftIde() {
   // Monaco keeps a model per path. Without this, a new file would inherit the text of a deleted one.
   const modelPaths = useRef<string[]>([]);
   useEffect(() => {
-    const paths = Object.entries(filesByLang).flatMap(([id, list]) => list.map((file) => id + '/' + file.name));
+    const texts = new Map(Object.entries(filesByLang).flatMap(([id, list]) => list.map((file) => [id + '/' + file.name, file.content] as const)));
+    for (const [name, content] of practice ?? []) texts.set('practice/' + name, content);
     const monaco = monacoRef.current;
     for (const path of modelPaths.current) {
-      if (!paths.includes(path)) monaco?.editor.getModel(monaco.Uri.parse(path))?.dispose();
+      const model = monaco?.editor.getModel(monaco.Uri.parse(path));
+      if (!texts.has(path)) model?.dispose();
+      // The editor updates the open file itself. A Git command can change the others too.
+      else if (model && model !== editorRef.current?.getModel() && model.getValue() !== texts.get(path)) model.setValue(texts.get(path)!);
     }
-    modelPaths.current = paths;
-  }, [filesByLang]);
+    modelPaths.current = [...texts.keys()];
+  }, [filesByLang, practice]);
 
   const marked = runError?.file === activeFile.name ? runError.at : undefined;
   const showMarkers = () => {
@@ -484,7 +548,7 @@ export default function KeyCraftIde() {
   };
 
   const handleSwitchLang = (next: CodingLanguage) => {
-    endRun(IDLE);setComparing(false);setNaming(null);selectSample(0);exampleRun.current++;setDemo('');setLang(next);
+    endRun(IDLE);git.closePractice();setComparing(false);setNaming(null);selectSample(0);exampleRun.current++;setDemo('');setLang(next);
     setPreview(null);
     setActiveFileIdx(0);
     setRunError(null);
@@ -492,6 +556,9 @@ export default function KeyCraftIde() {
   };
 
   const handleRun = async (lines = stdin) => {
+    if (practice) return;
+    debug.stop();
+    setRightTab('output');
     setFocus(false);
     const { soundEnabled, volume } = savedSound();
     setMasterVolume(volume);
@@ -543,6 +610,13 @@ export default function KeyCraftIde() {
 
   /** Capture phase, so Monaco does not also insert a line. F5 still reloads when focus is outside the IDE. */
   const handleRunKeys = (e: React.KeyboardEvent) => {
+    if (e.key === 'F5' && !debug.active && debug.breakpoints.length && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) startDebug();
+      return;
+    }
+    if (debug.handleKey(e, cursor.lineNumber)) return;
     const wanted = e.key === 'F5' ? !e.ctrlKey && !e.metaKey && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
     if (!wanted || prompt) return;
     e.preventDefault();
@@ -566,6 +640,7 @@ export default function KeyCraftIde() {
   const handleEditorMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
+    debug.attach(editor, monaco);
     showMarkers();
     editor.onDidDispose(() => {
       if (editorRef.current === editor) editorRef.current = null;
@@ -595,7 +670,8 @@ export default function KeyCraftIde() {
   const needsInput = !stdin && Boolean(READS_INPUT[lang]?.test(activeFile.content));
 
   return (
-    <div className="kc-workbench h-screen w-screen flex flex-col bg-[#070a14] text-slate-100 overflow-hidden" onKeyDownCapture={handleRunKeys}>
+    <div className="kc-workbench h-screen w-full flex flex-col bg-[#070a14] text-slate-100 overflow-hidden" onKeyDownCapture={handleRunKeys}>
+      <DebugStyles />
       {/* Top IDE Toolbar */}
       <header className="shrink-0 px-4 py-2.5 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -645,12 +721,28 @@ export default function KeyCraftIde() {
           <RunStatusPill state={runState} />
           <button
             type="button"
+            className="studio-tool inline-flex items-center gap-1.5 disabled:opacity-40"
+            disabled={!debug.available || busy}
+            aria-pressed={debug.active}
+            title={debug.available ? 'Run line by line and watch the variables. F9 sets a breakpoint.' : 'Open a JavaScript or Python file to debug it'}
+            onClick={(e) => {
+              blurOnClick(e);
+              if (debug.active) debug.stop();
+              else startDebug();
+            }}
+          >
+            <Bug className="w-3.5 h-3.5" aria-hidden="true" /> {debug.active ? 'Stop Debug' : 'Step Debug'}
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(practice)}
+            title={practice ? 'Practice files are plain text' : undefined}
             onClick={(e) => {
               blurOnClick(e);
               if (busy) handleStop();
               else handleRun();
             }}
-            className="kc-run"
+            className="kc-run disabled:opacity-40"
             style={busy ? { background: '#e11d48', color: '#fff' } : undefined}
           >
             {busy ? (
@@ -672,12 +764,23 @@ export default function KeyCraftIde() {
         >
           <GitCompare className="w-3.5 h-3.5" /> {comparing ? 'Back to editing' : 'Compare with Starter'}
         </button>
+        <button
+          className="studio-tool inline-flex items-center gap-1.5"
+          aria-pressed={rightTab === 'git' && !focus}
+          onClick={() => {
+            setFocus(false);
+            setRightTab(rightTab === 'git' && !focus ? 'output' : 'git');
+          }}
+        >
+          <GitBranch className="w-3.5 h-3.5" /> Terminal / Git
+        </button>
         <button className="studio-tool inline-flex items-center gap-1.5" onClick={downloadFiles}>
           <Download className="w-3.5 h-3.5" />
           {files.length > 1 ? `Download ${files.length} Files` : 'Download File'}
         </button>
         <button
           className="studio-tool inline-flex items-center gap-1.5"
+          disabled={Boolean(practice)}
           onClick={() => {
             const kept = extraFiles.length ? ` ${extraFiles.map((f) => f.name).join(', ')} will stay.` : '';
             if (window.confirm(`Reset ${starterNames.join(', ')} to the starter template? Your code in ${starterNames.length > 1 ? 'these files' : 'this file'} will be replaced.${kept}`)) {
@@ -740,7 +843,7 @@ export default function KeyCraftIde() {
         </aside>}
 
         {/* Editor + Output/Preview Split */}
-        <div className={"flex-1 min-w-0 grid grid-cols-1 "+(focus?"":"lg:grid-cols-2 grid-rows-2 lg:grid-rows-1")}>
+        <div className={"flex-1 min-w-0 grid grid-cols-1 "+(focus?"":"lg:grid-cols-2 lg:grid-rows-1 "+(debug.active||rightTab==='git'?"grid-rows-[minmax(0,2fr)_minmax(0,3fr)]":"grid-rows-2"))}>
           {/* Monaco Editor */}
           <div className="flex flex-col min-h-0 border-r border-white/10">
             <div className="kc-file-tabs">
@@ -764,15 +867,16 @@ export default function KeyCraftIde() {
               <button
                 type="button"
                 className="inline-flex items-center gap-1 px-3"
-                disabled={isFull(files)}
-                title={isFull(files) ? 'This workspace is full' : undefined}
+                disabled={isFull(files) || Boolean(practice)}
+                title={practice ? 'Use the terminal to add practice files' : isFull(files) ? 'This workspace is full' : undefined}
                 onClick={() => setNaming({ mode: 'new', value: '', problem: null })}
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New file
               </button>
               <button
                 type="button"
-                className="ml-auto px-3"
+                className="ml-auto px-3 disabled:opacity-40"
+                disabled={Boolean(practice)}
                 aria-label={'Rename ' + activeFile.name}
                 title={'Rename ' + activeFile.name}
                 onClick={() => setNaming({ mode: 'rename', value: activeFile.name, problem: null })}
@@ -782,7 +886,7 @@ export default function KeyCraftIde() {
               <button
                 type="button"
                 className="px-3 disabled:opacity-40"
-                disabled={files.length === 1}
+                disabled={files.length === 1 || Boolean(practice)}
                 aria-label={'Delete ' + activeFile.name}
                 title={files.length === 1 ? 'The last file cannot be deleted' : 'Delete ' + activeFile.name}
                 onClick={deleteFile}
@@ -819,7 +923,14 @@ export default function KeyCraftIde() {
                 {naming.problem && <p id="file-name-problem" role="alert" className="w-full text-rose-300">{naming.problem}</p>}
               </form>
             )}
-            {files.length > 1 && (
+            {practice && (
+              <div className="shrink-0 flex flex-wrap items-center gap-2 px-3 py-1.5 bg-amber-950 border-b border-amber-400/30 text-[11px] text-amber-100">
+                <span className="flex-1 min-w-0">Practice files for the Git terminal. Your project is not touched.</span>
+                <button type="button" className="studio-tool" onClick={() => openPractice(null)}>Back to your project</button>
+              </div>
+            )}
+            {debug.notice && <p role="status" className="shrink-0 px-3 py-1 bg-amber-950 border-b border-amber-400/30 text-[11px] text-amber-100">{debug.notice}</p>}
+            {files.length > 1 && !practice && (
               <p className="shrink-0 px-3 py-1 bg-slate-900 border-b border-white/10 text-[11px] text-slate-300">
                 {lang === 'web'
                   ? 'Run builds one page: the open HTML file (or the first), plus every CSS and JS file in tab order.'
@@ -842,13 +953,13 @@ export default function KeyCraftIde() {
                 </div>
               )}
               <div className="h-full" style={{ visibility: comparing ? 'hidden' : 'visible' }}>
-              {plain ? <textarea ref={plainRef} aria-label="Source editor" spellCheck={false} value={activeFile.content}
+              {plain ? <textarea ref={plainRef} data-source-editor="" aria-label="Source editor" spellCheck={false} value={activeFile.content}
                 wrap={wrap?'soft':'off'} style={{width:'100%',height:'100%',padding:16,fontFamily:'monospace',background:'#0b1020',color:'#e2e8f0',resize:'none'}}
                 onChange={e=>changeContent(e.currentTarget.value)}
                 onSelect={e=>{const t=e.currentTarget;const lines=t.value.slice(0,t.selectionStart).split('\n');setCursor({lineNumber:lines.length,column:lines.at(-1)!.length+1})}}/> :
               <Editor
                 height="100%"
-                path={lang+'/'+activeFile.name}
+                path={folder+'/'+activeFile.name}
                 onMount={handleEditorMount}
                 language={activeFile.monacoLang}
                 value={activeFile.content}
@@ -856,7 +967,7 @@ export default function KeyCraftIde() {
                 beforeMount={handleBeforeMount}
                 onChange={(val) => changeContent(val ?? '')}
                 options={{
-                  fontSize: 14, lineHeight: 23, scrollBeyondLastLine:false, lineNumbersMinChars:3,
+                  fontSize: 14, lineHeight: 23, scrollBeyondLastLine:false, lineNumbersMinChars:3, glyphMargin: debug.available,
                   fontFamily: 'var(--font-mono), JetBrains Mono, monospace',
                   minimap: { enabled: mini },
                   wordWrap: wrap?'on':'off',
@@ -876,6 +987,28 @@ export default function KeyCraftIde() {
 
           {/* Right Pane: Live Preview (Web) + Console */}
           <div className={(focus?"hidden":"flex")+" flex-col min-h-0 bg-[#080c17]"}>
+            <div className="kc-file-tabs" role="group" aria-label="Right panel">
+              <button type="button" aria-pressed={rightTab === 'output'} className="inline-flex items-center gap-1.5" onClick={() => setRightTab('output')}>
+                {debug.active ? <Bug className="w-3.5 h-3.5" aria-hidden="true" /> : <Play className="w-3.5 h-3.5" aria-hidden="true" />} {debug.active ? 'Step Debug' : 'Output'}
+              </button>
+              <button type="button" aria-pressed={rightTab === 'git'} className="inline-flex items-center gap-1.5" onClick={() => setRightTab('git')}>
+                <Terminal className="w-3.5 h-3.5" aria-hidden="true" /> Terminal / Git
+              </button>
+            </div>
+            {rightTab === 'git' && <div className="flex-1 min-h-0"><GitTerminal git={git} onPractice={openPractice} /></div>}
+            {rightTab === 'output' && debug.active && (
+              <div className="flex-1 min-h-0">
+                <DebugPanel
+                  debug={debug}
+                  language={activeFile.monacoLang}
+                  code={activeFile.content}
+                  cursorLine={cursor.lineNumber}
+                  onJump={(line) => setJump({ line, column: 1, message: '', hint: '' })}
+                />
+              </div>
+            )}
+            {/* Hidden, not removed: a running preview keeps its state while another panel is open. */}
+            <div className={(rightTab === 'output' && !debug.active ? 'flex' : 'hidden') + ' flex-1 min-h-0 flex-col'}>
             {lang !== 'web' && (
               <div className="shrink-0 border-b border-white/10 bg-[#0d1324] text-xs">
                 <button
@@ -989,6 +1122,7 @@ export default function KeyCraftIde() {
                   </div>
                 ))}
               </div>
+            </div>
             </div>
           </div>
         </div>

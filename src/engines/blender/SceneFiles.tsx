@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FolderOpen, X } from 'lucide-react';
 import type { Group } from 'three';
 import { downloadBlob } from '@/lib/download';
+import { geometryChars, IMPORT_LIMITS } from './importedGeometry';
 import type { ReferenceModel } from './referenceModel';
 import {
   FILE_LIMITS,
@@ -14,11 +15,12 @@ import {
   readSceneFile,
   serializeScene,
 } from './sceneFile';
-import type { BlenderSceneState } from './types';
+import type { BlenderMesh, BlenderSceneState } from './types';
 
 type Notice = { kind: 'success' | 'error'; text: string } | null;
 
 const SUCCESS_MS = 6000;
+const MODEL_FILE_TYPES = '.glb,.gltf,model/gltf-binary,model/gltf+json';
 const LOCKED_TEXT = 'Files open in the Blender sandbox. In an exercise you build the parts yourself.';
 
 const messageOf = (error: unknown) =>
@@ -38,6 +40,7 @@ export function useSceneFiles({
   partsEdge: () => number | null;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const asModel = useRef(false);
   /** Undo history keeps only ids; the geometry behind them lives here. */
   const models = useRef(new Map<string, ReferenceModel>());
   const latest = useRef(0);
@@ -45,6 +48,8 @@ export function useSceneFiles({
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const dismiss = useCallback(() => setNotice(null), []);
+  /** A hint that goes away by itself. */
+  const say = useCallback((text: string) => setNotice({ kind: 'success', text }), []);
 
   useEffect(() => {
     if (notice?.kind !== 'success') return;
@@ -72,7 +77,7 @@ export function useSceneFiles({
   }, []);
 
   const open = useCallback(
-    async (file: File) => {
+    async (file: File, importing = false) => {
       if (locked) {
         setNotice({ kind: 'error', text: LOCKED_TEXT });
         return;
@@ -83,7 +88,7 @@ export function useSceneFiles({
       try {
         // Checked before reading, so a huge file never reaches memory.
         if (file.size > FILE_LIMITS.modelBytes) throw new SceneFileError('The file is larger than 20 MB.');
-        const opened = readSceneFile(await file.arrayBuffer());
+        const opened = readSceneFile(await file.arrayBuffer(), importing);
         if (turn !== latest.current) return;
         if (opened.kind === 'scene') {
           openScene(() => opened.scene);
@@ -91,24 +96,67 @@ export function useSceneFiles({
           setNotice({ kind: 'success', text: `Opened ${file.name}: ${count} editable ${count === 1 ? 'part' : 'parts'}. Undo brings your last scene back.` });
           return;
         }
-        const { loadReferenceModel } = await import('./referenceModel');
-        const model = await loadReferenceModel(opened.bytes);
+        const [{ loadModel, toReference }, { bakeModel, importedPart }] = await Promise.all([
+          import('./referenceModel'),
+          import('./importModel'),
+        ]);
+        const loaded = await loadModel(opened.bytes);
         if (turn !== latest.current) {
-          model.dispose();
+          loaded.dispose();
           return;
         }
+        let part: BlenderMesh | null = null;
+        let textured = false;
+        let model: ReferenceModel | null = null;
+        const edge = partsEdge();
+        try {
+          const baked = bakeModel(loaded.root);
+          if (baked) {
+            const name = file.name.replace(/\.(glb|gltf)$/i, '').trim().slice(0, FILE_LIMITS.name) || 'Imported model';
+            part = importedPart(baked, name, `imported-${Date.now()}`, edge);
+            textured = baked.textured;
+          } else {
+            model = toReference(loaded);
+          }
+        } finally {
+          // A reference keeps drawing the loaded model. An editable part has its own copy.
+          if (!model) loaded.dispose();
+        }
+        if (part) {
+          const added = part;
+          const { meshes } = sceneRef.current;
+          if (meshes.length >= FILE_LIMITS.parts) throw new SceneFileError(`A scene can hold ${FILE_LIMITS.parts} objects. Delete one first.`);
+          if (geometryChars([...meshes, added].map((m) => m.geometry)) > IMPORT_LIMITS.sceneChars) {
+            throw new SceneFileError('The imported models in this scene are too large together. Delete one first.');
+          }
+          openScene((prev) => ({
+            ...prev,
+            meshes: [...prev.meshes, added],
+            selectedMeshId: added.id,
+            selectedIds: [added.id],
+            mode: 'object',
+            shading: 'material',
+            lastAction: 'import-model',
+          }));
+          const count = added.geometry!.triangles;
+          setNotice({
+            kind: 'success',
+            text: `Imported ${file.name} as one part (${count.toLocaleString('en')} triangles). Move, rotate, scale and color it like any object.${textured ? ' Its image textures are not kept.' : ''}`,
+          });
+          return;
+        }
+        if (!model) return;
         const id = `ref-${turn}`;
         models.current.set(id, model);
-        const edge = partsEdge();
         if (edge !== null) model.object.position.x += edge + 0.5 + model.width / 2;
         openScene((prev) => ({
           ...prev,
-          reference: { id, name: file.name.slice(0, FILE_LIMITS.name), triangles: model.triangles },
+          reference: { id, name: file.name.slice(0, FILE_LIMITS.name), triangles: loaded.triangles },
           lastAction: 'open-reference',
         }));
         setNotice({
           kind: 'success',
-          text: `${file.name} is shown as a reference, resized to fit the grid. You can look at it but not edit it, and it is not saved with your scene.`,
+          text: `${file.name} is too detailed to edit (the limit is ${IMPORT_LIMITS.triangles.toLocaleString('en')} triangles), so it is shown as a reference. It is not saved with your scene.`,
         });
       } catch (error) {
         if (turn === latest.current) setNotice({ kind: 'error', text: messageOf(error) });
@@ -116,7 +164,7 @@ export function useSceneFiles({
         if (turn === latest.current) setOpening(false);
       }
     },
-    [locked, openScene, partsEdge]
+    [locked, openScene, partsEdge, sceneRef]
   );
 
   const save = useCallback(() => {
@@ -168,7 +216,14 @@ export function useSceneFiles({
     save,
     pruneModels,
     dropHandlers,
-    pick: () => inputRef.current?.click(),
+    say,
+    pick: (importing = false) => {
+      const input = inputRef.current;
+      if (!input) return;
+      asModel.current = importing;
+      input.accept = importing ? MODEL_FILE_TYPES : SCENE_FILE_TYPES;
+      input.click();
+    },
     modelFor: (id: string): Group | null => models.current.get(id)?.object ?? null,
     input: (
       <input
@@ -181,7 +236,7 @@ export function useSceneFiles({
           const file = e.currentTarget.files?.[0];
           // Choosing the same file twice must fire again.
           e.currentTarget.value = '';
-          if (file) void open(file);
+          if (file) void open(file, asModel.current);
         }}
       />
     ),
@@ -210,7 +265,7 @@ export function DropHint({ locked }: { locked: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-300/70 bg-slate-950/85 p-6 text-center text-sm font-bold text-sky-100">
       <FolderOpen className="h-6 w-6" aria-hidden />
-      {locked ? LOCKED_TEXT : 'Drop a .kcscene.json, .glb or .gltf file to open it'}
+      {locked ? LOCKED_TEXT : 'Drop a .kcscene.json to open it, or a .glb or .gltf to import it'}
     </div>
   );
 }

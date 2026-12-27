@@ -18,7 +18,11 @@ export type BlueprintNodeKind =
   | 'flip_flop'
   | 'pure_boolean'
   | 'float_gt'
-  | 'get_actor_location';
+  | 'get_actor_location'
+  | 'event_begin_overlap'
+  | 'timeline_lerp'
+  | 'spawn_energy_pulse'
+  | 'vector_lerp';
 
 export interface PinDef {
   id: string;

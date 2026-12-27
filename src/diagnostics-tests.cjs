@@ -236,3 +236,5 @@ module.exports = async function diagnosticsTests() {
   await results(engine);
   await runner(engine);
 };
+
+if (require.main === module) require('./test-loader.cjs').run(module.exports);

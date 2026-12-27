@@ -251,11 +251,18 @@ export class GraphIndex {
   }
 }
 
+/** What a control does on screen: an input wired straight to Spawn Energy Pulse fires. */
+export function inputLabel(graph: GraphIndex, kind: BlueprintNodeKind, label: string): string {
+  const fires = graph.ofKind(kind).some((node) => graph.followers(node).some((next) => nodeData(next).kind === 'spawn_energy_pulse'));
+  return fires ? 'Fire' : label;
+}
+
 /** Places where a real Unreal project behaves differently from the preview. */
 export function previewDifferences(graph: GraphIndex): string[] {
   const notes: string[] = [];
-  // Only a loop without a Delay is a problem: a Delay hands the frame back.
-  const instantNext = (node: BlueprintFlowNode) => (nodeData(node).kind === 'delay' ? [] : graph.followers(node));
+  // Only a loop without a Delay is a problem: a Delay or a Timeline hands the frame back.
+  const instantNext = (node: BlueprintFlowNode) =>
+    ['delay', 'timeline_lerp'].includes(nodeData(node).kind) ? [] : graph.followers(node);
   const loopsBack = (start: BlueprintFlowNode) => {
     const seen = new Set<BlueprintFlowNode>();
     const queue = instantNext(start);

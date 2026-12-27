@@ -58,17 +58,21 @@ def _kc_input(prompt='', *, echo=False):
     return line[:-1] if line[-1] == '\\n' else line
 builtins.input = _kc_input
 del _kc_input, builtins`;
+/** Worker source that starts Python: gives the body `mp`, `flush` and `report`. */
+export const PYTHON_START="const input=new TextEncoder().encode(!stdin||stdin.endsWith('\\n')?stdin:stdin+'\\n');let i=0;const compiled=await WebAssembly.compile(wasm);const mp=await loadMicroPython({instantiateWasm:(imports,ready)=>ready(new WebAssembly.Instance(compiled,imports)),heapsize:4194304,stdin:()=>input[i++]??null,stdout:s=>{if(!s.endsWith('\\0'))write(s+'\\n');else if(s.length>1)write(s.slice(0,-1))},stderr:s=>write(s+'\\n')});mp.runPython("+JSON.stringify(pythonInput)+".replace('echo=False',terminal?'echo=True':'echo=False'));const flush=()=>{try{mp.runPython('import builtins;builtins.print(chr(0))')}catch{}};const report=e=>String(e).replace(/ {2}File \"<stdin>\", line \\d+, in _kc_input\\n/,'');";
+/** Worker source of `build(source)`: JavaScript from TypeScript, with the function that finds a place in the original. */
+export const TYPESCRIPT_BUILD="const build=source=>{const r=ts.transpileModule(source,{reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.None,sourceMap:true}});const at=n=>{const p=ts.getLineAndCharacterOfPosition(ts.createSourceFile('a.ts',source,99),n);return [p.line+1,p.character+1]};const bad=r.diagnostics[0];if(bad){const from=at(bad.start),to=at(bad.start+bad.length);throw 'SyntaxError: '+ts.flattenDiagnosticMessageText(bad.messageText,' ')+'\\n    at program:'+from.join(':')+(to[0]===from[0]&&to[1]>from[1]?'-'+to[1]:'')}const map=[...ts.decodeMappings(JSON.parse(r.sourceMapText).mappings)].filter(m=>m.sourceLine!==undefined);return [r.outputText.replace(/\\/\\/# sourceMappingURL=.*\\s*$/,''),(line,column)=>{const m=map.findLast(m=>m.generatedLine===line-1&&m.generatedCharacter<column);return m&&[m.sourceLine+1,m.sourceCharacter+1]}]};";
 const bodies:Record<Runtime,string>={
- python:"const input=new TextEncoder().encode(!stdin||stdin.endsWith('\\n')?stdin:stdin+'\\n');let i=0;const compiled=await WebAssembly.compile(wasm);const mp=await loadMicroPython({instantiateWasm:(imports,ready)=>ready(new WebAssembly.Instance(compiled,imports)),heapsize:4194304,stdin:()=>input[i++]??null,stdout:s=>{if(!s.endsWith('\\0'))write(s+'\\n');else if(s.length>1)write(s.slice(0,-1))},stderr:s=>write(s+'\\n')});mp.runPython("+JSON.stringify(pythonInput)+".replace('echo=False',terminal?'echo=True':'echo=False'));const flush=()=>{try{mp.runPython('import builtins;builtins.print(chr(0))')}catch{}};try{mp.runPython(code);flush()}catch(e){flush();throw String(e).replace(/ {2}File \"<stdin>\", line \\d+, in _kc_input\\n/,'')}",
+ python:PYTHON_START+"try{mp.runPython(code);flush()}catch(e){flush();throw report(e)}",
  go:"const go=new Go();const r=await WebAssembly.instantiate(wasm,go.importObject);go.run(r.instance);setStdin(stdin);globalThis.fs.writeSync=(fd,b)=>{write(new TextDecoder().decode(b));return b.length};try{const res=yaegi.eval(code);if(!res.success)throw 'Error: '+res.error;if(res.output)write(res.output)}"+plain,
  // Blanking comments and std:: instead of deleting them keeps the engine's line and column numbers true.
  cpp:"const blank=s=>s.replace(/[^\\n]/g,' ');const clean=code.replace(/\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|\\/\\/[^\\n]*|\\/\\*[^]*?\\*\\//g,s=>s.startsWith('/*')?blank(s):s).replace(/\\bstd::(?=cout|cin|endl|cerr|fixed|setprecision)/g,blank);let result;try{result=require(0).run(clean,stdin,{stdio:{write}})}"+plain+"if(result)throw 'Error: Exit status '+result;",
  javascript:"await execJS(code);",
  // Lesson files say export, which becomes a write to this object.
- typescript:"globalThis.exports={};const r=ts.transpileModule(code,{reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.None,sourceMap:true}});const at=n=>{const p=ts.getLineAndCharacterOfPosition(ts.createSourceFile('a.ts',code,99),n);return [p.line+1,p.character+1]};const bad=r.diagnostics[0];if(bad){const from=at(bad.start),to=at(bad.start+bad.length);throw 'SyntaxError: '+ts.flattenDiagnosticMessageText(bad.messageText,' ')+'\\n    at program:'+from.join(':')+(to[0]===from[0]&&to[1]>from[1]?'-'+to[1]:'')}const map=[...ts.decodeMappings(JSON.parse(r.sourceMapText).mappings)].filter(m=>m.sourceLine!==undefined);await execJS(r.outputText.replace(/\\/\\/# sourceMappingURL=.*\\s*$/,''),(line,column)=>{const m=map.findLast(m=>m.generatedLine===line-1&&m.generatedCharacter<column);return m&&[m.sourceLine+1,m.sourceCharacter+1]});"
+ typescript:"globalThis.exports={};"+TYPESCRIPT_BUILD+"await execJS(...build(code));"
 };
 const harness=String.raw`
-;globalThis.onmessage=async ({data:{code,stdin,wasm,mark,terminal}})=>{
+;globalThis.onmessage=async ({data:{code,stdin,wasm,mark,terminal,extra}})=>{
  let text='',room=64000,marked=false;
  // A line holding the lab's private mark gets a time stamp and always fits, however much was printed before it.
  function write(v){
@@ -78,6 +82,7 @@ const harness=String.raw`
   else{text+=v.slice(0,room);room=Math.max(0,room-v.length)}
   if(v.endsWith('\n'))marked=false;
  }
+ const note=data=>postMessage({channel:'kc-note',data});
  const head='(async function(console,stdin){"use strict";\n';
  function compiles(src){try{Function(src);return true}catch{return false}}
  // The Function constructor reports a syntax error without a position. Compiling the same text as a
@@ -101,12 +106,12 @@ const harness=String.raw`
    setTimeout(()=>done(null),500);
   });
  }
- async function execJS(src,place=(line,column)=>[line,column]){
-  const log=(...args)=>write(args.map(v=>typeof v==='object'?JSON.stringify(v):String(v)).join(' ')+'\n');
+ const samePlace=(line,column)=>[line,column];
+ const pointer=place=>(line,column)=>{const at=place(line,column);return at?'program:'+at.join(':'):'program'};
+ async function compileJS(src,place=samePlace){
   const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
-  const point=(line,column)=>{const at=place(line,column);return at?'program:'+at.join(':'):'program'};
-  let run;
-  try{run=AsyncFunction('console','stdin','"use strict";\n'+src)}
+  const point=pointer(place);
+  try{return AsyncFunction('console','stdin','"use strict";\n'+src)}
   catch(e){
    const found=await locate(src);
    if(!found)throw String(e);
@@ -114,12 +119,17 @@ const harness=String.raw`
    if(found.line<=lines.length)throw found.message+'\n    at '+point(found.line,found.column);
    throw 'SyntaxError: Unexpected end of input\n    at '+point(lines.length,lines.at(-1).length+1);
   }
+ }
+ async function execJS(src,place=samePlace){
+  const log=(...args)=>write(args.map(v=>typeof v==='object'?JSON.stringify(v):String(v)).join(' ')+'\n');
+  const point=pointer(place);
+  const run=await compileJS(src,place);
   try{await run({log,info:log,warn:log,error:log},stdin)}
   catch(e){
    if(!(e instanceof Error))throw e;
    // Keep the frames of the learner's own code, counted from the first line of that code.
    const frames=String(e.stack).split('\n').flatMap(row=>{
-    const v8=/^\s*at (?:([^()]*) \()?eval at execJS \(.*<anonymous>:(\d+):(\d+)\)?$/.exec(row);
+    const v8=/^\s*at (?:([^()]*) \()?eval at compileJS \(.*<anonymous>:(\d+):(\d+)\)?$/.exec(row);
     const gecko=/^(.*?)@.*> AsyncFunction:(\d+):(\d+)$/.exec(row);
     const [,name,line,column]=v8??gecko??[];
     if(!line)return [];
@@ -143,6 +153,14 @@ const harness=String.raw`
 export type RunError=Error&{stdout?:string};
 /** `mark` is a random word. The worker puts a time in ms and "|" after it wherever the program prints it. */
 export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSignal,mark='',terminal=false):Promise<string>{
+ return runWorker(lang,bodies[lang],{code,stdin,mark,terminal},signal);
+}
+export interface WorkerInput{code:string;stdin?:string;mark?:string;terminal?:boolean;extra?:unknown}
+/**
+ * Runs worker source inside the harness, with the runtime of `lang` loaded. The body can call write(), execJS()
+ * and note(); each note reaches `onNote` while the program is still running.
+ */
+export async function runWorker(lang:Runtime,body:string,{code,stdin='',mark='',terminal=false,extra}:WorkerInput,signal?:AbortSignal,onNote?:(data:unknown)=>void):Promise<string>{
  if(signal?.aborted)throw Error('Stopped');
  const [source,wasm]=await abortable(runtime(lang),signal);
  if(signal?.aborted)throw Error('Stopped');
@@ -151,7 +169,7 @@ export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSig
    try{Function(data.program)();globalThis.onmessage({data})}
    catch(e){postMessage({channel:'kc-exit',error:'Runtime initialization: '+String(e)})}
  };postMessage({channel:'ready'});`;
- const program=source+'\n'+harness.replace('/*RUN*/',()=>bodies[lang]);
+ const program=source+'\n'+harness.replace('/*RUN*/',()=>body);
  const disk=window.location?.protocol==='file:';
  const portable='data:text/javascript;charset=utf-8,'+encodeURIComponent(bootstrap);
  let url='';
@@ -180,8 +198,9 @@ export async function execute(lang:Runtime,code:string,stdin='',signal?:AbortSig
        w.onmessage=({data})=>{
          if(w!==worker||closed)return;
          if(data?.channel==='ready'&&!started){
-           clearTimeout(startup);started=true;w.postMessage({program,code,stdin,wasm,mark,terminal});
-         }else if(data?.channel==='kc-exit')finish(data.error,data.text);
+           clearTimeout(startup);started=true;w.postMessage({program,code,stdin,wasm,mark,terminal,extra});
+         }else if(data?.channel==='kc-note')onNote?.(data.data);
+         else if(data?.channel==='kc-exit')finish(data.error,data.text);
        };
        w.onerror=e=>{e.preventDefault();if(w===worker)failed(e.message)};
      }catch(e){failed(String(e))}

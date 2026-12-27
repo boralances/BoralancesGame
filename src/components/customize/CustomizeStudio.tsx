@@ -29,7 +29,10 @@ import {
 } from '@/store/useGameStore';
 import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
 import { getTrackMeta } from '@/data/lessons';
+import { AVATARS } from '@/data/avatars';
 import { playKeyClick } from '@/lib/audio';
+import { useLabels } from '@/lib/i18n';
+import { KEYBOARD_LAYOUTS, KEYBOARD_LAYOUT_IDS } from '@/lib/keyboardLayouts';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
 const THEMES: Array<{ id: ThemeId; name: string; swatch: string; desc: string }> = [
@@ -55,7 +58,6 @@ const SWITCHES: Array<{ id: SwitchProfile; name: string; desc: string }> = [
   { id: 'linear', name: 'Linear Silent', desc: 'Soft muted thump' },
 ];
 
-const AVATARS = ['⚡', '🚀', '🎮', '🎨', '✍️', '🧙', '🤖', '🦊'];
 const DAILY_GOALS = [100, 250, 500, 1000];
 
 const ROADMAP_PRESETS: Array<{ name: string; desc: string; order: TrackId[] }> = [
@@ -91,6 +93,10 @@ export function CustomizeStudio() {
   const avatarName = useGameStore((s) => s.avatarName);
   const avatarIcon = useGameStore((s) => s.avatarIcon);
   const setProfile = useGameStore((s) => s.setProfile);
+  const keyboardLayout = useGameStore((s) => s.keyboardLayout);
+  const setKeyboardLayout = useGameStore((s) => s.setKeyboardLayout);
+  const setUiLanguage = useGameStore((s) => s.setUiLanguage);
+  const { t, language } = useLabels();
 
   const editorFontSize = useGameStore((s) => s.editorFontSize);
   const setEditorFontSize = useGameStore((s) => s.setEditorFontSize);
@@ -128,7 +134,8 @@ export function CustomizeStudio() {
   const safeKbTheme = hydrated ? keyboardTheme : 'midnight';
   const safeSwitch = hydrated ? switchProfile : 'thock';
   const safeVol = hydrated ? audioVolume : 100;
-  const safeAvatar = hydrated ? avatarIcon : '⚡';
+  const safeAvatar = hydrated ? avatarIcon : 'bolt';
+  const safeLayout = hydrated ? keyboardLayout : 'ansi';
   const safeName = hydrated ? avatarName : 'Creator';
   const safeFontSize = hydrated ? editorFontSize : 15;
   const safeShading = hydrated ? blenderDefaultShading : 'solid';
@@ -236,7 +243,7 @@ export function CustomizeStudio() {
                 className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl border shadow-lg"
                 style={{ borderColor: safeAccent, backgroundColor: `${safeAccent}22` }}
               >
-                <StudioText text={String(safeAvatar ?? "")}/>
+                <StudioIcon name={safeAvatar}/>
               </div>
               <div>
                 <div className="text-xs font-mono uppercase tracking-wider text-slate-400">
@@ -268,15 +275,15 @@ export function CustomizeStudio() {
               Liquid Glass Theme &amp; Optics
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {THEMES.map((t) => {
-                const active = safeTheme === t.id;
+              {THEMES.map((theme) => {
+                const active = safeTheme === theme.id;
                 return (
                   <button
-                    key={t.id}
+                    key={theme.id}
                     type="button"
                     onClick={(e) => {
                       blurOnClick(e);
-                      setThemeId(t.id);
+                      setThemeId(theme.id);
                     }}
                     className={`p-2.5 rounded-2xl border text-left transition ${
                       active
@@ -284,9 +291,9 @@ export function CustomizeStudio() {
                         : 'bg-white/5 border-white/10 hover:bg-white/10'
                     }`}
                   >
-                    <div className={`h-2.5 w-full rounded-full bg-gradient-to-r ${t.swatch} mb-1.5`} />
+                    <div className={`h-2.5 w-full rounded-full bg-gradient-to-r ${theme.swatch} mb-1.5`} />
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-white">{t.name}</span>
+                      <span className="text-xs font-extrabold text-white">{theme.name}</span>
                       {active && <Check className="w-3.5 h-3.5 text-cyan-300" />}
                     </div>
                   </button>
@@ -379,6 +386,24 @@ export function CustomizeStudio() {
             </div>
 
             <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-200">{t('Keyboard layout')}</div>
+              <div role="group" aria-label={t('Keyboard layout')} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {KEYBOARD_LAYOUT_IDS.map((id) => (
+                  <button key={id} type="button" className="studio-tool" aria-pressed={safeLayout === id} onClick={(e) => { blurOnClick(e); setKeyboardLayout(id); }}>
+                    {KEYBOARD_LAYOUTS[id].name}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-300">{t('Choose the layout your computer uses. It changes the keys shown on screen and the finger guide.')}</p>
+              <div className="text-xs font-bold text-slate-200">{t('Menu language')}</div>
+              <div role="group" aria-label={t('Menu language')} className="grid grid-cols-2 gap-2">
+                <button type="button" className="studio-tool" aria-pressed={language === 'en'} onClick={(e) => { blurOnClick(e); setUiLanguage('en'); }}>English</button>
+                <button type="button" lang="tr" className="studio-tool" aria-pressed={language === 'tr'} onClick={(e) => { blurOnClick(e); setUiLanguage('tr'); }}>Türkçe</button>
+              </div>
+              <p className="text-xs text-slate-300">{t('Menus and coaching follow this. Lesson texts stay in English.')}</p>
+            </div>
+
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-slate-300">Switch Sound &amp; Volume ({safeVol}%)</span>
                 <button
@@ -437,10 +462,13 @@ export function CustomizeStudio() {
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {AVATARS.map((ico) => (
+                {AVATARS.map(({ id: ico, label }) => (
                   <button
                     key={ico}
                     type="button"
+                    aria-label={label}
+                    aria-pressed={safeAvatar === ico}
+                    title={label}
                     onClick={(e) => {
                       blurOnClick(e);
                       setProfile(nameInput || safeName, ico);
@@ -451,7 +479,7 @@ export function CustomizeStudio() {
                         : 'bg-white/5 border-white/10 hover:bg-white/10'
                     }`}
                   >
-                    <StudioText text={String(ico ?? "")}/>
+                    <StudioIcon name={ico}/>
                   </button>
                 ))}
               </div>

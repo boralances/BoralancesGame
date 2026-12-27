@@ -1,6 +1,6 @@
 'use client';
 
-import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
+import {StudioIcon} from '@/components/icons/StudioIcons';
 import React, { useEffect } from 'react';
 import Link from 'next/link';
 import {
@@ -45,7 +45,7 @@ export function DuoRightRail() {
   const safeOs = hydrated ? osMode : 'windows';
   const safeSound = hydrated ? soundEnabled : true;
   const safeBossesSlain = hydrated ? (defeatedBossIds ?? []).length : 0;
-  const safeAvatar = hydrated ? avatarIcon : '⚡';
+  const safeAvatar = hydrated ? avatarIcon : 'bolt';
   const safeName = hydrated ? avatarName : 'Creator';
   const safeMascot = hydrated ? mascotSkin || '🦉' : '🦉';
   const safeGems = hydrated ? gems ?? 150 : 150;
@@ -128,7 +128,7 @@ export function DuoRightRail() {
           <div>
             <div className="text-sm font-extrabold text-white">{rank.title}</div>
             <div className="text-xs text-slate-200">
-              <StudioText text={String(safeAvatar ?? "")}/> {safeName} • <StudioIcon name="sword"/> {safeBossesSlain} Bosses Slain
+              <StudioIcon name={safeAvatar}/> {safeName} • <StudioIcon name="sword"/> {safeBossesSlain} Bosses Slain
             </div>
           </div>
         </div>

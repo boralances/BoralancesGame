@@ -1,8 +1,19 @@
 'use client';
 import React,{useEffect,useRef,useState} from 'react';
-import {measureMotion,keyGrid,fingertips,keyboard,type Point,type Tip} from './fingers';
+import type {KeyboardLayoutId} from '@/lib/keyboardLayouts';
+import {fingerName,fingertips,hoverReading,keyOutlines,keyboard,measureMotion,printedKey,type Hover,type Point,type Tip} from './fingers';
 
-export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
+const CORNERS=['q','p','z','/'];
+interface HandCameraProps{
+ send:(tips:Tip[])=>void;
+ /** The layout printed on the keyboard, for the letters over the video. */
+ layout?:KeyboardLayoutId;
+ t?:(text:string)=>string;
+}
+
+export function HandCamera({send,layout='ansi',t=text=>text}:HandCameraProps) {
+ const [hover,setHover]=useState<Hover>();
+ const hovered=useRef<Hover|undefined>(undefined);
  const [front,flip]=useState(false);
  const [retry,restart]=useState(0);
  const [grid,toggle]=useState(true);
@@ -53,6 +64,8 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
              until=now+240;
              highlight({dot:strongest.dot,name:strongest.finger==='thumb'?strongest.side+' thumb':strongest.finger.replace('-',' ')});
            }else if(now>until||!tips.length)highlight({name:''});
+           hovered.current=hoverReading(tips,hovered.current);
+           setHover(hovered.current);
            draw(hands.flatMap(h=>[4,8,12,16,20].map(i=>h[i])));
            emit.current(tips.map(({x,y,side,finger,motion})=>({x,y,side,finger,motion:motion??0})));
            status(!keyboard(calibration.current)?'Calibrate the keyboard below':tips.length?'Tracking '+tips.length+' fingertips':'Waiting for hands');
@@ -66,7 +79,7 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
      if(!stop)status(err.name==='NotAllowedError'?'Allow camera access in your browser settings, then retry.':err.name==='NotFoundError'?'No camera found. Connect a camera and retry.':err.name==='NotReadableError'?'Camera busy. Close other camera apps and retry.':'Could not start tracking. Check the connection and retry.');
      cleanup();
    });
-   const invalidate=()=>{draw([]);emit.current([]);setPoints([])};
+   const invalidate=()=>{setHover(undefined);draw([]);emit.current([]);setPoints([])};
    const visibility=()=>{if(document.hidden)emit.current([])};
    window.addEventListener('orientationchange',invalidate);
    document.addEventListener('visibilitychange',visibility);
@@ -77,11 +90,13 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
    };
  },[front,retry]);
  function reset(){
-   setPoints([]);draw([]);emit.current([]);status('Starting camera...');
+   setPoints([]);draw([]);setHover(undefined);emit.current([]);status('Starting camera…');
  }
  const valid=keyboard(points);
+ const corners=CORNERS.map(key=>printedKey(key,layout));
+ const outlines=grid?keyOutlines(points):[];
+ const inVideo=(p:Point)=>p.x*100+' '+p.y*100;
  return <div className="space-y-2 text-sm">
-   <p>Mount the phone above a QWERTY keyboard with the number row at the top. Keep the keys and both hands in view.</p>
    <div className="relative mx-auto max-w-lg">
      <video ref={video} className="w-full rounded-xl bg-black" autoPlay playsInline muted
        onPointerDown={e=>{
@@ -89,27 +104,36 @@ export function HandCamera({send}:{send:(tips:Tip[])=>void}) {
          const b=e.currentTarget.getBoundingClientRect();
          setPoints([...points,{x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}]);
        }}/>
-     {grid&&keyGrid(points).map(p=><span key={p.key} aria-hidden="true" className="absolute pointer-events-none" style={{
-       width:7,height:7,background:'#ffffffa8',border:'1px solid #123',borderRadius:20,left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
-     }}/>)}
+     <svg data-testid="key-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style={{position:'absolute',inset:0,width:'100%',height:'100%',maxWidth:'none',margin:0,borderRadius:0,pointerEvents:'none'}}>
+       {outlines.map(({key,corners:c})=><polygon key={key} points={c.map(inVideo).join(' ')} vectorEffect="non-scaling-stroke"
+         fill={hover?.key===key?'#fbbf2466':'#0b14222e'} stroke={hover?.key===key?'#fbbf24':'#e2f5ffb0'} strokeWidth={hover?.key===key?2.5:1}/>)}
+       {points.length>1&&<polygon points={(points.length===4?[points[0],points[1],points[3],points[2]]:points).map(inVideo).join(' ')}
+         vectorEffect="non-scaling-stroke" fill="none" stroke={points.length<4||valid?'#fbbf24':'#fb7185'} strokeWidth="2.5" strokeLinejoin="round"/>}
+     </svg>
+     {outlines.map(({key,corners:c})=>key!==' '&&!CORNERS.includes(key)&&<span key={key} aria-hidden="true" className="absolute pointer-events-none" style={{
+       border:0,font:'600 10px system-ui',color:'#fff',textShadow:'0 1px 2px #000',left:(c[0].x+c[2].x)*50+'%',top:(c[0].y+c[2].y)*50+'%',transform:'translate(-50%,-50%)'
+     }}>{printedKey(key,layout)}</span>)}
      {[...points,...dots].map((p,i)=><span key={i} className="absolute pointer-events-none rounded-full border border-black" style={{
        display:'grid',placeItems:'center',font:'bold 11px system-ui',color:'#071728',boxShadow:i-points.length===active.dot?'0 0 0 5px #ffbf24,0 0 18px #ffbf24':'none',width:19,height:19,background:i<points.length?'#fbbf24':'#5eead4',left:p.x*100+'%',top:p.y*100+'%',transform:'translate(-50%,-50%)'
-     }}>{i<points.length?['Q','P','Z','/'][i]:['T','I','M','R','P'][(i-points.length)%5]}</span>)}
+     }}>{i<points.length?corners[i]:['T','I','M','R','P'][(i-points.length)%5]}</span>)}
    </div>
    {valid&&<div style={{background:'#102337',padding:'12px 16px',borderRadius:14,border:'1px solid #365069'}}>
-     <strong style={{color:active.name?'#fcd34d':'#5eead4'}}>{active.name?'Moving: '+active.name:'Live motion'}</strong>
+     <strong data-testid="hover-readout" style={{color:active.name?'#fcd34d':'#5eead4',fontSize:17}}>{hover?`${t('Hovering')}: ${printedKey(hover.key,layout)} · ${fingerName(hover.tip)}`:`${t('Hovering')}: –`}</strong>
      <p style={{fontSize:13,color:'#d0dfed'}}>Rest your hands, then tap one key. Gold marks movement. The lesson confirms the pressed key.</p>
    </div>}
    <p role="status" className="text-teal-200">{message}</p>
    <div className="flex flex-wrap gap-2">
-     <button className="studio-tool" onClick={()=>{reset();flip(v=>!v)}}>Switch camera</button>
+     <span role="group" aria-label="Camera" style={{display:'inline-flex',gap:4}}>
+       {[false,true].map(side=><button key={String(side)} className="studio-tool" aria-pressed={front===side} style={front===side?{outline:'2px solid #5eead4',outlineOffset:-2}:undefined}
+         onClick={()=>{if(front!==side){reset();flip(side)}}}>{t(side?'Front camera':'Rear camera')}</button>)}
+     </span>
      <button className="studio-tool" onClick={()=>{reset();restart(v=>v+1)}}>Retry camera</button>
      {valid&&<button className="studio-tool" onClick={()=>toggle(v=>!v)}>{grid?'Hide':'Show'} key grid</button>}
      {points.length>0&&<button className="studio-tool" onClick={()=>{send([]);setPoints(p=>p.slice(0,-1))}}>Undo point</button>}
    </div>
-   {valid&&grid&&<p>White dots should sit near key centers. Recalibrate if the camera moves or the dots drift.</p>}
+   {valid&&grid&&<p>Each letter should sit on its key. Recalibrate if the camera moves or the outlines drift.</p>}
    {dots.length>0&&<p>T Thumb / I Index / M Middle / R Ring / P Pinky</p>}
-   <div className="flex flex-wrap gap-3 items-center"><strong>{points.length<4?'Tap the center of '+['Q','P','Z','the tenth key starting at Z (US / or Turkish .)'][points.length]+' in the video':valid?'Calibration complete':'Perspective too steep. Level the phone and retry.'}</strong>
+   <div className="flex flex-wrap gap-3 items-center"><strong>{points.length<4?'Tap the center of '+[corners[0],corners[1],corners[2],`the tenth key starting at ${corners[2]} (${corners[3]})`][points.length]+' in the video':valid?t('Calibration complete'):'Perspective too steep. Level the phone and retry.'}</strong>
    <button className="studio-tool" onClick={()=>{setPoints([]);send([])}}>Recalibrate</button></div>
  </div>
 }

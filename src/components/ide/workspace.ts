@@ -25,7 +25,7 @@ const EXTENSIONS: Record<CodingLanguage, Record<string, string>> = {
   cpp: { cpp: 'cpp' },
 };
 const MAX_NAME = 40;
-const MAX_FILES = 20;
+export const MAX_FILES = 20;
 const MAX_CONTENT = 500_000;
 
 const extensionOf = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
