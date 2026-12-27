@@ -6,6 +6,8 @@ import { ChevronDown, ChevronUp, Keyboard, Mouse } from 'lucide-react';
 import { keyboardRows, type KeyDef } from './keyboardLayout';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { OVERDRIVE_COMBO, playKeyClick } from '@/lib/audio';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { LayoutSelect } from './LayoutSelect';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { TouchKeys } from './TouchKeys';
@@ -129,47 +131,32 @@ export function MechanicalKeyboard({
   const modifierSet = new Set(modifierCodes);
 
   return (
-    <div className="w-full shrink-0 border-t border-white/10 bg-[#080c18]/90 backdrop-blur-xl px-3 py-1.5 select-none">
-      <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between mb-1">
-          <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400">
-            <Keyboard className="w-3.5 h-3.5 text-cyan-400" />
+    <div className="w-full shrink-0 select-none border-t border-line-subtle bg-surface-1 px-3 py-2">
+      <div className="mx-auto max-w-5xl">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-ink-2">
+            <Keyboard className="size-4 text-ink-3" aria-hidden="true" />
             <span>Keyboard</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/5 text-[10px] font-mono text-slate-300 border border-white/10">
-              {safeOsMode === 'mac' ? 'macOS' : 'Win / Linux'}
-            </span>
+            <span className="ui-micro hidden sm:inline">{safeOsMode === 'mac' ? 'macOS' : 'Win / Linux'}</span>
             <LayoutSelect />
           </div>
 
           <div className="flex items-center gap-2">
             {overdrive && <span className="kc-overdrive-label">5x OVERDRIVE</span>}
-            {mouseAction && (
-              <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold">
-                <Mouse className="w-3 h-3 text-cyan-300" />
-                <span>{mouseAction}</span>
-              </div>
-            )}
-            <button
-              type="button"
+            {mouseAction && <Badge tone="info" icon={<Mouse aria-hidden="true" />}>{mouseAction}</Badge>}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={!safeCollapsed}
+              className="aria-expanded:border-transparent aria-expanded:bg-transparent aria-expanded:text-ink-2 max-md:hidden"
+              icon={safeCollapsed ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
               onClick={(e) => {
                 blurOnClick(e);
                 toggleKeyboard();
               }}
-              aria-expanded={!safeCollapsed}
-              className="hidden md:flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition"
             >
-              {safeCollapsed ? (
-                <>
-                  <ChevronUp className="w-3.5 h-3.5" />
-                  Show keys
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  Hide keys
-                </>
-              )}
-            </button>
+              {safeCollapsed ? 'Show keys' : 'Hide keys'}
+            </Button>
           </div>
         </div>
 
@@ -183,74 +170,35 @@ export function MechanicalKeyboard({
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="hidden md:block overflow-hidden"
+              className="hidden overflow-hidden md:block"
               aria-hidden="true"
             >
-              <div
-                data-overdrive={overdrive || undefined}
-                className={`kc-deck liquid-glass rounded-2xl p-2 border ${
-                  safeKeyboardTheme === 'vaporwave'
-                    ? 'bg-[#1a0b2e]/85 border-fuchsia-400/30'
-                    : safeKeyboardTheme === 'carbon'
-                    ? 'bg-[#151210]/90 border-orange-400/30'
-                    : safeKeyboardTheme === 'mint'
-                    ? 'bg-[#071a16]/90 border-emerald-400/30'
-                    : 'bg-[#0d1324]/80 border-white/12'
-                }`}
-              >
+              <div data-overdrive={overdrive || undefined} data-skin={safeKeyboardTheme} className="kc-deck key-deck">
                 <div ref={deck} className="flex flex-col gap-1">
                   {rows.map((row, rowIdx) => (
-                    <div key={rowIdx} className="flex gap-1 w-full">
+                    <div key={rowIdx} className="flex w-full gap-1">
                       {row.map((key) => {
                         const isPressed =
                           pressedCodes.has(key.code) ||
                           (key.code === 'Digit1' && pressedCodes.has('Numpad1')) ||
                           (key.code === 'Digit3' && pressedCodes.has('Numpad3')) ||
                           (key.code === 'Digit7' && pressedCodes.has('Numpad7'));
-                        const isTarget = targetSet.has(key.code);
-                        const isModTarget = modifierSet.has(key.code);
                         const isWrong = shakingCode === key.code;
-                        const label =
-                          safeOsMode === 'mac' && key.macLabel ? key.macLabel : key.winLabel;
-
-                        let keyClasses =
-                          safeKeyboardTheme === 'vaporwave'
-                            ? 'bg-fuchsia-950/75 border-purple-950 text-fuchsia-100 border-t-fuchsia-300/20'
-                            : safeKeyboardTheme === 'carbon'
-                            ? 'bg-stone-800/90 border-stone-950 text-amber-100 border-t-orange-300/20'
-                            : safeKeyboardTheme === 'mint'
-                            ? 'bg-emerald-950/80 border-slate-950 text-emerald-100 border-t-emerald-300/20'
-                            : 'bg-slate-800/90 border-slate-950 text-slate-200 border-t-white/15';
-                        if (isWrong) {
-                          keyClasses =
-                            'bg-rose-500/80 border-rose-900 text-white shadow-[0_0_14px_rgba(244,63,94,0.85)] animate-micro-shake';
-                        } else if (isTarget) {
-                          keyClasses =
-                            'bg-gradient-to-b from-cyan-400/90 to-emerald-500/90 border-emerald-900 text-slate-950 font-extrabold shadow-[0_0_16px_rgba(34,211,238,0.65)]';
-                        } else if (isModTarget) {
-                          keyClasses =
-                            'bg-gradient-to-b from-amber-400/85 to-orange-500/85 border-orange-900 text-slate-950 font-extrabold shadow-[0_0_14px_rgba(251,191,36,0.55)]';
-                        } else if (isPressed) {
-                          keyClasses =
-                            'bg-cyan-500/35 border-cyan-900 text-cyan-100 shadow-[0_0_12px_rgba(56,189,248,0.45)]';
-                        }
-
+                        const state = isWrong ? 'wrong'
+                          : targetSet.has(key.code) ? 'target'
+                          : modifierSet.has(key.code) ? 'modifier'
+                          : isPressed ? 'pressed'
+                          : undefined;
                         return (
                           <div
                             key={key.code}
                             data-code={key.code}
                             data-pressed={isPressed}
-                            style={{ flex: key.width ?? 1 }}
-                            className={`kc-key relative h-7 sm:h-8 rounded-md border border-b-[3px] flex items-center justify-center font-mono text-[10px] sm:text-[11px] leading-none ${keyClasses}`}
+                            data-state={state}
+                            style={{ flex: `${key.width ?? 1} 1 0` }}
+                            className={`kc-key key-cap ${isWrong ? 'animate-micro-shake' : ''}`}
                           >
-                            {(isTarget || isModTarget) && !isPressed && (
-                              <span
-                                className={`pointer-events-none absolute inset-0 rounded-md ring-2 ${
-                                  isTarget ? 'ring-cyan-300/75' : 'ring-amber-300/75'
-                                } animate-pulse`}
-                              />
-                            )}
-                            <span className="truncate px-0.5">{label}</span>
+                            {safeOsMode === 'mac' && key.macLabel ? key.macLabel : key.winLabel}
                           </div>
                         );
                       })}

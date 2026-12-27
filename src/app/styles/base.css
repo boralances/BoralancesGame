@@ -1,0 +1,41 @@
+/* Element defaults */
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink);
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+  transition: background-color 300ms ease;
+}
+
+/* Small text never goes under 12px, and faint greys stay readable on every surface. */
+body :is(.text-\[9px\], .text-\[10px\], .text-\[11px\]) { font-size: 0.75rem; line-height: 1.4; }
+body :is(.text-slate-500, .text-zinc-500, .text-gray-500) { color: var(--ink-3); }
+
+.font-mono, kbd, code, pre, time, output, progress, td, input[type="number"] { font-variant-numeric: tabular-nums; }
+
+button:not(:disabled), select, summary { cursor: pointer; }
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+/* React Flow removes the outline from its nodes and wires. */
+:root .react-flow__node.selectable:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; border-radius: 12px; }
+:root .react-flow__edge.selectable:focus-visible .react-flow__edge-path { stroke: var(--border-focus) !important; stroke-width: 5px !important; }
+
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(148, 163, 184, 0.5); }
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::after, *::before { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

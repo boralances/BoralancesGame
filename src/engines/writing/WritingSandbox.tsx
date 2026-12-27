@@ -1,17 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bold,
-  CheckCircle2,
-  Code,
-  Gauge,
-  Italic,
-  PenTool,
-  RotateCcw,
-  Send,
-  Sparkles,
-} from 'lucide-react';
+import { Bold, CheckCircle2, Circle, Code, Gauge, Italic, RotateCcw, Send } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import {
   evaluateCriterion,
   type WritingChallengeConfig,
@@ -29,13 +22,19 @@ interface WritingSandboxProps {
 
 const DEFAULT_CONFIG: WritingChallengeConfig = {
   mode: 'compose',
-  title: 'Free Writing & Copycraft Studio',
-  genre: 'Creative & Tech Writing',
+  title: 'Free writing',
+  genre: 'Creative and technical writing',
   starterText: '',
   prompt:
     'Practice crisp technical docs, game narrative dialogue, or Markdown formatting. Try Bold (Ctrl/⌘+B), Italic (Ctrl/⌘+I), or Inline Code (Ctrl/⌘+K).',
   criteria: [],
 };
+
+const FORMATS = [
+  { label: 'Bold', mark: '**', key: 'B', Icon: Bold },
+  { label: 'Italic', mark: '*', key: 'I', Icon: Italic },
+  { label: 'Code', mark: '`', key: 'K', Icon: Code },
+];
 
 export default function WritingSandbox({
   initialConfig,
@@ -193,61 +192,37 @@ export default function WritingSandbox({
     }
   };
 
+  const reset = () => {
+    setText(config.starterText ?? '');
+    setSubmitted(false);
+    startTimeRef.current = null;
+    textareaRef.current?.focus();
+  };
+
   return (
-    <div className="w-full h-full flex flex-col bg-[#0a0e1a] p-3 sm:p-5 overflow-y-auto">
-      <div className="max-w-4xl w-full mx-auto flex-1 flex flex-col gap-3">
-        {/* Writing Studio Header */}
-        <div className="liquid-glass rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+    <div className="flex h-full w-full flex-col overflow-y-auto bg-canvas p-4 sm:p-6">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="ui-eyebrow">{config.genre}</p>
+            <h2 className="ui-title mt-0.5">{config.title}</h2>
+          </div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-lg bg-pink-500/20 border border-pink-400/40 text-pink-200 text-xs font-extrabold flex items-center gap-1.5">
-              <PenTool className="w-3.5 h-3.5" />
-              {config.genre}
-            </span>
-            <span className="text-xs font-bold text-slate-200">{config.title}</span>
+            <Badge icon={<Gauge aria-hidden="true" />}>{metrics.wpm} WPM</Badge>
+            <Badge>{config.mode === 'typing' ? `${metrics.accuracy}% accuracy` : `${metrics.wordCount} words`}</Badge>
+            <IconButton label="Reset draft" side="end" outline onClick={reset}>
+              <RotateCcw aria-hidden="true" />
+            </IconButton>
           </div>
+        </header>
 
-          <div className="flex items-center gap-2 text-xs font-mono">
-            <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-cyan-200 flex items-center gap-1">
-              <Gauge className="w-3.5 h-3.5" />
-              {metrics.wpm} WPM
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-emerald-300">
-              {config.mode === 'typing' ? `${metrics.accuracy}% Acc` : `${metrics.wordCount} words`}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                setText(config.starterText ?? '');
-                setSubmitted(false);
-                startTimeRef.current = null;
-                textareaRef.current?.focus();
-              }}
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition"
-              title="Reset Draft"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Mode 1: Real-Time Character-by-Character Typing Sprint */}
         {config.mode === 'typing' && config.targetText && (
-          <div
-            onClick={() => textareaRef.current?.focus()}
-            className="liquid-glass-strong rounded-3xl p-5 sm:p-7 flex-1 flex flex-col justify-between gap-4 border-pink-400/30 cursor-text"
-          >
-            <div className="font-mono text-lg sm:text-2xl leading-relaxed tracking-wide break-words select-none">
+          <div onClick={() => textareaRef.current?.focus()} className="ui-card flex flex-1 cursor-text flex-col justify-between gap-6 p-5 sm:p-7">
+            <div className="select-none break-words font-mono text-lg leading-relaxed sm:text-2xl">
               {config.targetText.split('').map((char, idx) => {
-                let cls = 'text-slate-500';
-                if (idx < text.length) {
-                  cls =
-                    text[idx] === char
-                      ? 'text-emerald-300'
-                      : 'text-rose-200 bg-rose-500/45 rounded px-0.5';
-                } else if (idx === text.length) {
-                  cls = 'text-cyan-100 bg-cyan-500/35 border-b-2 border-cyan-300 rounded-xs';
-                }
+                let cls = 'text-ink-3';
+                if (idx < text.length) cls = text[idx] === char ? 'text-ok' : 'rounded-sm bg-bad-soft text-bad underline';
+                else if (idx === text.length) cls = 'rounded-sm bg-accent text-accent-ink';
                 return (
                   <span key={idx} className={cls}>
                     {char}
@@ -259,134 +234,91 @@ export default function WritingSandbox({
             <div className="space-y-2">
               <textarea
                 ref={textareaRef}
+                aria-label="Type the phrase"
                 value={text}
                 onChange={(e) => handleChange(e.target.value)}
                 rows={2}
                 spellCheck={false}
-                placeholder="Start typing the exact phrase above..."
-                className="w-full rounded-2xl bg-black/45 border border-white/15 px-4 py-3 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60 resize-none"
+                placeholder="Type the phrase above"
+                className="ui-input resize-none font-mono"
               />
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <div className="ui-micro flex items-center justify-between gap-3">
                 <span>
-                  Progress: {Math.min(text.length, config.targetText.length)} /{' '}
-                  {config.targetText.length} chars
+                  {Math.min(text.length, config.targetText.length)} / {config.targetText.length} characters
                 </span>
-                <span className="text-cyan-300">
-                  {metrics.nextChar
-                    ? `Next key: "${metrics.nextChar === ' ' ? 'Space' : metrics.nextChar}"`
-                    : 'Complete!'}
+                <span className="text-accent-text">
+                  {metrics.nextChar ? `Next key: ${metrics.nextChar === ' ' ? 'Space' : metrics.nextChar}` : 'Complete'}
                 </span>
               </div>
             </div>
           </div>
         )}
 
-        {/* Mode 2: Interactive Compose & Copycraft Studio */}
         {config.mode === 'compose' && (
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3 min-h-0">
-            <div className="lg:col-span-2 liquid-glass-strong rounded-3xl p-4 flex flex-col gap-3 border-pink-400/25">
-              {config.prompt && (
-                <div className="text-xs text-slate-200 bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 flex items-start gap-2">
-                  <Sparkles className="w-4 h-4 text-pink-300 shrink-0 mt-0.5" />
-                  <span>{config.prompt}</span>
-                </div>
-              )}
-
-              {/* Formatting Toolbar */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    wrapSelection('**');
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-xs font-bold text-slate-200 border border-white/10 flex items-center gap-1 transition"
-                >
-                  <Bold className="w-3.5 h-3.5" /> Bold
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    wrapSelection('*');
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-xs font-bold text-slate-200 border border-white/10 flex items-center gap-1 transition"
-                >
-                  <Italic className="w-3.5 h-3.5" /> Italic
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    wrapSelection('`');
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 text-xs font-bold text-slate-200 border border-white/10 flex items-center gap-1 transition"
-                >
-                  <Code className="w-3.5 h-3.5" /> Code
-                </button>
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="ui-card flex flex-col gap-3 p-4 lg:col-span-2">
+              {config.prompt && <p className="ui-body">{config.prompt}</p>}
+              <div role="group" aria-label="Formatting" className="flex items-center gap-1">
+                {FORMATS.map(({ label, mark, key, Icon }) => (
+                  <Button
+                    key={label}
+                    variant="ghost"
+                    size="sm"
+                    title={`${label} (Ctrl/⌘ + ${key})`}
+                    icon={<Icon aria-hidden="true" />}
+                    onClick={(e) => {
+                      blurOnClick(e);
+                      wrapSelection(mark);
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
               </div>
-
               <textarea
                 ref={textareaRef}
+                aria-label="Your writing"
                 value={text}
                 onChange={(e) => handleChange(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Write your response here..."
-                className="flex-1 min-h-[120px] w-full rounded-2xl bg-black/45 border border-white/15 p-4 text-sm sm:text-base text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-pink-400/60 resize-none leading-relaxed"
+                placeholder="Write your response here"
+                className="ui-input min-h-[160px] flex-1 resize-none leading-relaxed sm:text-base"
               />
             </div>
 
-            {/* Live Criteria Checklist & Submit */}
-            <div className="liquid-glass rounded-3xl p-4 flex flex-col justify-between gap-3">
-              <div className="space-y-2.5">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-pink-300">
-                  Craft Checklist ({metrics.criteriaMetCount}/{metrics.totalCriteria})
-                </div>
+            <div className="ui-card flex flex-col justify-between gap-4 p-4">
+              <div className="space-y-3">
+                <h3 className="ui-eyebrow">
+                  Checklist {metrics.totalCriteria > 0 && `${metrics.criteriaMetCount}/${metrics.totalCriteria}`}
+                </h3>
                 {metrics.results.length === 0 ? (
-                  <p className="text-xs text-slate-400">
-                    Free sandbox mode — write freely and experiment with Markdown shortcuts.
-                  </p>
+                  <p className="ui-body">Nothing to check here. Write freely and try the formatting shortcuts.</p>
                 ) : (
-                  <div className="space-y-2">
+                  <ul className="space-y-2.5">
                     {metrics.results.map(({ criterion, met }) => (
-                      <div
-                        key={criterion.id}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-2 transition ${
-                          met
-                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                            : 'bg-white/5 border-white/10 text-slate-300'
-                        }`}
-                      >
-                        <CheckCircle2
-                          className={`w-4 h-4 shrink-0 ${
-                            met ? 'text-emerald-400' : 'text-slate-600'
-                          }`}
-                        />
+                      <li key={criterion.id} className={`flex items-start gap-2 text-sm ${met ? 'text-ink' : 'text-ink-2'}`}>
+                        {met ? <CheckCircle2 aria-label="Done" className="mt-0.5 size-4 shrink-0 text-ok" /> : <Circle aria-label="To do" className="mt-0.5 size-4 shrink-0 text-ink-3" />}
                         <span>{criterion.label}</span>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
               </div>
 
               {metrics.totalCriteria > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  className="w-full"
                   disabled={!metrics.allCriteriaMet}
+                  icon={<Send aria-hidden="true" />}
                   onClick={(e) => {
                     blurOnClick(e);
                     setSubmitted(true);
                     emitState(text, true);
                   }}
-                  className={`duo-btn w-full py-2.5 text-xs ${
-                    metrics.allCriteriaMet
-                      ? 'duo-btn-pink'
-                      : 'duo-btn-slate opacity-50 cursor-not-allowed'
-                  }`}
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  {metrics.allCriteriaMet ? 'Submit Writing' : 'Complete Checklist First'}
-                </button>
+                  {metrics.allCriteriaMet ? 'Submit writing' : 'Finish the checklist first'}
+                </Button>
               )}
             </div>
           </div>

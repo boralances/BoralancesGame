@@ -1,15 +1,18 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Minus, Plus, Trash2 } from 'lucide-react';
 import type { BlockInstruction } from '@/engines/world3d/commandCompiler';
 import { moveItem } from '@/engines/world3d/blockProgram';
-import { commandLabel, commandTone } from '@/engines/world3d/commands';
+import { commandLabel } from '@/engines/world3d/commands';
+import { commandIcon, commandVars } from './commandStyle';
 
 const MAX_REPEAT = 8;
 /** Dragging this close to the edge of the scroll area scrolls it. */
 const SCROLL_EDGE = 40;
 const SCROLL_STEP = 7;
+/** Space kept between the running block and the edge of the scroll area. */
+const REVEAL_GAP = 12;
 
 interface BlockListProps {
   blocks: BlockInstruction[];
@@ -23,6 +26,9 @@ interface Drag {
   from: number;
   to: number;
   shift: number;
+  /** Where each row rests, from the top of the list. */
+  tops: number[];
+  height: number;
 }
 
 interface Grab {
@@ -37,10 +43,22 @@ interface Grab {
   frame: number;
 }
 
+const scrolls = (element: HTMLElement) => /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1;
+
 function scrollerOf(element: HTMLElement): HTMLElement | null {
-  for (let p = element.parentElement; p; p = p.parentElement)
-    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p;
+  for (let p = element.parentElement; p; p = p.parentElement) if (scrolls(p)) return p;
   return null;
+}
+
+/** Shows a row with the least scrolling. Stops at the panel, so the 3D view never moves away. */
+function reveal(row: HTMLElement) {
+  for (let p = row.parentElement; p; p = p.parentElement) {
+    if (scrolls(p)) {
+      const box = p.getBoundingClientRect(), at = row.getBoundingClientRect();
+      p.scrollTop += Math.min(0, at.top - box.top - REVEAL_GAP) + Math.max(0, at.bottom - box.bottom + REVEAL_GAP);
+    }
+    if (p.matches('.quest-panel')) return;
+  }
 }
 
 /** The block program. Blocks reorder by dragging the grip, by the arrow buttons, or with arrow keys on the grip. */
@@ -59,6 +77,11 @@ export function BlockList({ blocks, activeIndex, failed, onChange }: BlockListPr
   }, [blocks]);
   useEffect(() => () => cancelAnimationFrame(grab.current?.frame ?? 0), []);
 
+  useLayoutEffect(() => {
+    const row = grab.current ? undefined : list.current?.children[activeIndex];
+    if (row) reveal(row as HTMLElement);
+  }, [activeIndex]);
+
   const move = (from: number, to: number) => {
     const target = Math.max(0, Math.min(blocks.length - 1, to));
     if (target === from) return;
@@ -73,7 +96,7 @@ export function BlockList({ blocks, activeIndex, failed, onChange }: BlockListPr
     const center = held.centers[held.from] + shift;
     const to = held.centers.filter((c, i) => i !== held.from && c < center).length;
     held.to = to;
-    setDrag((old) => (old && old.to === to && old.shift === shift ? old : { from: held.from, to, shift }));
+    setDrag((old) => old && { ...old, to, shift });
   };
 
   const autoScroll = () => {
@@ -101,13 +124,14 @@ export function BlockList({ blocks, activeIndex, failed, onChange }: BlockListPr
     if (e.button !== 0 || !list.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const scroller = scrollerOf(e.currentTarget);
+    const rows = [...list.current.children] as HTMLElement[];
     grab.current = {
       pointerId: e.pointerId,
       from,
       to: from,
       startY: e.clientY,
       y: e.clientY,
-      centers: [...list.current.children].map((row) => {
+      centers: rows.map((row) => {
         const box = row.getBoundingClientRect();
         return box.top + box.height / 2;
       }),
@@ -116,7 +140,7 @@ export function BlockList({ blocks, activeIndex, failed, onChange }: BlockListPr
       frame: 0,
     };
     grab.current.frame = requestAnimationFrame(autoScroll);
-    setDrag({ from, to: from, shift: 0 });
+    setDrag({ from, to: from, shift: 0, tops: rows.map((row) => row.offsetTop), height: rows[from].offsetHeight });
   };
 
   const onGripKey = (e: React.KeyboardEvent, index: number, id: string) => {
@@ -145,37 +169,32 @@ export function BlockList({ blocks, activeIndex, failed, onChange }: BlockListPr
     return 0;
   };
 
-  const small = 'grid place-items-center w-7 h-7 rounded-lg bg-black/30 hover:bg-white/20 disabled:opacity-35';
   return (
     <>
-      <ol ref={list} className="space-y-1.5" aria-label="Your program">
+      <ol ref={list} className="relative space-y-1.5" aria-label="Your program">
         {blocks.map((block, index) => {
           const label = commandLabel(block.type);
+          const Icon = commandIcon(block.type);
           const count = block.count ?? 1;
           const held = drag?.from === index;
-          const active = activeIndex === index;
+          const state = activeIndex !== index ? undefined : failed ? 'failed' : 'active';
           return (
             <li
               key={block.id}
               data-guide={'block-' + index}
-              className={`flex items-center gap-1.5 rounded-xl border pl-1 pr-1.5 py-1 text-xs font-bold ${commandTone(block.type)} ${
-                active ? (failed ? 'outline-2 outline-rose-400' : 'outline-2 outline-cyan-300') : ''
-              } ${held ? 'relative z-10 shadow-xl bg-slate-800' : drag ? 'transition-transform duration-150' : ''}`}
-              style={
-                held
-                  ? { transform: `translateY(${drag.shift}px)` }
-                  : drag
-                    ? { transform: `translateY(calc(${stepAside(index)} * (100% + 0.375rem)))` }
-                    : active
-                      ? { background: failed ? '#5b1a2b' : '#164e63' }
-                      : undefined
-              }
+              data-state={held ? 'held' : state}
+              aria-current={state ? 'step' : undefined}
+              className={`quest-block ${drag && !held ? 'transition-transform duration-150' : ''}`}
+              style={{
+                ...commandVars(block.type),
+                transform: held ? `translateY(${drag.shift}px)` : drag ? `translateY(calc(${stepAside(index)} * (100% + 6px)))` : undefined,
+              }}
             >
               <button
                 type="button"
                 data-grip={block.id}
                 aria-label={`Move block ${index + 1}, ${label}. Drag, or press the up and down arrow keys.`}
-                className="grid place-items-center w-8 h-9 rounded-lg cursor-grab active:cursor-grabbing hover:bg-white/10 touch-none select-none"
+                className="quest-grip"
                 onPointerDown={(e) => onGripDown(e, index)}
                 onPointerMove={(e) => {
                   if (grab.current?.pointerId !== e.pointerId) return;
@@ -186,37 +205,40 @@ export function BlockList({ blocks, activeIndex, failed, onChange }: BlockListPr
                 onPointerCancel={() => finish(false)}
                 onKeyDown={(e) => onGripKey(e, index, block.id)}
               >
-                <GripVertical className="w-4 h-4" aria-hidden="true" />
+                <GripVertical aria-hidden="true" />
+                <span className="ui-num">{index + 1}</span>
               </button>
-              <span className="flex-1 min-w-0 truncate">
-                <span className="font-mono text-slate-300">{index + 1}</span> {label}
-              </span>
-              <span role="group" aria-label={`Repeats for block ${index + 1}`} className="flex items-center gap-0.5 font-mono">
-                <button type="button" className={small} disabled={count <= 1} aria-label="Repeat less" onClick={() => setCount(block.id, -1)}>
-                  <Minus className="w-3 h-3" aria-hidden="true" />
+              <span className="quest-command-icon"><Icon aria-hidden="true" /></span>
+              <span className="min-w-0 flex-1 text-sm font-semibold leading-tight text-ink">{label}</span>
+              <span role="group" aria-label={`Repeats for block ${index + 1}`} data-many={count > 1} className="quest-stepper">
+                <button type="button" disabled={count <= 1} aria-label="Repeat less" onClick={() => setCount(block.id, -1)}>
+                  <Minus aria-hidden="true" />
                 </button>
-                <span className="w-6 text-center">×{count}</span>
-                <button type="button" className={small} disabled={count >= MAX_REPEAT} aria-label="Repeat more" onClick={() => setCount(block.id, 1)}>
-                  <Plus className="w-3 h-3" aria-hidden="true" />
+                <span className="ui-num">×{count}</span>
+                <button type="button" disabled={count >= MAX_REPEAT} aria-label="Repeat more" onClick={() => setCount(block.id, 1)}>
+                  <Plus aria-hidden="true" />
                 </button>
               </span>
-              <button type="button" className={small} disabled={index === 0} aria-label={`Move block ${index + 1} up`} onClick={() => move(index, index - 1)}>
-                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button type="button" className={small} disabled={index === blocks.length - 1} aria-label={`Move block ${index + 1} down`} onClick={() => move(index, index + 1)}>
-                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              <span className="quest-nudge">
+                <button type="button" disabled={index === 0} aria-label={`Move block ${index + 1} up`} onClick={() => move(index, index - 1)}>
+                  <ChevronUp aria-hidden="true" />
+                </button>
+                <button type="button" disabled={index === blocks.length - 1} aria-label={`Move block ${index + 1} down`} onClick={() => move(index, index + 1)}>
+                  <ChevronDown aria-hidden="true" />
+                </button>
+              </span>
               <button
                 type="button"
-                className={`${small} hover:bg-rose-500/40`}
+                className="ui-icon-btn hover:text-bad!"
                 aria-label={`Delete block ${index + 1}, ${label}`}
                 onClick={() => onChange((prev) => prev.filter((b) => b.id !== block.id))}
               >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <Trash2 aria-hidden="true" />
               </button>
             </li>
           );
         })}
+        {drag && <li aria-hidden="true" className="quest-drop" style={{ top: drag.tops[drag.to], height: drag.height }} />}
       </ol>
       <p aria-live="polite" className="sr-only">{spoken}</p>
     </>

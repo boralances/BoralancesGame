@@ -18,11 +18,10 @@ export function ModeSwitch({ mode, onChange, detailed, className = '' }: {
 }) {
   const { t } = useLabels();
   return (
-    <div role="group" aria-label="Lesson mode" className={`mode-switch ${className}`} data-detailed={detailed}>
+    <div role="group" aria-label="Lesson mode" className={`${detailed ? 'mode-cards' : 'ui-tabs'} ${className}`}>
       {MODES.map(({ id, label, note }) => (
-        <button key={id} type="button" aria-pressed={mode === id} onClick={() => mode !== id && onChange(id)}>
-          <strong>{t(label)}</strong>
-          {detailed && <span>{t(note)}</span>}
+        <button key={id} type="button" className={detailed ? undefined : 'ui-tab'} aria-pressed={mode === id} onClick={() => mode !== id && onChange(id)}>
+          {detailed ? <><strong>{t(label)}</strong><span>{t(note)}</span></> : t(label)}
         </button>
       ))}
     </div>

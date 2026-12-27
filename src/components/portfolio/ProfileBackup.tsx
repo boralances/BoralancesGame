@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { useGameStore } from '@/store/useGameStore';
 import { inspectProfile } from '@/store/persistence';
+import { Button } from '@/components/ui/Button';
+import { StatusCard } from '@/components/ui/Status';
 import { downloadBlob } from '@/lib/download';
 
 type Notice = { ok: boolean; text: string };
@@ -28,24 +30,24 @@ export function ProfileBackup() {
   };
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-300">
+    <div className="space-y-4">
+      <p className="ui-body">
         Your progress lives in this browser. Export a copy to keep it safe or to move to another device.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="duo-btn duo-btn-slate px-4 py-2.5 text-sm"
+        <Button
+          icon={<Download />}
+          className="max-sm:min-h-10"
           onClick={() => {
             downloadBlob(new Blob([useGameStore.getState().exportProfileJson()], { type: 'application/json' }), 'keycraft-studio-profile.json');
             setNotice({ ok: true, text: 'Saved keycraft-studio-profile.json to your downloads.' });
           }}
         >
-          <Download className="w-4 h-4" /> Export profile
-        </button>
-        <button type="button" className="duo-btn duo-btn-slate px-4 py-2.5 text-sm" onClick={() => input.current?.click()}>
-          <Upload className="w-4 h-4" /> Import profile
-        </button>
+          Export profile
+        </Button>
+        <Button icon={<Upload />} className="max-sm:min-h-10" onClick={() => input.current?.click()}>
+          Import profile
+        </Button>
         <input
           ref={input}
           type="file"
@@ -60,12 +62,12 @@ export function ProfileBackup() {
         />
       </div>
       {pending && (
-        <div role="alertdialog" aria-label="Confirm import" className="rounded-xl border border-amber-300/50 bg-amber-400/10 p-4 space-y-3 text-sm">
+        <StatusCard role="alertdialog" aria-label="Confirm import" tone="warn">
           <p>This file holds {pending.summary}. Importing it replaces the progress in this browser.</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="studio-tool text-amber-200"
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              variant="danger"
+              className="max-sm:min-h-10"
               onClick={() => {
                 const ok = useGameStore.getState().importProfileJson(pending.json);
                 setNotice(ok ? { ok, text: `Imported ${pending.summary}.` } : { ok, text: 'Import failed. Your progress is unchanged.' });
@@ -73,12 +75,12 @@ export function ProfileBackup() {
               }}
             >
               Replace my progress
-            </button>
-            <button type="button" autoFocus className="studio-tool" onClick={() => setPending(null)}>Cancel</button>
+            </Button>
+            <Button autoFocus className="max-sm:min-h-10" onClick={() => setPending(null)}>Cancel</Button>
           </div>
-        </div>
+        </StatusCard>
       )}
-      <p role="status" className={`text-sm font-semibold ${notice?.ok ? 'text-emerald-300' : 'text-rose-200'}`}>{notice?.text}</p>
+      <div role="status">{notice && <StatusCard tone={notice.ok ? 'ok' : 'bad'}>{notice.text}</StatusCard>}</div>
     </div>
   );
 }

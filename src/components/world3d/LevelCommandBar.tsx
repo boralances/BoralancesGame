@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Compass, Footprints, RotateCcw, Sparkles } from 'lucide-react';
+import { Repeat } from 'lucide-react';
 import type { WorldAction } from '@/data/world3dLevels';
-import { CORE_COMMANDS, HELPER_COMMANDS, commandTone, commandLabel } from '@/engines/world3d/commands';
+import { Button } from '@/components/ui/Button';
+import { CORE_COMMANDS, HELPER_COMMANDS, commandLabel } from '@/engines/world3d/commands';
+import { CommandButton } from './CommandButton';
 
 interface LevelCommandBarProps {
   disabled?: boolean;
@@ -13,40 +15,31 @@ interface LevelCommandBarProps {
   onRepeat?: (type: WorldAction) => void;
 }
 
-const catalog = [...HELPER_COMMANDS.filter(c => c.type === 'survey'), ...CORE_COMMANDS, ...HELPER_COMMANDS.filter(c => c.type !== 'survey')];
+const catalog = [...HELPER_COMMANDS.filter((c) => c.type === 'survey'), ...CORE_COMMANDS, ...HELPER_COMMANDS.filter((c) => c.type !== 'survey')];
 
+/** The commands this level needs, and how often the program uses each one. */
 export function LevelCommandBar({ disabled, plan, actions, onAdd, onRepeat }: LevelCommandBarProps) {
   const [tips, showTips] = useState(false);
   const needed = new Set(plan);
-  const pair = plan.find((action, i) => action === plan[i+1]);
+  const pair = plan.find((action, i) => action === plan[i + 1]);
   return (
-    <section id="level-commands" tabIndex={-1} aria-label="Commands" className="quest-commands shrink-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h3 className="font-semibold">Level commands</h3>
-        <button type="button" className="text-teal-200 px-2 py-1" aria-pressed={tips}
-          onClick={() => showTips(!tips)}>{tips ? 'Hide tips' : 'Show tips'}</button>
+    <section id="level-commands" tabIndex={-1} aria-label="Commands" className="shrink-0 space-y-2 outline-none">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="ui-eyebrow">Level commands</h3>
+        <span className="flex gap-1">
+          {pair && onRepeat && (
+            <Button variant="ghost" size="sm" disabled={disabled} icon={<Repeat aria-hidden="true" />} onClick={() => onRepeat(pair)}>
+              Insert {commandLabel(pair).toLowerCase()} twice
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" aria-pressed={tips} onClick={() => showTips(!tips)}>{tips ? 'Hide tips' : 'Show tips'}</Button>
+        </span>
       </div>
       <div className="quest-keys">
-        {catalog.filter(c => needed.has(c.type)).map(({type,label,help}) => {
-          const Icon = CORE_COMMANDS.find(c=>c.type===type)?.icon ??
-            ({survey:Compass, traverse:Footprints, turnAround:RotateCcw} as Partial<Record<WorldAction, typeof Compass>>)[type] ?? Sparkles;
-          const count = actions.filter(a => a === type).length;
-          return (
-            <button key={type} type="button" data-guide={'cmd-' + type} title={help}
-              disabled={disabled} onClick={() => onAdd(type)}
-              className={'rounded-xl border text-left disabled:opacity-50 ' + commandTone(type)}>
-              <span className="flex items-center gap-2 font-semibold">
-                <Icon size={17} className="shrink-0" aria-hidden/>
-                {label}
-                {count > 0 && <span className="ml-auto font-mono text-xs" aria-label={count+' in program'}>×{count}</span>}
-              </span>
-              {tips && <span className="block text-sm mt-1">{help}</span>}
-            </button>
-          );
-        })}
+        {catalog.filter((c) => needed.has(c.type)).map((command) => (
+          <CommandButton key={command.type} command={command} tip={tips} used={actions.filter((a) => a === command.type).length} disabled={disabled} onAdd={onAdd} />
+        ))}
       </div>
-      {pair && onRepeat && <button type="button" disabled={disabled} className="mt-2 text-sky-200 py-1"
-        onClick={()=>onRepeat(pair)}>+ Insert {commandLabel(pair).toLowerCase()} twice</button>}
     </section>
   );
 }

@@ -1,0 +1,135 @@
+/* Design tokens: the only place that names a colour, radius, shadow or type size.
+   The theme sets the canvas and surfaces. ThemeApplier sets --accent-custom when the player picks an accent. */
+
+@theme inline {
+  --font-sans: var(--jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--jetbrains), ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-well: var(--surface-well);
+  --color-line: var(--border-default);
+  --color-line-subtle: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --radius-control: var(--r-control);
+  --radius-card: var(--r-card);
+  --radius-modal: var(--r-modal);
+  --shadow-1: var(--elev-1);
+  --shadow-2: var(--elev-2);
+  --shadow-3: var(--elev-3);
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Aurora, the default theme */
+  --bg-canvas: #080c16;
+  --surface-1: #111827;
+  --surface-2: #1a2336;
+  --surface-3: #1e293e;
+  --surface-well: #0a0f1b;
+  --theme-accent: #38bdf8;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --border-focus: var(--accent, #38bdf8);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --ink: #f3f6fc;
+  --ink-2: #c5d0e2;
+  --ink-3: #a0aec4;
+
+  --ok: #4ade9d;
+  --warn: #fbbf4d;
+  --bad: #fb7f8e;
+  --info: #7cc4ff;
+
+  --r-control: 10px;
+  --r-card: 16px;
+  --r-modal: 22px;
+
+  --elev-1: var(--specular), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --elev-2: var(--specular), 0 10px 28px -12px rgba(0, 0, 0, 0.6);
+  --elev-3: var(--specular), 0 24px 64px -16px rgba(0, 0, 0, 0.78);
+
+  --header-workspace: 52px;
+  --header-hub: 60px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="cyberpunk"] {
+  --bg-canvas: #0b0717;
+  --surface-1: #161027;
+  --surface-2: #211838;
+  --surface-3: #281d43;
+  --surface-well: #0c0719;
+  --theme-accent: #f472b6;
+}
+html[data-theme="matrix"] {
+  --bg-canvas: #050f0a;
+  --surface-1: #0d1b14;
+  --surface-2: #14291e;
+  --surface-3: #183024;
+  --surface-well: #06110b;
+  --theme-accent: #34d399;
+}
+html[data-theme="ember"] {
+  --bg-canvas: #120a08;
+  --surface-1: #1e1411;
+  --surface-2: #2c1e19;
+  --surface-3: #34241e;
+  --surface-well: #130b09;
+  --theme-accent: #fb923c;
+}
+html[data-theme="arctic"] {
+  --bg-canvas: #07111c;
+  --surface-1: #0f1d2c;
+  --surface-2: #182b3f;
+  --surface-3: #1d3249;
+  --surface-well: #08131f;
+  --theme-accent: #7dd3fc;
+}
+
+/* Everything derived from --accent is declared on every element, so a course page or card
+   that sets its own --accent also gets the matching ink, tint and text colours. */
+*, ::before, ::after, ::backdrop {
+  --accent-ink: #07121f;
+  --accent-lift: white;
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, var(--surface-1));
+  --accent-line: color-mix(in srgb, var(--accent) 48%, var(--surface-1));
+  --accent-text: color-mix(in srgb, var(--accent) 72%, white);
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, var(--surface-1));
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--surface-1));
+  --bad-soft: color-mix(in srgb, var(--bad) 15%, var(--surface-1));
+  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface-1));
+}
+:root { --accent: var(--accent-custom, var(--theme-accent)); }
+
+@supports (color: oklch(from red l c h)) {
+  /* The player can pick any accent, so these three hold their contrast by themselves.
+     Ink is near-black or white, whichever is stronger: both give 4.5:1 at luminance 0.183. Lift is its opposite. */
+  *, ::before, ::after {
+    --accent-ink: color(from var(--accent) xyz-d65 clamp(0.0017, (0.1832 - y) * 1000000, 0.95) clamp(0.0018, (0.1832 - y) * 1000000, 1) clamp(0.0022, (0.1832 - y) * 1000000, 1.089));
+    --accent-lift: rgb(from var(--accent-ink) calc(255 - r) calc(255 - g) calc(255 - b));
+    --accent-text: oklch(from color-mix(in srgb, var(--accent) 72%, white) max(l, 0.78) c h);
+  }
+  :root { --border-focus: oklch(from var(--accent) max(l, 0.75) c h); }
+}

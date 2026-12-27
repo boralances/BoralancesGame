@@ -2,50 +2,34 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Flame, Gem, ListChecks } from 'lucide-react';
-import { computeAccuracy, computeAvgReactionMs, useGameStore, useHydrated } from '@/store/useGameStore';
-import { HeartsPill } from '@/components/hearts/HeartStatusModal';
+import { ListChecks, X } from 'lucide-react';
 import { KeyCraftEmblem } from '@/components/brand/KeyCraftEmblem';
-import { MobileNavTrigger } from '@/components/layout/MobileNavDrawer';
 import { DailyQuests } from '@/components/home/DailyQuests';
+import { MobileNavTrigger } from '@/components/layout/MobileNavDrawer';
+import { StudioStats } from '@/components/layout/StudioStats';
+import { IconButton } from '@/components/ui/IconButton';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
+import { computeAccuracy, computeAvgReactionMs, useGameStore } from '@/store/useGameStore';
 
 /** Phone and tablet top bar. Courses, destinations and preferences live in the navigation drawer. */
 export function TopHud() {
-  const hydrated = useHydrated();
-  const streak = useGameStore((s) => s.streak);
-  const gems = useGameStore((s) => s.gems);
   const detectOsOnce = useGameStore((s) => s.detectOsOnce);
   const [open, setOpen] = useState(false);
 
   useEffect(() => detectOsOnce(), [detectOsOnce]);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0b111f]">
-      <div className="h-14 px-4 flex items-center gap-3">
+    <header className="sticky top-0 z-40 border-b border-line-subtle bg-surface-1">
+      <div className="ui-page flex h-15 max-w-none items-center gap-3 py-0">
         <MobileNavTrigger />
-        <Link href="/" className="flex items-center gap-2 text-sm font-extrabold text-white">
+        <Link href="/" className="flex shrink-0 items-center gap-2 rounded-lg text-[15px] font-extrabold tracking-tight text-ink">
           <KeyCraftEmblem size={30} />
-          <span className="hidden sm:inline">KeyCraft Studio</span>
+          <span className="sr-only sm:not-sr-only">KeyCraft Studio</span>
         </Link>
-        <div className="ml-auto flex items-center gap-3 text-sm font-bold">
-          <span className="flex items-center gap-1 text-orange-300" title="Day streak">
-            <Flame className="w-4 h-4" /> {hydrated ? streak : 1}
-          </span>
-          <Link href="/shop" className="flex items-center gap-1 text-cyan-300" title="Gems">
-            <Gem className="w-4 h-4" /> {hydrated ? gems : 150}
-          </Link>
-          <HeartsPill compact />
-          <button
-            type="button"
-            aria-label="Daily quests and practice stats"
-            aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
-            className="size-10 rounded-xl border border-white/15 flex items-center justify-center text-slate-200"
-          >
-            <ListChecks className="w-5 h-5" />
-          </button>
-        </div>
+        <StudioStats className="ml-auto gap-2.5 sm:gap-4" />
+        <IconButton label="Daily quests and practice stats" side="end" outline aria-haspopup="dialog" onClick={() => setOpen(true)} className="size-10">
+          <ListChecks />
+        </IconButton>
       </div>
       {open && <StatsPopover onClose={() => setOpen(false)} />}
     </header>
@@ -71,18 +55,20 @@ function StatsPopover({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-label="Today in the studio"
         tabIndex={-1}
-        className="absolute right-3 top-16 w-[min(340px,calc(100vw-24px))] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-white/15 bg-[#121b2c] p-4 space-y-5 shadow-2xl"
+        className="ui-floating absolute right-3 top-16 max-h-[calc(100dvh-5rem)] w-[min(360px,calc(100vw-24px))] space-y-5 overflow-y-auto bg-surface-3 p-5"
       >
+        <IconButton label="Close" side="left" onClick={onClose} className="absolute right-3 top-3">
+          <X />
+        </IconButton>
         <DailyQuests />
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 pt-4 border-t border-white/10">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
           {stats.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-xs text-slate-400">{label}</dt>
-              <dd className="font-bold text-white">{value}</dd>
+              <dt className="text-xs text-ink-2">{label}</dt>
+              <dd className="font-bold tabular-nums text-ink">{value}</dd>
             </div>
           ))}
         </dl>
-        <button type="button" onClick={onClose} className="studio-tool w-full min-h-10">Close</button>
       </div>
     </>
   );

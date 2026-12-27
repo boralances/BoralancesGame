@@ -56,7 +56,7 @@ export function TouchKeys({ targetCodes, modifierCodes, osMode }: TouchKeysProps
   if (!targetCodes.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 py-1">
-      <span className="text-xs text-slate-300">Tap to press</span>
+      <span className="text-xs text-ink-3">Tap to press</span>
       {targetCodes.map((code) => {
         const label = formatShortcutTokens([...modifierCodes.map(tokenFor), tokenFor(code)], osMode).join(' + ');
         return (
@@ -70,7 +70,7 @@ export function TouchKeys({ targetCodes, modifierCodes, osMode }: TouchKeysProps
               if (document.activeElement === e.currentTarget) e.currentTarget.blur();
               pressShortcut(code, modifierCodes);
             }}
-            className="min-h-11 min-w-14 rounded-xl border border-b-4 border-cyan-900 bg-cyan-300 px-4 font-mono text-sm font-bold text-slate-950 active:translate-y-0.5 active:border-b-2"
+            className="ui-btn ui-btn-lg min-w-14 bg-accent-soft font-mono text-accent-text"
           >
             {label}
           </button>

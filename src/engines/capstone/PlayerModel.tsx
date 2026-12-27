@@ -1,5 +1,8 @@
 'use client';
 
+import { useRef, type ReactNode } from 'react';
+import { useFrame } from '@react-three/fiber';
+import type { Group } from 'three';
 import type { BlenderMesh } from '@/engines/blender/types';
 import { renderGeometry, Rounded } from '@/engines/blender/BlenderViewport';
 
@@ -43,23 +46,33 @@ function Body({ mesh }: { mesh: BlenderMesh }) {
   );
 }
 
+export type Slide = { x: number; instant: boolean };
+
+function Sliding({ slide, children }: { slide: Slide; children: ReactNode }) {
+  const group = useRef<Group>(null);
+  useFrame((_, delta) => {
+    if (!group.current) return;
+    const { position } = group.current;
+    position.x = slide.instant ? slide.x : position.x + (slide.x - position.x) * Math.min(1, delta * 4);
+  });
+  return <group ref={group}>{children}</group>;
+}
+
 /** Draws stage-1 parts with the same modifiers as the Blender viewport, without its editing tools. */
-export function PlayerModel({ parts, shiftX = 0 }: { parts: BlenderMesh[]; shiftX?: number }) {
+export function PlayerModel({ parts, slide }: { parts: BlenderMesh[]; slide?: Slide }) {
   return (
     <>
       {parts.map((mesh) => {
         const [x, y, z] = mesh.position;
         const [ax, ay, az] = mesh.arrayOffset ?? [1.35, 0, 0];
-        const placed = (offset: number) => (
-          <group
-            key={offset}
-            position={[x + shiftX + ax * offset, y + ay * offset, z + az * offset]}
-            rotation={mesh.rotation}
-            scale={mesh.scale}
-          >
-            <Body mesh={mesh} />
-          </group>
-        );
+        const placed = (offset: number) => {
+          const part = (
+            <group key={offset} position={[x + ax * offset, y + ay * offset, z + az * offset]} rotation={mesh.rotation} scale={mesh.scale}>
+              <Body mesh={mesh} />
+            </group>
+          );
+          return slide ? <Sliding key={offset} slide={slide}>{part}</Sliding> : part;
+        };
         return (
           <group key={mesh.id}>
             {Array.from({ length: Math.min(6, mesh.arrayCount ?? 1) }, (_, i) => placed(i))}

@@ -147,11 +147,13 @@ export interface Handoff {
   lang: CodingLanguage;
   name: string;
   content: string;
+  /** Go on with the file of this name when there is one, whatever is in it by now. */
+  reopen?: boolean;
 }
 
 /** Reads the file another page left for the IDE and removes it. Returns null when there is none or it is unusable. */
 export function takeHandoff(): Handoff | null {
-  const { lang, name, content } = readRecord(HANDOFF_KEY);
+  const { lang, name, content, reopen } = readRecord(HANDOFF_KEY);
   try {
     window.localStorage.removeItem(HANDOFF_KEY);
   } catch {
@@ -163,11 +165,20 @@ export function takeHandoff(): Handoff | null {
   const clean = base.replace(/[^\w.-]+/g, '_').replace(/^[^A-Za-z0-9_]+/, '');
   const ending = takes(known, clean) ? extensionOf(clean) : Object.keys(EXTENSIONS[known])[0];
   const stem = (takes(known, clean) ? clean.slice(0, -ending.length - 1) : clean).slice(0, MAX_NAME - 6) || 'from-studio';
-  return { lang: known, name: `${stem}.${ending}`, content };
+  return { lang: known, name: `${stem}.${ending}`, content, reopen: reopen === true };
 }
 
-/** Adds the file as a new tab. Existing files keep their names and contents. */
-export function addHandoff(files: Workspace, { lang, name, content }: Handoff): { files: Workspace; index: number } {
+/**
+ * Finds the tab for the file: one that already holds it, or a new one. Existing files keep their names and contents.
+ * The index is -1 when the workspace has no room.
+ */
+export function addHandoff(files: Workspace, { lang, name, content, reopen }: Handoff): { files: Workspace; index: number } {
+  const known = files[lang].findIndex((file) =>
+    reopen
+      ? file.name.toLowerCase() === name.toLowerCase()
+      : file.content === content && (file.name === name || file.name.replace(/-\d+(?=\.\w+$)/, '') === name)
+  );
+  if (known >= 0 || isFull(files[lang])) return { files, index: known };
   const free = freeName(name, files[lang].map((file) => file.name));
   return { files: { ...files, [lang]: [...files[lang], makeFile(lang, free, content)] }, index: files[lang].length };
 }

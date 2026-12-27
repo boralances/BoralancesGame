@@ -17,31 +17,31 @@ import { SandboxErrorBoundary } from '@/components/common/SandboxErrorBoundary';
 
 function EngineSkeleton({ label }: { label: string }) {
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center gap-3 bg-[#0b1020] text-slate-300">
-      <div className="w-10 h-10 rounded-full border-2 border-cyan-400/30 border-t-cyan-400 animate-spin" />
-      <div className="text-xs font-mono text-slate-400">Initializing {label}...</div>
+    <div role="status" className="flex h-full w-full flex-col items-center justify-center gap-3 bg-well">
+      <div className="size-8 animate-spin rounded-full border-2 border-line border-t-accent" />
+      <div className="ui-body">Loading {label}</div>
     </div>
   );
 }
 
 const BlenderSandbox = dynamic(() => import('@/engines/blender/BlenderSandbox'), {
   ssr: false,
-  loading: () => <EngineSkeleton label="Blender 4.x WebGL Viewport" />,
+  loading: () => <EngineSkeleton label="the Blender viewport" />,
 });
 
 const BlueprintSandbox = dynamic(() => import('@/engines/blueprints/BlueprintSandbox'), {
   ssr: false,
-  loading: () => <EngineSkeleton label="UE5 Blueprint Event Graph" />,
+  loading: () => <EngineSkeleton label="the Blueprint graph" />,
 });
 
 const CodingSandbox = dynamic(() => import('@/engines/coding/CodingSandbox'), {
   ssr: false,
-  loading: () => <EngineSkeleton label="VS Code Monaco Editor" />,
+  loading: () => <EngineSkeleton label="the code editor" />,
 });
 
 const WritingSandbox = dynamic(() => import('@/engines/writing/WritingSandbox'), {
   ssr: false,
-  loading: () => <EngineSkeleton label="Writing & Copycraft Studio" />,
+  loading: () => <EngineSkeleton label="the typing room" />,
 });
 
 interface SandboxHostProps {

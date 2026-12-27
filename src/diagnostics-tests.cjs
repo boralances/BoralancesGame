@@ -222,6 +222,11 @@ function workspace() {
     const added = ide.addHandoff(files, hand({ lang: 'cpp', name: 'HeroActor.cpp', content: 'new' }));
     assert.deepEqual(added.files.cpp.map((f) => [f.name, f.content]), [['HeroActor.cpp', 'C'], ['HeroActor-2.cpp', 'new']]);
     assert.equal(added.index, 1);
+    const again = ide.addHandoff(added.files, hand({ lang: 'cpp', name: 'HeroActor.cpp', content: 'new' }));
+    assert.deepEqual([again.index, again.files.cpp.length], [1, 2]);
+    assert.equal(ide.addHandoff(added.files, hand({ lang: 'cpp', name: 'HeroActor.cpp', content: 'other', reopen: true })).index, 0);
+    const full = { ...files, cpp: Array.from({ length: ide.MAX_FILES }, (_, i) => ide.makeFile('cpp', `f${i}.cpp`)) };
+    assert.equal(ide.addHandoff(full, hand({ lang: 'cpp', name: 'x.cpp', content: 'x' })).index, -1);
   } finally {
     if (hadWindow) globalThis.window = previous;
     else delete globalThis.window;

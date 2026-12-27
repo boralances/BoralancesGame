@@ -40,6 +40,10 @@ interface ActionEffectsProps {
   bridgeActive: boolean;
   collectedSig: string;
   heroSkin: string;
+  gemColor: string;
+  won: boolean;
+  /** The tile that ended the run, as "x,z". */
+  faultSig: string;
   fast: boolean;
 }
 
@@ -47,13 +51,13 @@ interface ActionEffectsProps {
  * Take-off jets, landing dust, gem bursts, warps and the wave that wakes the bridges. All sparks share one
  * draw call, and nothing is drawn or updated while no effect is running.
  */
-export function ActionEffects({ level, heroX, heroZ, jumping, bridgeActive, collectedSig, heroSkin, fast }: ActionEffectsProps) {
+export function ActionEffects({ level, heroX, heroZ, jumping, bridgeActive, collectedSig, heroSkin, gemColor, won, faultSig, fast }: ActionEffectsProps) {
   const calm = useCalm();
   const offset = (level.gridSize - 1) / 2;
   const mesh = useRef<THREE.InstancedMesh>(null);
   const hoops = useRef<(THREE.Mesh | null)[]>([]);
   const spark = useDisposable(() => new THREE.OctahedronGeometry(1), []);
-  const hoop = useDisposable(() => new THREE.RingGeometry(0.42, 0.54, 48).rotateX(-Math.PI / 2), []);
+  const hoop = useDisposable(() => new THREE.RingGeometry(0.47, 0.53, 56).rotateX(-Math.PI / 2), []);
   const pool = useMemo(
     () => ({
       next: 0,
@@ -94,10 +98,10 @@ export function ActionEffects({ level, heroX, heroZ, jumping, bridgeActive, coll
     },
   });
 
-  const before = useRef({ x: heroX, z: heroZ, bridgeActive, collectedSig });
+  const before = useRef({ x: heroX, z: heroZ, bridgeActive, collectedSig, won, faultSig });
   useEffect(() => {
     const from = before.current;
-    before.current = { x: heroX, z: heroZ, bridgeActive, collectedSig };
+    before.current = { x: heroX, z: heroZ, bridgeActive, collectedSig, won, faultSig };
     const { sparks, ring } = actions.current;
     const [x, z] = [heroX - offset, heroZ - offset];
     const [fromX, fromZ] = [from.x - offset, from.z - offset];
@@ -122,8 +126,28 @@ export function ActionEffects({ level, heroX, heroZ, jumping, bridgeActive, coll
     const gem = collectedSig.split('|').filter((key) => key && !known.includes(key)).at(-1);
     if (gem) {
       const [gx, gz] = gem.split(',').map((n) => Number(n) - offset);
-      if (!calm) sparks(24, gx, 0.72, gz, '#ffe08a', landsIn, spread(1.7, 1.5), 3.4, 0.055, 0.7);
-      ring(gx, 0.4, gz, '#ffd347', landsIn, 2.4, 0.65);
+      if (!calm) {
+        sparks(16, gx, 0.72, gz, gemColor, landsIn, spread(1.6, 1.5), 3.4, 0.055, 0.65);
+        sparks(8, gx, 0.72, gz, '#fff6cf', landsIn, spread(0.7, 2.3), 3.0, 0.04, 0.75);
+      }
+      ring(gx, 0.26, gz, gemColor, landsIn, 1.5, 0.5);
+      ring(gx, 0.4, gz, '#fff6cf', landsIn + 0.06, 1.1, 0.55, 0.9);
+    }
+
+    if (faultSig && faultSig !== from.faultSig && !calm) {
+      const [fx, fz] = faultSig.split(',').map((n) => Number(n) - offset);
+      // Where the hero met the obstacle, not the middle of it.
+      const step = Math.max(1, Math.hypot(fx - x, fz - z));
+      sparks(14, x + ((fx - x) / step) * 0.45, 0.45, z + ((fz - z) / step) * 0.45, '#ff8a8a', 0, spread(1.2, 0.9), 3, 0.05, 0.45);
+    }
+
+    if (won && !from.won) {
+      const [gx, gz] = [level.goal.x - offset, level.goal.z - offset];
+      ring(gx, 0.27, gz, '#2ce5a7', 0.1, 1.3, 0.7);
+      ring(gx, 0.27, gz, '#fff6cf', 0.28, 1.8, 0.8);
+      if (!calm)
+        ['#ffd347', '#2ce5a7', '#5fd0ff', '#ff7ab8'].forEach((color, i) =>
+          sparks(16, gx, 1.35, gz, color, 0.08 + i * 0.13, spread(0.9 + i * 0.14, 2.6), 4.4, 0.06, 1.15));
     }
 
     if (bridgeActive && !from.bridgeActive) {
@@ -131,11 +155,11 @@ export function ActionEffects({ level, heroX, heroZ, jumping, bridgeActive, coll
       level.tiles.forEach((row, j) => row.forEach((kind, i) => {
         if (kind !== 'bridge' || shown >= RINGS - 2) return;
         const wait = shown++ * 0.07;
-        ring(i - offset, 0, j - offset, '#22d3ee', wait, 1.1, 0.8, 1.1);
+        ring(i - offset, 0.2, j - offset, '#54f0ff', wait + 0.45, 1.0, 0.6);
         if (!calm) sparks(8, i - offset, 0.1, j - offset, '#a5f3fc', wait, spread(0.35, 1.7), 0.8, 0.045, 0.8);
       }));
     }
-  }, [heroX, heroZ, jumping, bridgeActive, collectedSig, heroSkin, fast, calm, level, offset]);
+  }, [heroX, heroZ, jumping, bridgeActive, collectedSig, heroSkin, gemColor, won, faultSig, fast, calm, level, offset]);
 
   useFrame((_, delta) => {
     if (!pool.awake || !mesh.current) return;

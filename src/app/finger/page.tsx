@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { Camera, CameraOff, Wifi } from 'lucide-react';
-import { KeyCraftEmblem } from '@/components/brand/KeyCraftEmblem';
+import { Camera, CameraOff, Keyboard, Wifi } from 'lucide-react';
+import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/ButtonLink';
 import { LatencyBadge, PhoneNeedsSite } from '@/components/writing/FingerCoach';
 import { HandCamera } from '@/components/writing/HandCamera';
 import { MountingGuide } from '@/components/writing/MountingGuide';
@@ -68,47 +70,45 @@ export default function StudioPairing() {
   }
 
   return (
-    <main className="min-h-dvh max-w-2xl mx-auto px-4 py-6 space-y-6 text-slate-100">
-      <header className="flex items-center gap-3">
-        <KeyCraftEmblem size={44} />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-teal-200">{t('Studio pairing')}</p>
-          <h1 className="text-2xl font-bold leading-tight">{t('Keyboard camera')}</h1>
+    <>
+      <StudioPageHeader
+        trackBadge={t('Studio pairing')}
+        title={t('Keyboard camera')}
+        subtitle={token ? 'Your computer is waiting for this phone. Keep both on the same Wi-Fi.' : 'This page turns a phone or webcam into a finger coach for the typing lessons.'}
+        actions={connected && (info.latencyMs === undefined ? <Badge tone="ok" icon={<Wifi aria-hidden="true" />}>Connected</Badge> : <LatencyBadge ms={info.latencyMs} />)}
+      />
+      <main className="ui-page space-y-8">
+        <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
+          <section className="ui-card space-y-4 p-5">
+            {mode === 'idle' ? (
+              <Button variant="primary" size="lg" className="w-full" icon={<Camera aria-hidden="true" />} onClick={token ? pair : preview}>
+                {token ? 'Connect and open camera' : 'Try the camera here'}
+              </Button>
+            ) : (
+              <Button size="lg" className="w-full" icon={<CameraOff aria-hidden="true" />} onClick={stop}>Stop camera</Button>
+            )}
+            <p role="status" className="ui-body font-semibold text-ink empty:hidden">{message}</p>
+            {mode !== 'idle' && <HandCamera send={(tips) => link.current?.send(tips)} layout={layout} t={t} />}
+            <p className="ui-body">Video stays on this device. Only fingertip positions go to your computer.</p>
+          </section>
+
+          {!token && (isLocal ? <PhoneNeedsSite /> : (
+            <section className="ui-card space-y-3 p-5">
+              <h2 className="ui-title">Pair this phone</h2>
+              <ol className="ui-body list-decimal space-y-1 pl-5">
+                <li>Open a typing lesson on your computer.</li>
+                <li>Choose Camera options, then Pair phone.</li>
+                <li>Scan the code with this phone.</li>
+              </ol>
+            </section>
+          ))}
         </div>
-        {connected && (info.latencyMs === undefined ? <Wifi className="w-5 h-5 text-teal-300" aria-label="Connected" /> : <LatencyBadge ms={info.latencyMs} />)}
-      </header>
-
-      <section className="rounded-2xl border border-slate-700 bg-slate-900 p-4 space-y-3">
-        <p>{token ? 'Your computer is waiting for this phone. Keep both on the same Wi-Fi.' : 'This page turns a phone or webcam into a finger coach for the typing lessons.'}</p>
-        {mode === 'idle' ? (
-          <button type="button" className="duo-btn duo-btn-green w-full px-5 py-3.5 text-base inline-flex items-center justify-center gap-2" onClick={token ? pair : preview}>
-            <Camera className="w-5 h-5" /> {token ? 'Connect and open camera' : 'Try the camera here'}
-          </button>
-        ) : (
-          <button type="button" className="studio-tool w-full min-h-12 inline-flex items-center justify-center gap-2" onClick={stop}>
-            <CameraOff className="w-5 h-5" /> Stop camera
-          </button>
-        )}
-        <p role="status" className="text-teal-200 empty:hidden">{message}</p>
-        {mode !== 'idle' && <HandCamera send={(tips) => link.current?.send(tips)} layout={layout} t={t} />}
-        <p className="text-sm text-slate-300">Video stays on this device. Only fingertip positions go to your computer.</p>
-      </section>
-
-      {!token && (isLocal ? <PhoneNeedsSite /> : (
-        <section className="rounded-2xl border border-slate-700 bg-slate-900 p-4 space-y-2">
-          <h2 className="font-bold">Pair this phone</h2>
-          <ol className="list-decimal pl-5 space-y-1 text-slate-200">
-            <li>Open a typing lesson on your computer.</li>
-            <li>Choose Camera options, then Pair phone.</li>
-            <li>Scan the code with this phone.</li>
-          </ol>
+        <section className="space-y-3">
+          <h2 className="ui-title">{t('Set up the camera')}</h2>
+          <MountingGuide t={t} />
         </section>
-      ))}
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold">{t('Set up the camera')}</h2>
-        <MountingGuide t={t} />
-      </section>
-      <Link href="/writing/writing-p1-c1" className="studio-tool inline-flex">Open typing lessons</Link>
-    </main>
+        <ButtonLink href="/writing/writing-p1-c1" icon={<Keyboard aria-hidden="true" />}>Open typing lessons</ButtonLink>
+      </main>
+    </>
   );
 }

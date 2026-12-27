@@ -18,7 +18,7 @@ export default function CourseStage({map,lanes,advanced,index,lane,gems,won,jump
  const o=(map.length-1)/2;
  const rows=advanced?[0,1]:[0];
  const at=(r:number)=>advanced?r-.5:0;
- return <div className="h-[clamp(175px,35vh,400px)] rounded-xl overflow-hidden relative">
+ return <div className="h-[clamp(175px,35vh,400px)] rounded-card overflow-hidden relative">
   <Canvas shadows dpr={[1,1.5]} camera={{position:[1.2,map.length*.49,map.length*.85],fov:36,near:.1,far:80}}>
    <color attach="background" args={[sky]}/><fog attach="fog" args={[sky,map.length*1.15,map.length*2.6]}/>
    <StudioEnvironment intensity={.3}/>
@@ -53,6 +53,6 @@ export default function CourseStage({map,lanes,advanced,index,lane,gems,won,jump
    <Sparkles count={42} size={2.5} speed={.45} color={accent} scale={[map.length,3,4]}/>
    <OrbitControls enablePan={false} enableDamping minDistance={3} maxDistance={map.length*1.7} maxPolarAngle={1.43}/>
   </Canvas>
-  <div className="pointer-events-none absolute top-2 left-2 bg-slate-950/80 text-xs px-3 py-1 rounded-full">Drag to orbit · Scroll to zoom</div>
+  <div className="pointer-events-none model-chip absolute left-2 top-2">Drag to orbit · scroll to zoom</div>
  </div>
 }

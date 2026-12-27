@@ -36,7 +36,7 @@ const GRAPH_ITEMS: Item[] = [
 ];
 
 const EXPORT_ITEMS: Item[] = [
-  { action: 'export-game', label: 'Export Standalone Game (.html)', Icon: Gamepad2 },
+  { action: 'export-game', label: 'Export standalone game (.html)', Icon: Gamepad2 },
   { action: 'copy-ue5', label: 'Copy for Unreal Engine 5', Icon: ClipboardCopy },
   { action: 'download-t3d', label: 'Download .t3d', Icon: FileDown },
   { action: 'cpp', label: 'UE5 C++', Icon: Code2 },
@@ -83,13 +83,13 @@ export function BlueprintFileMenu({ buttonRef, canOpen, templates, onAction, onC
       key={action}
       type="button"
       disabled={!canOpen && (action === 'open' || action === 'paste')}
-      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50 disabled:hover:bg-transparent"
+      className="menu-item !justify-start"
       onClick={() => {
         onClose();
         onAction(action);
       }}
     >
-      <Icon className="size-4 shrink-0 text-cyan-300" /> {label}
+      <Icon aria-hidden /> {label}
     </button>
   );
 
@@ -99,7 +99,7 @@ export function BlueprintFileMenu({ buttonRef, canOpen, templates, onAction, onC
       id="blueprint-file-menu"
       role="group"
       aria-label="File and export"
-      className="absolute z-40 w-60 overflow-y-auto rounded-xl border border-slate-600 bg-slate-950 p-1.5 text-slate-100 shadow-2xl"
+      className="ui-floating absolute z-40 w-64 overflow-y-auto p-1.5"
       onKeyDown={(event) => {
         // Letters typed here must not reach the graph shortcuts.
         event.stopPropagation();
@@ -118,10 +118,10 @@ export function BlueprintFileMenu({ buttonRef, canOpen, templates, onAction, onC
     >
       {GRAPH_ITEMS.map(renderItem)}
       {!canOpen && (
-        <p className="px-2.5 pb-2 text-xs text-slate-300">Lessons keep their own graph. Open files in the free sandbox.</p>
+        <p className="px-2.5 pb-2 text-xs text-ink-3">Lessons keep their own graph. Open files in the free sandbox.</p>
       )}
       <div className="px-2.5 py-1.5">{templates}</div>
-      <hr className="my-1 border-slate-700" />
+      <hr className="my-1 border-line-subtle" />
       {EXPORT_ITEMS.map(renderItem)}
     </div>
   );

@@ -8,7 +8,7 @@ function asset(prefix,dir=''){
   return read(vs+dir+file);
 }
 const cssDir='.next-production/static/css/';
-const style=fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>read(cssDir+f)).find(s=>s.includes('.duo-btn')).replace(/@font-face\s*\{[^}]*\}/g,'');
+const style=fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>read(cssDir+f)).find(s=>s.includes('.ui-btn')).replace(/@font-face\s*\{[^}]*\}/g,'');
 const modules={};
 for(const [name,file] of Object.entries({
   'react':'react/cjs/react.production','react/jsx-runtime':'react/cjs/react-jsx-runtime.production',
@@ -26,15 +26,27 @@ function load(name,file){
   });
 }
 load('@monaco-editor/react',require.resolve('@monaco-editor/react'));
-for(const [name,file] of Object.entries({'@/components/icons/LanguageLogo':'src/components/icons/LanguageLogo.tsx','@/data/runtimeExamples':'src/data/runtimeExamples.ts','ide':'src/components/ide/KeyCraftIde.tsx','@/components/ide/workspace':'src/components/ide/workspace.ts','@/components/ide/RunStatus':'src/components/ide/RunStatus.tsx','@/components/ide/CompareEditor':'src/components/ide/CompareEditor.tsx','@/components/ide/ErrorPanel':'src/components/ide/ErrorPanel.tsx','@/components/ide/markers':'src/components/ide/markers.ts','@/components/ide/savedSound':'src/components/ide/savedSound.ts','@/components/ide/traceTypes':'src/components/ide/traceTypes.ts','@/components/ide/instrumentScript':'src/components/ide/instrumentScript.ts','@/components/ide/traceRecorder':'src/components/ide/traceRecorder.ts','@/components/ide/pythonRecorder':'src/components/ide/pythonRecorder.ts','@/components/ide/instrumentPython':'src/components/ide/instrumentPython.ts','@/components/ide/trace':'src/components/ide/trace.ts','@/components/ide/watch':'src/components/ide/watch.ts','@/components/ide/debugSession':'src/components/ide/debugSession.ts','@/components/ide/useDebugger':'src/components/ide/useDebugger.ts','@/components/ide/DebugPanel':'src/components/ide/DebugPanel.tsx','@/components/ide/sha1':'src/components/ide/sha1.ts','@/components/ide/textDiff':'src/components/ide/textDiff.ts','@/components/ide/virtualGit':'src/components/ide/virtualGit.ts','@/components/ide/gitStore':'src/components/ide/gitStore.ts','@/components/ide/gitMissions':'src/components/ide/gitMissions.ts','@/components/ide/useGit':'src/components/ide/useGit.ts','@/components/ide/CommitGraph':'src/components/ide/CommitGraph.tsx','@/components/ide/GitTerminal':'src/components/ide/GitTerminal.tsx','@/lib/audio':'src/lib/audio.ts','@/lib/codeRunner':'src/lib/codeRunner.ts','@/lib/diagnostics':'src/lib/diagnostics.ts','@/components/common/SandboxErrorBoundary':'src/components/common/SandboxErrorBoundary.tsx'})){
+// Follow the IDE's own imports, so a new file needs no list here. A relative import becomes its '@/' name.
+const iconNames=new Set();
+const sourceOf=name=>['.tsx','.ts','/index.ts'].map(end=>'src/'+name.slice(2)+end).find(fs.existsSync);
+function add(name,file){
+  if(name in modules)return;
+  if(!file)throw Error('The standalone IDE cannot find '+name);
+  modules[name]='';
   modules[name]=ts.transpileModule(read(file),{fileName:file,compilerOptions:{
     target:ts.ScriptTarget.ES2021,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true
-  }}).outputText;
+  }}).outputText.replace(/\brequire\((["'])([^"']+)\1\)/g,(whole,_,dep)=>{
+    const id=dep.startsWith('.')?'@/'+path.posix.join(path.posix.dirname(file.slice(4)),dep):dep;
+    if(id.startsWith('@/'))add(id,sourceOf(id));
+    return 'require('+JSON.stringify(id)+')';
+  });
+  for(const [,list] of read(file).matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]lucide-react['"]/g))
+    for(const part of list.split(',').map(x=>x.trim()).filter(x=>x&&!x.startsWith('type ')))iconNames.add(part.split(/\s+as\s+/)[0]);
 }
+add('ide','src/components/ide/KeyCraftIde.tsx');
+add('@/components/common/SandboxErrorBoundary','src/components/common/SandboxErrorBoundary.tsx');
 const icons={};
-for(const name of ['ArrowLeft','Bug','Check','ChevronDown','Circle','CircleCheck','CircleDot','Code2','CornerDownRight','Download','Eye','FastForward','FileCode2','GitBranch','GitCompare','Lightbulb','ListChecks','Pencil','Play','Plus','RotateCcw','Square','StepBack','StepForward','Terminal','Trash2','TriangleAlert','X']){
-  icons[name]=require('lucide-react')[name].render({}).props.iconNode;
-}
+for(const name of iconNames)icons[name]=require('lucide-react')[name].render({}).props.iconNode;
 modules['lucide-react']='const h=require("react").createElement;for(const [name,paths] of Object.entries('+JSON.stringify(icons)+')) exports[name]=props=>h("svg",{width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round",...props},...paths.map(([tag,attrs])=>h(tag,attrs)));';
 // A missing module would only show up as a blank IDE in the browser.
 for(const [name,code] of Object.entries(modules))for(const [,dep] of code.matchAll(/\brequire\(["']([^"']+)["']\)/g))if(!(dep in modules))throw Error(name+' needs '+dep+', which is not in the standalone IDE');
@@ -60,7 +72,7 @@ function script(s){
   return '<script>'+s.replace(/<\/script/gi,'<\\/script')+'</script>';
 }
 const notes=['JSCPP/LICENSE','lodash/LICENSE','printf/LICENSE','pegjs-util/README.md','typescript/LICENSE.txt','typescript/ThirdPartyNoticeText.txt','react/LICENSE','react-dom/LICENSE','scheduler/LICENSE','monaco-editor/LICENSE','monaco-editor/ThirdPartyNotices.txt','lucide-react/LICENSE','@monaco-editor/react/LICENSE','@monaco-editor/loader/LICENSE','state-local/LICENSE'].map(f=>'node_modules/'+f).filter(f=>fs.existsSync(f)).concat(['go','yaegi','micropython'].map(n=>'src/offline/'+n+'-license.txt')).map(read).join('\n');
-const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft IDE</title><style>'+style+read(vs+'editor/editor.main.css')+':root{--jakarta:system-ui;--jetbrains:Consolas}body{margin:0;background:#070a14;color:white;font-family:system-ui}#app{height:100dvh}</style><body><div id="app">Opening KeyCraft IDE…</div>'+script(engine)+script(runtime)+'<template>'+notes.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
+const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeyCraft IDE</title><style>'+style+read(vs+'editor/editor.main.css')+require('./standalone-fonts.cjs')()+'body{margin:0;background:var(--bg-canvas);color:var(--ink);font-family:system-ui}#app{height:100dvh}</style><body><div id="app">Opening KeyCraft IDE…</div>'+script(engine)+script(runtime)+'<template>'+notes.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</template></body></html>';
 fs.mkdirSync('public',{recursive:true});
 if(Buffer.byteLength(html)>24000000)throw Error('IDE exceeds the 24 MB upload limit');
 fs.writeFileSync('public/KeyCraft-IDE.html',html);

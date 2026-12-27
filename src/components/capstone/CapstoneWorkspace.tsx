@@ -4,7 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { CountUp, RewardBurst } from '@/components/common/RewardBurst';
-import { ArrowLeft, Check, Lock, RotateCcw, X } from 'lucide-react';
+import { Check, Lock, Trophy } from 'lucide-react';
+import { CheckList, ResetStarter, WorkspaceFrame, type CheckRow } from '@/components/jobs/WorkspaceFrame';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { StatusCard } from '@/components/ui/Status';
 import { SandboxErrorBoundary } from '@/components/common/SandboxErrorBoundary';
 import { SandboxHost } from '@/components/lesson/SandboxHost';
 import { StepCoach } from '@/components/lesson/StepCoach';
@@ -20,7 +24,7 @@ import { CAPSTONE_STAGE_COUNT, useGameStore } from '@/store/useGameStore';
 
 const CapstoneGame = dynamic(() => import('@/engines/capstone/CapstoneGame'), {
   ssr: false,
-  loading: () => <p role="status" className="p-6 text-sm text-slate-300">Loading your game…</p>,
+  loading: () => <p role="status" className="ui-body p-6">Loading your game…</p>,
 });
 
 interface CapstoneWorkspaceProps {
@@ -53,68 +57,41 @@ export function CapstoneWorkspace({ project, stage, onStage, onBack }: CapstoneW
     if (paid) setReward(paid);
   }, [project.id]);
 
-  const header = (
+  const frame = {
+    backLabel: 'Capstone projects',
+    onBack,
+    title: project.title,
+    tabs: <StageTabs stage={stage} done={done} built={built} onStage={onStage} />,
+  };
+  const intro = (
     <>
-      <button type="button" className="studio-tool flex items-center gap-1.5" onClick={onBack}>
-        <ArrowLeft className="w-4 h-4" /> Capstone projects
-      </button>
-      <div>
-        <h1 className="text-2xl font-bold">{project.title}</h1>
-        <p className="mt-1 text-sm text-slate-300">{stage === 3 ? project.goal : project.summary}</p>
-      </div>
-      <nav aria-label="Stages">
-        <ol className="grid grid-cols-2 gap-2">
-          {STAGES.map((label, i) => {
-            const locked = i === 3 && !built;
-            return (
-              <li key={label}>
-                <button
-                  type="button"
-                  disabled={locked}
-                  aria-current={i === stage ? 'step' : undefined}
-                  title={locked ? 'Finish the first three stages to play' : undefined}
-                  onClick={() => onStage(i)}
-                  className="w-full min-h-11 flex items-center gap-2 rounded-xl border border-slate-600 px-3 text-sm font-semibold aria-[current=step]:border-teal-300 aria-[current=step]:bg-teal-300/15 disabled:opacity-60"
-                >
-                  {done.includes(i) ? (
-                    <Check className="w-4 h-4 text-emerald-300" aria-label="Finished" />
-                  ) : locked ? (
-                    <Lock className="w-4 h-4" aria-label="Locked" />
-                  ) : (
-                    <span className="w-4 text-center">{i + 1}</span>
-                  )}
-                  {label}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
       {reward && (
-        <div role="status" className="relative rounded-xl border border-amber-300/60 bg-amber-400/15 p-4 text-amber-100">
+        <StatusCard role="status" tone="ok" icon={<Trophy />} className="relative">
           <RewardBurst />
-          <p className="font-bold">Project shipped</p>
-          <p className="mt-1 text-sm">
-            You earned <CountUp to={reward.xp} /> XP and <CountUp to={reward.gems} /> gems. <Link href="/shop" className="underline">Claim your capstone trophy</Link>.
+          <p className="font-bold text-ink">Project shipped</p>
+          <p className="mt-1">
+            You earned <CountUp to={reward.xp} /> XP and <CountUp to={reward.gems} /> gems. <Link href="/shop" className="underline underline-offset-2">Claim your capstone trophy</Link>.
           </p>
-        </div>
+        </StatusCard>
       )}
+      <p className="ui-body">{stage === 3 ? project.goal : project.summary}</p>
     </>
   );
 
   if (stage === 3 && built)
     return (
-      <Layout panel={header}>
+      <WorkspaceFrame {...frame} panel={intro}>
         <SandboxErrorBoundary label="Capstone game">
           <CapstoneGame projectId={project.id} work={work} onWin={onWin} onEditCode={() => onStage(2)} />
         </SandboxErrorBoundary>
-      </Layout>
+      </WorkspaceFrame>
     );
   const buildStage = Math.min(stage, 2);
   return (
     <BuildStage
       key={buildStage}
-      header={header}
+      frame={frame}
+      intro={intro}
       project={project}
       stage={buildStage}
       work={work}
@@ -124,17 +101,49 @@ export function CapstoneWorkspace({ project, stage, onStage, onBack }: CapstoneW
   );
 }
 
-function Layout({ panel, children }: { panel: ReactNode; children: ReactNode }) {
+interface StageTabsProps {
+  stage: number;
+  done: number[];
+  built: boolean;
+  onStage: (stage: number) => void;
+}
+
+function StageTabs({ stage, done, built, onStage }: StageTabsProps) {
   return (
-    <main data-workspace className="min-h-dvh lg:h-dvh flex flex-col lg:flex-row bg-[#080f1e]">
-      <aside className="lg:w-80 shrink-0 p-5 space-y-4 lg:overflow-auto border-r border-slate-700">{panel}</aside>
-      <div className="min-w-0 lg:flex-1 h-[85dvh] lg:h-full">{children}</div>
-    </main>
+    <nav aria-label="Stages">
+      <ol className="ui-tabs max-lg:flex">
+        {STAGES.map((label, i) => {
+          const locked = i === 3 && !built;
+          return (
+            <li key={label} className="max-lg:flex-1">
+              <button
+                type="button"
+                disabled={locked}
+                aria-current={i === stage ? 'step' : undefined}
+                title={locked ? 'Finish the first three stages to play' : undefined}
+                onClick={() => onStage(i)}
+                className="ui-tab w-full max-lg:min-h-10 max-sm:px-2 aria-[current=step]:bg-surface-3 aria-[current=step]:border-line aria-[current=step]:text-ink aria-[current=step]:shadow-[inset_0_-2px_0_var(--accent)]"
+              >
+                {done.includes(i) ? (
+                  <Check className="text-ok" aria-label="Finished" />
+                ) : locked ? (
+                  <Lock aria-label="Locked" />
+                ) : (
+                  <span className="ui-num max-sm:hidden">{i + 1}</span>
+                )}
+                {label}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
 interface BuildStageProps {
-  header: ReactNode;
+  frame: { backLabel: string; onBack: () => void; title: string; tabs: ReactNode };
+  intro: ReactNode;
   project: Capstone;
   stage: number;
   work: CapstoneWork;
@@ -142,14 +151,13 @@ interface BuildStageProps {
   onFinish: (result: CapstoneWork) => void;
 }
 
-function BuildStage({ header, project, stage, work, finished, onFinish }: BuildStageProps) {
+function BuildStage({ frame, intro, project, stage, work, finished, onFinish }: BuildStageProps) {
   const challenge = [project.model, project.graph, project.code][stage];
   const cues = useMemo(() => lessonCues(challenge), [challenge]);
   // Saving a stage must not reload the editor, so it reads the saved work once, on opening.
   const [saved, setSaved] = useState(work);
   const [resetSignal, setResetSignal] = useState(0);
-  const [confirming, setConfirming] = useState(false);
-  const [checks, setChecks] = useState<[label: string, ok: boolean][]>([]);
+  const [checks, setChecks] = useState<CheckRow[]>([]);
   const [result, setResult] = useState<CapstoneWork | null>(null);
 
   const scene = useMemo(
@@ -182,56 +190,39 @@ function BuildStage({ header, project, stage, work, finished, onFinish }: BuildS
   }, []);
 
   const code = stage === 2;
+  const passed = checks.filter(([, ok]) => ok).length;
   return (
-    <Layout
+    <WorkspaceFrame
+      {...frame}
+      actions={
+        <>
+          {checks.length > 0 && !code && (
+            <Badge tone={result ? 'ok' : 'neutral'}><span className="max-sm:sr-only">Checks </span>{passed} / {checks.length}</Badge>
+          )}
+          <Button variant="primary" className="max-lg:min-h-10" disabled={!result} onClick={() => result && onFinish(result)}>
+            {finished ? 'Save changes' : <span>Finish<span className="max-sm:sr-only"> {STAGES[stage].toLowerCase()}</span></span>}
+          </Button>
+        </>
+      }
       panel={
         <>
-          {header}
+          {intro}
           <StepCoach challenge={challenge} compact track={challenge.track} steps={cues} brief={challenge.instruction} />
-          {!code && (
-            <>
-              <h2 className="font-bold">Checks</h2>
-              <ul aria-live="polite" className="space-y-2 text-sm">
-                {checks.map(([label, ok], i) => (
-                  <li key={i} className={`flex gap-2 ${ok ? 'text-emerald-300' : 'text-rose-200'}`}>
-                    {ok ? <Check className="w-4 h-4 mt-0.5 shrink-0" aria-label="Passed" /> : <X className="w-4 h-4 mt-0.5 shrink-0" aria-label="Failed" />}
-                    <span className="min-w-0 break-words">{label}</span>
-                  </li>
-                ))}
-                {!checks.length && <li className="text-slate-300">Choose Test & Check to test your graph.</li>}
-              </ul>
-            </>
+          {!code && <CheckList title="Checks" checks={checks} empty="Choose Test & Check to test your graph." />}
+          {code && !result && (
+            <p className="ui-body">Choose Run &amp; Test. All <span className="ui-num">{project.code.initialFile.runCases!.length}</span> tests must pass.</p>
           )}
-          {code && !result && <p className="text-sm text-slate-300">Choose Run code. All {project.code.initialFile.runCases!.length} tests must pass.</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={!result} className="duo-btn duo-btn-cyan px-4 py-3 text-sm disabled:opacity-60" onClick={() => result && onFinish(result)}>
-              {finished ? 'Save changes' : `Finish ${STAGES[stage].toLowerCase()}`}
-            </button>
-            {confirming ? (
-              <div role="group" aria-label="Confirm reset" className="flex flex-wrap items-center gap-2 text-sm">
-                <span>Go back to the starter?</span>
-                <button
-                  type="button"
-                  className="studio-tool text-rose-200"
-                  onClick={() => {
-                    passing.current = null;
-                    setSaved({});
-                    setChecks([]);
-                    setResult(null);
-                    setResetSignal((n) => n + 1);
-                    setConfirming(false);
-                  }}
-                >
-                  Reset stage
-                </button>
-                <button type="button" autoFocus className="studio-tool" onClick={() => setConfirming(false)}>Keep my work</button>
-              </div>
-            ) : (
-              <button type="button" className="studio-tool flex items-center gap-1.5" onClick={() => setConfirming(true)}>
-                <RotateCcw className="w-4 h-4" /> Reset starter
-              </button>
-            )}
-          </div>
+          <ResetStarter
+            question="Go back to the starter?"
+            confirmLabel="Reset stage"
+            onReset={() => {
+              passing.current = null;
+              setSaved({});
+              setChecks([]);
+              setResult(null);
+              setResetSignal((n) => n + 1);
+            }}
+          />
         </>
       }
     >
@@ -247,6 +238,6 @@ function BuildStage({ header, project, stage, work, finished, onFinish }: BuildS
         codingInitialFile={code ? file : undefined}
         onCodingState={onCode}
       />
-    </Layout>
+    </WorkspaceFrame>
   );
 }

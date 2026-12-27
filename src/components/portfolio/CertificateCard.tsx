@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { certificateCode, certificatePng, certificateSvg, type CertificateData } from '@/lib/certificate';
+import { Button } from '@/components/ui/Button';
+import { StatusCard } from '@/components/ui/Status';
 import { downloadBlob } from '@/lib/download';
 
 export function CertificateCard({ data }: { data: CertificateData }) {
@@ -19,13 +21,13 @@ export function CertificateCard({ data }: { data: CertificateData }) {
         alt={`Certificate for ${data.name}, ${data.title}, code ${certificateCode(data)}`}
         width={2400}
         height={1600}
-        className="w-full h-auto rounded-xl"
+        className="w-full h-auto rounded-control border border-line-subtle"
       />
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
+        <Button
           disabled={busy}
-          className="duo-btn duo-btn-cyan px-4 py-2.5 text-sm disabled:opacity-60"
+          icon={<Download />}
+          className="max-sm:min-h-10"
           onClick={async () => {
             setBusy(true);
             setError(null);
@@ -38,14 +40,14 @@ export function CertificateCard({ data }: { data: CertificateData }) {
             }
           }}
         >
-          <Download className="w-4 h-4" /> {busy ? 'Creating PNG…' : 'Download PNG'}
-        </button>
-        <button type="button" className="duo-btn duo-btn-slate px-4 py-2.5 text-sm" onClick={() => downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${file}.svg`)}>
-          <Download className="w-4 h-4" /> Download SVG
-        </button>
+          {busy ? 'Creating PNG…' : 'Download PNG'}
+        </Button>
+        <Button icon={<Download />} className="max-sm:min-h-10" onClick={() => downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${file}.svg`)}>
+          Download SVG
+        </Button>
       </div>
-      <p className="text-xs text-slate-400">The code is a checksum of the numbers on the certificate. It changes when any of them change.</p>
-      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+      <p className="text-[13px] leading-5 text-ink-3">The code is a checksum of the numbers on the certificate. It changes when any of them change.</p>
+      {error && <StatusCard role="alert" tone="bad">{error}</StatusCard>}
     </div>
   );
 }

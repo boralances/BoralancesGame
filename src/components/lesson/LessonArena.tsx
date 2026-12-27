@@ -4,25 +4,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  ArrowLeft,
-  BookOpen,
-  CheckCircle2,
-  Flame,
-  Gem,
-  HelpCircle,
-  Lightbulb,
-  ListChecks,
-  SkipForward,
-  Skull,
-  Sparkles,
-  Swords,
-  Timer,
-  Trophy,
-  Volume2,
-  VolumeX,
-  Zap,
+  ArrowLeft, BookOpen, CheckCircle2, Flame, Gem, HelpCircle, Lightbulb, ListChecks, SkipForward, Skull, Timer, Trophy, Volume2, VolumeX,
 } from 'lucide-react';
-import { getCodingLessonsByLanguage, getLessonById, getLessonsByTrack } from '@/data/lessons';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/ButtonLink';
+import { IconButton } from '@/components/ui/IconButton';
+import { Meter } from '@/components/ui/Progress';
+import { EmptyState, StatusCard } from '@/components/ui/Status';
+import { getCodingLessonsByLanguage, getLessonById, getLessonsByTrack, getTrackMeta } from '@/data/lessons';
 import { modelGoals, modelTarget, nextModelStep, type Goal } from '@/data/lessons/assist';
 import { codeGoals, nextCodeStep } from '@/data/lessons/codeAssist';
 import { lessonCues } from '@/data/lessons/coachSteps';
@@ -53,6 +43,7 @@ import { ConceptBriefing } from './ConceptBriefing';
 import { GoalList } from './GoalList';
 import { HelpPanel } from './HelpPanel';
 import { editCode, playLevelMove, pressGuide, readCanvas, type LiveWork, type WorkSeed } from './liveWork';
+import { KeyCombo } from './KeyCombo';
 import { ModeSwitch, type LessonMode } from './ModeSwitch';
 import { QuickReference } from './QuickReference';
 import { SandboxHost } from './SandboxHost';
@@ -243,6 +234,7 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
   const progressPct = Math.round(
     ((finished ? totalChallenges : stepIdx) / totalChallenges) * 100
   );
+  const bossHealth = totalChallenges - (finished ? totalChallenges : stepIdx);
   const multiplier = getComboMultiplier(safeCombo);
 
   const formattedBadges = useMemo(
@@ -521,11 +513,8 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
 
   if (!lesson || !challenge) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#070a14] text-white">
-        <p className="text-lg font-bold">Lesson not found</p>
-        <Link href="/" className="duo-btn duo-btn-cyan px-4 py-2 text-sm">
-          Back to Skill Tree
-        </Link>
+      <div className="flex min-h-dvh items-center justify-center">
+        <EmptyState icon={<BookOpen aria-hidden />} title="Lesson not found" action={<ButtonLink href="/">Back to Skill Tree</ButtonLink>} />
       </div>
     );
   }
@@ -539,84 +528,54 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
       ? trackLessons.find(l => !useGameStore.getState().completedLessonIds.includes(l.id)) : undefined);
 
   return (
-    <div className="studio-session h-dvh w-full flex flex-col overflow-hidden bg-[#070a14]" data-course={lesson.track}>
-      {/* Compact Lesson Top Bar */}
-      <header className="shrink-0 h-13 px-3 sm:px-4 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href="/"
-            className="liquid-glass p-2 rounded-xl text-slate-300 hover:text-white transition"
-            title="Back to Skill Tree"
-            aria-label="Back to Skill Tree"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div className="hidden sm:block truncate">
-            <div className="text-xs font-extrabold text-white truncate">{lesson.title}</div>
-            <div className="text-[10px] font-mono text-slate-400">
-              Step {Math.min(stepIdx + 1, lesson.challenges.length)} / {lesson.challenges.length}
-            </div>
-          </div>
+    <div
+      className="studio-session flex h-dvh w-full flex-col overflow-hidden"
+      data-course={lesson.track}
+      style={{ '--accent': getTrackMeta(lesson.track).accentHex } as React.CSSProperties}
+    >
+      <header className="ui-workbar h-13 gap-3 px-3 sm:px-4">
+        <Link href="/" className="ui-icon-btn" data-tip="Back to Skill Tree" data-side="right" aria-label="Back to Skill Tree">
+          <ArrowLeft aria-hidden />
+        </Link>
+        <p className="hidden min-w-0 truncate text-sm font-semibold text-ink sm:block">{lesson.title}</p>
+        {twoModes && phase === 'practice' && !finished && <ModeSwitch mode={mode} onChange={switchMode} className="hidden shrink-0 lg:inline-flex" />}
+        <div className="ml-auto flex min-w-0 flex-1 items-center gap-2.5 sm:max-w-xs">
+          <Meter label="Lesson progress" value={progressPct} />
+          <span className="ui-num shrink-0 text-xs text-ink-2">
+            <span className="sr-only">Step </span>{Math.min(stepIdx + 1, totalChallenges)}/{totalChallenges}
+          </span>
         </div>
-
-        {twoModes && phase === 'practice' && !finished && <ModeSwitch mode={mode} onChange={switchMode} className="in-header shrink-0" />}
-        <div className="flex-1 max-w-lg flex items-center gap-3">
-          <div role="progressbar" aria-label="Lesson progress" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}
-            className="flex-1 h-3 rounded-full bg-slate-800/90 border border-white/10 overflow-hidden p-0.5">
-            <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-lime-300 shadow-[0_0_12px_rgba(52,211,153,0.6)]"
-              initial={{ width: 0 }}
-              animate={{ width: `${progressPct}%` }}
-              transition={{ type: 'spring', stiffness: 180, damping: 24 }}
-            />
-          </div>
-        </div>
-
-        {/* Right Controls: Combo, Hearts, OS, Sound */}
-        <div className="flex items-center gap-2">
-          {safeCombo >= 2 && (
-            <div className="px-2.5 py-1 rounded-xl bg-orange-500/25 border border-orange-400/50 text-orange-200 text-xs font-extrabold flex items-center gap-1">
-              <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
-              <span>{multiplier}x</span>
-            </div>
-          )}
-
+        <div className="flex shrink-0 items-center gap-1.5">
+          {safeCombo >= 2 && <Badge tone="warn" icon={<Flame aria-hidden />} title="Combo" className="hidden sm:inline-flex">{multiplier}x</Badge>}
           <span className="hidden md:block">
             <StylizedMascot skin={hydrated ? mascotSkin : undefined} size="sm" mood={hydrated ? mascotMood : 'calm'} />
           </span>
           <HeartsPill compact />
-
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={(e) => {
               blurOnClick(e);
               setOsMode(osMode === 'mac' ? 'windows' : 'mac');
             }}
             aria-label={`Keyboard layout: ${hydrated && osMode === 'mac' ? 'Mac' : 'Windows'}. Switch.`}
-            className="liquid-glass px-2 py-1 rounded-xl text-[11px] font-mono font-bold text-cyan-200 hover:bg-white/10 transition"
+            className="px-2 font-mono text-xs"
           >
             {hydrated && osMode === 'mac' ? '⌘ Mac' : 'Ctrl Win'}
-          </button>
-
-          <button
-            type="button"
+          </Button>
+          <IconButton
+            label={safeSound ? 'Mute sound' : 'Turn sound on'}
+            side="end"
             onClick={(e) => {
               blurOnClick(e);
               toggleSound();
             }}
-            aria-label={safeSound ? 'Mute sound' : 'Turn sound on'}
-            className="liquid-glass p-1.5 rounded-xl text-slate-300 hover:text-white transition"
           >
-            {hydrated && !soundEnabled ? (
-              <VolumeX className="w-4 h-4 text-slate-500" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-cyan-300" />
-            )}
-          </button>
+            {safeSound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+          </IconButton>
         </div>
       </header>
 
-      {/* PHASE 1: LEARN CONCEPT BRIEFING */}
       {phase === 'learn' ? (
         <ConceptBriefing
           lesson={lesson}
@@ -629,149 +588,105 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
         />
       ) : (
         <>
-          {/* Live Boss HP Bar & Speed Bonus Timer */}
           {lesson.isBoss && lesson.bossMeta && (
-            <div className="shrink-0 px-4 py-2 bg-gradient-to-r from-rose-950/90 via-purple-950/90 to-rose-950/90 border-b border-rose-400/40">
-              <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <Skull className="w-5 h-5 text-rose-400" />
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-rose-200">
-                    BOSS: {lesson.bossMeta.name}
-                  </span>
-                </div>
-                <div className="flex-1 max-w-md flex items-center gap-2">
-                  <div className="flex-1 h-3 rounded-full bg-black/60 border border-rose-400/40 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all duration-300"
-                      style={{
-                        width: `${Math.max(
-                          0,
-                          Math.round(
-                            ((lesson.challenges.length - (finished ? lesson.challenges.length : stepIdx)) /
-                              lesson.challenges.length) *
-                              100
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <span className="text-[11px] font-mono font-extrabold text-rose-200">
-                    {lesson.challenges.length - (finished ? lesson.challenges.length : stepIdx)}/
-                    {lesson.challenges.length} HP
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/45 border border-amber-400/45 text-xs font-mono font-extrabold text-amber-300">
-                  <Timer className="w-3.5 h-3.5" aria-hidden />
-                  {(referenceOpen || helpOpen) && <span>Paused</span>}
-                  {Math.floor(bossTimeLeft / 60)}:{String(bossTimeLeft % 60).padStart(2, '0')}
-                </div>
-              </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line-subtle bg-bad-soft px-4 py-1.5">
+              <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
+                <Skull className="size-4 shrink-0 text-bad" aria-hidden />
+                <span className="truncate">Boss: {lesson.bossMeta.name}</span>
+              </span>
+              <span className="flex min-w-40 flex-1 items-center gap-2.5 sm:max-w-md">
+                <Meter label="Boss health" tone="bad" value={bossHealth} max={totalChallenges} />
+                <span className="ui-num shrink-0 text-xs text-ink-2">{bossHealth}/{totalChallenges} HP</span>
+              </span>
+              <Badge tone="warn" icon={<Timer aria-hidden />} className="ui-num ml-auto">
+                {(referenceOpen || helpOpen) && <span>Paused</span>}
+                {Math.floor(bossTimeLeft / 60)}:{String(bossTimeLeft % 60).padStart(2, '0')}
+              </Badge>
             </div>
           )}
 
-          {/* PHASE 2: PRACTICE — Floating Liquid-Glass Challenge Banner */}
-          <div className="session-brief shrink-0 px-3 sm:px-4 py-2 border-b border-white/10">
-            <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[11px] font-mono font-extrabold shrink-0">
-                  STEP {stepIdx + 1} / {lesson.challenges.length}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-extrabold text-white leading-tight">
-                    {challenge.title}
-                  </div>
-                  {challenge.track==='writing'&&<div className="text-xs leading-5 text-slate-200 whitespace-pre-line max-h-24 overflow-auto">{challenge.instruction}</div>}
-                </div>
+          <div className="session-brief">
+            <div className="session-row">
+              <div className="flex min-w-0 items-center gap-3">
+                <h2 className="min-w-0 text-[15px] font-semibold leading-snug text-ink">{challenge.title}</h2>
+                <KeyCombo keys={formattedBadges} className="!hidden shrink-0 sm:!inline-flex" />
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="hidden items-center gap-1 sm:flex">
-                  {formattedBadges.map((b, i) => (
-                    <React.Fragment key={`${b}-${i}`}>
-                      {i > 0 && <span className="text-slate-500 text-xs font-bold">+</span>}
-                      <kbd className="px-2 py-1 rounded-lg liquid-glass-strong border-cyan-400/45 text-cyan-200 font-mono text-xs font-extrabold">
-                        {b}
-                      </kbd>
-                    </React.Fragment>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
+              <div className="session-tools">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<BookOpen aria-hidden />}
                   onClick={(e) => {
                     blurOnClick(e);
                     setReferenceOpen(true);
                   }}
-                  className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-cyan-200 hover:bg-cyan-500/15 flex items-center gap-1 transition"
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
                   Reference
-                </button>
-
+                </Button>
                 {goals.length > 1 && (
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<ListChecks aria-hidden />}
                     aria-expanded={goalsOpen}
                     aria-controls="step-goals"
                     onClick={(e) => {
                       blurOnClick(e);
                       setGoalsOpen(!goalsOpen);
                     }}
-                    className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-200 hover:bg-emerald-500/15 flex items-center gap-1 transition"
                   >
-                    <ListChecks className="w-3.5 h-3.5" aria-hidden />
-                    Goals {goals.filter((g) => g.done).length}/{goals.length}
-                  </button>
+                    Goals <span className="tabular-nums">{goals.filter((g) => g.done).length}/{goals.length}</span>
+                  </Button>
                 )}
-
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<HelpCircle aria-hidden />}
                   aria-expanded={helpOpen}
                   onClick={(e) => {
                     blurOnClick(e);
                     setHelpOpen(!helpOpen);
                   }}
-                  className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold text-amber-200 hover:bg-amber-500/15 flex items-center gap-1 transition"
                 >
-                  <HelpCircle className="w-3.5 h-3.5" aria-hidden />
                   {lesson.track === 'writing' ? 'Hint' : 'Help'}
-                </button>
-
-                {!lesson.id.startsWith('lab-')&&<button
-                  type="button"
-                  disabled={safeGems < 15}
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    if (transitioningRef.current || finished) return;
-                    if (spendGems(15)) {
-                      stepHelpedRef.current = true;
-                      runHelpedRef.current = true;
-                      advanceStep();
-                    }
-                  }}
-                  title={`Skip this step for 15 gems. It earns half XP${mode === 'studio' ? ' and gives up the studio bonus for this run' : ''}.`}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1 border transition ${
-                    safeGems >= 15
-                      ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30'
-                      : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
-                  }`}
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  Skip <span className="sr-only">for</span> 15 <Gem className="w-3 h-3 inline text-sky-300" aria-label="gems" />
-                </button>}
+                </Button>
+                {!lesson.id.startsWith('lab-') && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<SkipForward aria-hidden />}
+                    disabled={safeGems < 15}
+                    onClick={(e) => {
+                      blurOnClick(e);
+                      if (transitioningRef.current || finished) return;
+                      if (spendGems(15)) {
+                        stepHelpedRef.current = true;
+                        runHelpedRef.current = true;
+                        advanceStep();
+                      }
+                    }}
+                    title={`Skip this step for 15 gems. It earns half XP${mode === 'studio' ? ' and gives up the studio bonus for this run' : ''}.`}
+                  >
+                    <span>Skip <span className="sr-only">for</span> <span className="tabular-nums">15</span></span>
+                    <Gem className="text-info" aria-label="gems" />
+                  </Button>
+                )}
               </div>
             </div>
 
-            {challenge.track!=='writing'&&<div className="max-w-5xl mx-auto mt-1"><StepCoach challenge={challenge} key={challenge.id} track={challenge.track} steps={lessonCues(challenge)} brief={challenge.instruction}/></div>}
+            {challenge.track === 'writing' ? (
+              <p className="max-h-24 overflow-auto whitespace-pre-line px-4 pb-2 text-sm text-ink-2">{challenge.instruction}</p>
+            ) : (
+              <StepCoach challenge={challenge} key={challenge.id} track={challenge.track} steps={lessonCues(challenge)} brief={challenge.instruction} />
+            )}
             {goalsOpen && goals.length > 1 && <GoalList goals={goals} id="step-goals" />}
             {(autoShowHints || (helpOpen && lesson.track === 'writing')) && (
-              <div className="max-w-5xl mx-auto mt-1.5 flex items-start gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100">
-                <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {challenge.hint}
-              </div>
+              <p className="flex items-start gap-2 border-t border-line-subtle px-4 py-2 text-[13px] text-ink-2">
+                <Lightbulb className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden /> {challenge.hint}
+              </p>
             )}
           </div>
 
-      {/* Main Live Interactive Sandbox */}
       <div className="relative flex flex-1 min-h-0">
         <div className="relative h-full min-w-0 flex-1" onInput={challenge.track === 'blueprints' ? refreshGraph : undefined}>
         <SandboxHost
@@ -827,86 +742,66 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
           />
         )}
 
-        {/* XP Burst Toast on Step Clear */}
         <AnimatePresence>
           {stepClearedToast && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.75, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: -20 }}
-              className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 liquid-glass-strong px-6 py-4 rounded-3xl border-emerald-400/60 shadow-[0_0_50px_rgba(52,211,153,0.45)] flex items-center gap-3"
+              role="status"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="ui-floating pointer-events-none absolute inset-x-0 top-1/3 z-40 mx-auto flex w-max items-center gap-3 px-5 py-3.5"
             >
-              <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+              <CheckCircle2 className="size-7 text-ok" aria-hidden />
               <div>
-                <div className="text-lg font-extrabold text-white">You got it!</div>
-                <div className="text-xs font-mono font-bold text-amber-300 flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5 fill-amber-300" />+{stepClearedToast.xp} XP
-                  {stepClearedToast.multiplier > 1 && ` (${stepClearedToast.multiplier}x Combo)`}
+                <div className="text-base font-bold text-ink">Step complete</div>
+                <div className="ui-micro">
+                  +{stepClearedToast.xp} XP
+                  {stepClearedToast.multiplier > 1 && ` (${stepClearedToast.multiplier}x combo)`}
                 </div>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Heart Damage Toast */}
         {damageToast && (
-          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-2xl bg-rose-600/90 border border-rose-300/60 text-white text-xs font-extrabold shadow-xl">
+          <StatusCard role="alert" tone="bad" className="pointer-events-none absolute inset-x-3 top-3 z-40 mx-auto w-fit shadow-2">
             {damageToast}
-          </div>
+          </StatusCard>
         )}
 
-        {/* Out of Hearts Recovery Modal */}
         <OutOfHeartsModal
           open={hydrated && !safeZen && safeHearts === 0 && !finished}
           contextLabel={lesson.isBoss ? 'Boss Battle' : 'Lesson'}
         />
 
-        {/* Lesson Complete Celebration Overlay */}
         {finished && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
-            <motion.div
-              initial={{ scale: 0.85, opacity: 0 }}
+          <div className="fixed inset-0 z-[60] flex justify-center overflow-y-auto bg-canvas/80 p-4">
+            <motion.section
+              aria-label="Lesson complete"
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="relative liquid-glass-strong max-w-md w-full rounded-3xl p-7 text-center space-y-5 border-amber-400/50 shadow-[0_0_60px_rgba(251,191,36,0.28)]"
+              className="ui-floating ui-modal relative m-auto w-full max-w-md p-6 text-center sm:p-7"
             >
               <RewardBurst />
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 mx-auto flex items-center justify-center text-slate-950 shadow-lg">
-                <Trophy className="w-9 h-9" />
-              </div>
-              <div>
-                <div className="text-xs font-mono uppercase tracking-wider text-amber-300 font-bold flex items-center justify-center gap-1">
-                  {lesson.isBoss ? (
-                    <>
-                      <Swords className="w-3.5 h-3.5 text-rose-400" />
-                      BOSS DEFEATED!
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Lesson complete
-                    </>
-                  )}
-                </div>
-                <h2 className="text-2xl font-extrabold text-white mt-1">{lesson.title}</h2>
-              </div>
+              <span className="mx-auto grid size-14 place-items-center rounded-card bg-warn-soft text-warn">
+                <Trophy className="size-7" aria-hidden />
+              </span>
+              <div className="ui-eyebrow mt-4">{lesson.isBoss ? 'Boss defeated' : 'Lesson complete'}</div>
+              <h2 className="ui-display mt-1">{lesson.title}</h2>
 
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
-                  <div className="text-slate-400">XP Earned</div>
-                  <div className="text-xl font-extrabold text-amber-300">
-                    +<CountUp to={sessionXpRef.current} />
-                  </div>
+              <dl className="my-5 grid grid-cols-2 divide-x divide-line-subtle border-y border-line-subtle py-3">
+                <div className="flex flex-col-reverse">
+                  <dt className="text-[13px] text-ink-3">XP earned</dt>
+                  <dd className="ui-num text-xl font-bold text-ink">+<CountUp to={sessionXpRef.current} /></dd>
                 </div>
-                <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
-                  <div className="text-slate-400">Challenges</div>
-                  <div className="text-xl font-extrabold text-emerald-300">
-                    {lesson.challenges.length}/{lesson.challenges.length}
-                  </div>
+                <div className="flex flex-col-reverse">
+                  <dt className="text-[13px] text-ink-3">Challenges</dt>
+                  <dd className="ui-num text-xl font-bold text-ink">{totalChallenges}/{totalChallenges}</dd>
                 </div>
-              </div>
+              </dl>
 
               {mode === 'studio' && (
-                <p className="text-sm text-slate-200">
+                <p className="ui-body mb-5">
                   {bonusPaid
                     ? `Studio bonus: +${bonusPaid} XP is included.`
                     : runHelpedRef.current && !useGameStore.getState().studioBonusIds.includes(lessonId)
@@ -914,31 +809,27 @@ function Session({ lessonId, mode, ready, restore, onSwitch }: SessionProps) {
                       : 'You already earned the studio bonus for this lesson.'}
                 </p>
               )}
-              {mode === 'guided' && twoModes && !useGameStore.getState().studioBonusIds.includes(lessonId) && (
-                <button type="button" className="studio-tool" onClick={() => switchMode('studio')}>
-                  Try the studio build for +{studioBonus} bonus XP
-                </button>
-              )}
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+              <div className="flex flex-col gap-2.5">
                 {nextLesson && (
-                  <Link
-                    href={`/lesson/${nextLesson.id}${mode === "studio" && hasTwoModes(nextLesson.id) ? "?mode=studio" : ""}`}
-                    className="duo-btn duo-btn-emerald flex-1 py-3 text-sm"
+                  <ButtonLink
+                    href={`/lesson/${nextLesson.id}${mode === 'studio' && hasTwoModes(nextLesson.id) ? '?mode=studio' : ''}`}
+                    variant="primary"
+                    size="lg"
                   >
-                    Next Lesson
-                  </Link>
+                    Next lesson
+                  </ButtonLink>
                 )}
-                <Link href="/" className="duo-btn duo-btn-slate flex-1 py-3 text-sm">
-                  Skill Tree
-                </Link>
+                {mode === 'guided' && twoModes && !useGameStore.getState().studioBonusIds.includes(lessonId) && (
+                  <Button size="lg" onClick={() => switchMode('studio')}>Try the studio build for +{studioBonus} bonus XP</Button>
+                )}
+                <ButtonLink href="/" size="lg" variant="ghost">Skill Tree</ButtonLink>
               </div>
-            </motion.div>
+            </motion.section>
           </div>
         )}
       </div>
 
-      {/* Docked 75% 3D Mechanical Keyboard Overlay */}
       {isDrill(challenge) && <MechanicalKeyboard
         targetCodes={keyHighlight.targetCodes}
         modifierCodes={keyHighlight.modifierCodes}

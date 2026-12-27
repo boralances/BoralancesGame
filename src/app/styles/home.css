@@ -1,0 +1,120 @@
+/* App shell, dashboard and learning route */
+
+@layer components {
+  /* Side rail and drawer */
+  .kc-rail { position: sticky; top: 0; flex-direction: column; flex: none; width: 240px; height: 100dvh; background: var(--surface-1); border-right: 1px solid var(--border-subtle); }
+  .kc-rail-scroll { flex: 1; min-height: 0; padding: 14px 12px 16px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .kc-nav-link {
+    position: relative; display: flex; align-items: center; gap: 11px; width: 100%; min-height: 34px; padding: 0 10px;
+    border-radius: var(--r-control); font-size: 14px; font-weight: 550; line-height: 1.3; text-align: left; color: var(--ink-2);
+    transition: background-color 130ms ease, color 130ms ease;
+  }
+  .kc-nav-link:hover { background: rgba(255, 255, 255, 0.06); color: var(--ink); }
+  /* The page you are on: a filled row with a bar. */
+  .kc-nav-link[aria-current="page"] { background: var(--surface-3); color: var(--ink); font-weight: 650; }
+  .kc-nav-link[aria-current="page"]::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 99px; background: var(--accent); }
+  .kc-nav-link[aria-current="page"] svg { color: var(--accent-text); }
+  /* The chosen course: only its icon and name light up, so it never competes with the page. */
+  .kc-nav-link[aria-pressed] svg { color: var(--ink-3); }
+  .kc-nav-link[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
+  .kc-nav-link[aria-pressed="true"] svg { color: var(--accent); }
+  .kc-nav-link[data-size="touch"] { min-height: 44px; }
+  .kc-nav-group summary { display: flex; align-items: center; justify-content: space-between; min-height: 32px; padding: 0 10px; border-radius: 8px; list-style: none; }
+  .kc-nav-group summary::-webkit-details-marker { display: none; }
+  .kc-nav-group summary:hover { color: var(--ink); }
+
+  /* Phone dock */
+  .kc-dock { padding-bottom: env(safe-area-inset-bottom); background: var(--surface-1); border-top: 1px solid var(--border-default); }
+  .kc-dock-space { height: calc(60px + env(safe-area-inset-bottom)); }
+  .kc-dock a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 58px; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--ink-3); }
+  .kc-dock a[aria-current="page"] { color: var(--ink); }
+  .kc-dock a[aria-current="page"] svg { color: var(--accent-text); }
+  .kc-dock a[aria-current="page"]::before { content: ''; position: absolute; top: -1px; width: 32px; height: 3px; border-radius: 0 0 4px 4px; background: var(--accent); }
+
+  /* Dashboard column: its parts adapt to the column, not the window, because the rails come and go */
+  .home-column { container-type: inline-size; }
+  /* The gaps show the row's own background: hairlines between the tiles. */
+  .course-row { grid-template-columns: repeat(var(--courses), minmax(0, 1fr)); gap: 1px; background: var(--surface-3); }
+  @container (max-width: 600px) {
+    .course-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .course-row > :last-child:nth-child(odd) { grid-column: span 2; }
+  }
+
+  /* Course hero */
+  .course-cover {
+    position: relative; isolation: isolate; overflow: hidden; padding: clamp(20px, 4cqi, 36px);
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--surface-2)); border-radius: var(--r-modal); box-shadow: var(--elev-1);
+    background: radial-gradient(circle at 88% 40%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 46%), var(--surface-1);
+  }
+  .course-cover > svg { position: absolute; z-index: -1; right: 3%; top: 50%; width: min(29%, 230px); transform: translateY(-50%); color: var(--accent); }
+  .course-cover > div { max-width: 66%; }
+  @container (max-width: 600px) {
+    .course-cover > div { max-width: none; }
+    .course-cover > svg { display: none; }
+  }
+
+  /* A list of lessons or projects under a heading that folds */
+  .route-fold > summary {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: var(--r-control); list-style: none;
+    font-size: 15px; font-weight: 650; line-height: 1.35; color: var(--ink); transition: background-color 130ms ease;
+  }
+  .route-fold > summary::-webkit-details-marker { display: none; }
+  .route-fold > summary:hover { background: rgba(255, 255, 255, 0.05); }
+  .route-fold > summary::before,
+  .kc-nav-group > summary::after { content: ''; flex: none; width: 7px; height: 7px; border: solid var(--ink-3); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 150ms ease; }
+  .route-fold[open] > summary::before,
+  .kc-nav-group[open] > summary::after { transform: rotate(45deg); }
+  .route-fold > summary > :last-child:not(:first-child) { margin-left: auto; }
+  .route-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .route-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+
+  /* One stop: a marker on a line, a title and its state */
+  .route-stop {
+    position: relative; display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 14px 8px 12px; border: 1px solid transparent; border-radius: 12px;
+    color: var(--ink-2); font-size: 14px; line-height: 1.35; transition: background-color 130ms ease, border-color 130ms ease;
+  }
+  .route-stop:hover { background: rgba(255, 255, 255, 0.05); color: var(--ink); }
+  .route-stop strong { display: block; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+  .route-button {
+    position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--border-default); border-radius: 50%;
+    background: var(--surface-2); color: var(--ink-2); font: 600 12px/1 var(--font-mono); font-variant-numeric: tabular-nums;
+  }
+  .route-stop[data-state="now"] { border-color: var(--accent-line); background: var(--accent-soft); }
+  .route-stop[data-state="now"] .route-button { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+  .route-stop[data-state="done"] .route-button { border-color: color-mix(in srgb, var(--ok) 38%, var(--surface-1)); background: var(--ok-soft); color: var(--ok); }
+  .route-stops > .route-stop:not(:last-child)::after { content: ''; position: absolute; left: 28px; top: calc(50% + 17px); width: 1px; height: calc(100% - 32px); background: var(--border-default); }
+
+  /* Level path: markers swing left and right, a line joins them */
+  .level-path { --swing: clamp(14px, 7cqi, 52px); --row: 92px; }
+  .level-stop { position: relative; min-height: var(--row); padding-left: calc(var(--at) * var(--swing)); }
+  .level-stop > svg { position: absolute; top: 30px; left: calc(30px + min(var(--at), var(--to)) * var(--swing)); width: calc(var(--swing)); height: var(--row); overflow: visible; color: var(--border-strong); }
+  .level-stop[data-state="done"] > svg { color: color-mix(in srgb, var(--accent) 60%, var(--surface-1)); }
+  .level-node {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: none; width: 60px; height: 60px; border: 1px solid var(--border-strong); border-radius: 50%;
+    background: var(--surface-2); color: var(--ink-2); box-shadow: var(--elev-1); transition: transform 150ms var(--ease-out), border-color 130ms ease;
+  }
+  a:hover > .level-node { transform: scale(1.05); border-color: var(--accent-line); }
+  .level-stop[data-boss] .level-node { border-color: color-mix(in srgb, var(--bad) 50%, var(--surface-1)); background: var(--bad-soft); color: color-mix(in srgb, var(--bad) 60%, white); }
+  .level-stop[data-state="done"] .level-node { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
+  .level-stop[data-state="now"] .level-node { border-color: transparent; background: var(--accent); color: var(--accent-ink); outline: 2px solid var(--accent-line); outline-offset: 4px; }
+
+  /* Command palette */
+  .kc-command { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 10px; border-radius: var(--r-control); color: var(--ink-2); cursor: pointer; }
+  .kc-command > svg { flex: none; width: 18px; height: 18px; color: var(--ink-3); }
+  .kc-command[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .kc-command[aria-selected="true"] > svg { color: var(--accent-text); }
+
+  /* The keys of a heart recovery drill */
+  .drill-key { display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid var(--border-default); border-radius: var(--r-control); background: var(--surface-1); color: var(--ink-3); font: 700 18px/1 var(--font-mono); }
+  .drill-key[data-state="done"] { border-color: color-mix(in srgb, var(--ok) 38%, var(--surface-1)); background: var(--ok-soft); color: var(--ok); }
+  .drill-key[data-state="now"] { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+}
+
+/* The course switcher */
+.course-tile { position: relative; padding: 14px 16px; text-align: left; border-width: 0; border-radius: 0; background: var(--surface-1); }
+.course-tile:hover { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface-1)); }
+.course-tile[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 9%, var(--surface-1)); box-shadow: inset 0 -2px 0 var(--accent); }
+.course-tile:focus-visible { outline-offset: -3px; }
+
+/* The navigation list gives its icons a size of their own. */
+.kc-nav-link.kc-nav-link svg { flex: none; width: 18px; height: 18px; }

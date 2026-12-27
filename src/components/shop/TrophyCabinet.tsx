@@ -1,71 +1,61 @@
-'use client';
-
 import { Check, Gem } from 'lucide-react';
-import { TROPHY_GROUPS, trophyStatus, type Trophy } from '@/data/trophies';
-import { useGameStore, useHydrated } from '@/store/useGameStore';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Meter } from '@/components/ui/Progress';
+import { TROPHIES, TROPHY_GROUPS, trophyStatus, type Trophy } from '@/data/trophies';
+import type { GameState } from '@/store/useGameStore';
 
-export function TrophyCabinet({ onClaim }: { onClaim: (trophy: Trophy) => void }) {
-  const hydrated = useHydrated();
-  const live = useGameStore();
-  const state = hydrated ? live : useGameStore.getInitialState();
+interface TrophyCabinetProps {
+  state: GameState;
+  onClaim: (trophy: Trophy) => void;
+}
+
+export function TrophyCabinet({ state, onClaim }: TrophyCabinetProps) {
   const claimed = new Set(state.claimedAchievementIds);
+  const nextClaim = TROPHIES.find((trophy) => !claimed.has(trophy.id) && trophyStatus(trophy, state).done);
 
   return (
-    <div className="space-y-8">
+    <div role="tabpanel" aria-label="Trophies" className="space-y-8">
       {TROPHY_GROUPS.map(({ name, trophies }) => (
-        <section key={name} aria-label={name} className="space-y-3">
-          <h2 className="flex items-baseline justify-between gap-3 text-lg font-bold text-white">
+        <section key={name} aria-label={name}>
+          <h2 className="ui-title flex items-baseline justify-between gap-3">
             {name}
-            <span className="text-sm font-semibold text-slate-300">
-              {trophies.filter((t) => claimed.has(t.id)).length} of {trophies.length} claimed
-            </span>
+            <span className="ui-micro">{trophies.filter((t) => claimed.has(t.id)).length} of {trophies.length} claimed</span>
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <ul className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {trophies.map((trophy) => {
               const { progress, done } = trophyStatus(trophy, state);
-              const isClaimed = claimed.has(trophy.id);
               return (
-                <div
-                  key={trophy.id}
-                  className={`duo-card p-4 flex items-center justify-between gap-4 ${isClaimed ? 'border-emerald-500/40 bg-emerald-500/10' : ''}`}
-                >
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <h3 className="text-sm font-extrabold text-white">{trophy.title}</h3>
-                    <p className="text-xs text-slate-300">{trophy.detail}</p>
-                    <div
-                      className="duo-progress-bar"
-                      style={{ height: 8 }}
-                      role="progressbar"
-                      aria-label={trophy.title}
-                      aria-valuemin={0}
-                      aria-valuemax={trophy.target}
-                      aria-valuenow={progress}
-                    >
-                      <div className="duo-progress-fill" style={{ width: `${(100 * progress) / trophy.target}%` }} />
+                <li key={trophy.id} className="ui-card p-5 flex flex-col gap-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-[15px] font-bold text-ink">{trophy.title}</h3>
+                      <p className="ui-body mt-0.5">{trophy.detail}</p>
                     </div>
-                    <p className="text-xs font-mono text-slate-400">{progress} / {trophy.target}</p>
+                    {claimed.has(trophy.id) ? (
+                      <Badge tone="ok" icon={<Check />}>Claimed</Badge>
+                    ) : done ? (
+                      <Button
+                        variant={trophy === nextClaim ? 'primary' : 'secondary'}
+                        className="max-sm:min-h-10"
+                        icon={<Gem />}
+                        aria-label={`Claim ${trophy.reward} gems for ${trophy.title}`}
+                        onClick={() => onClaim(trophy)}
+                      >
+                        Claim {trophy.reward}
+                      </Button>
+                    ) : (
+                      <Badge icon={<Gem />} title="Reward in gems">{trophy.reward}<span className="sr-only"> gems when finished</span></Badge>
+                    )}
                   </div>
-                  {isClaimed ? (
-                    <span className="shrink-0 flex items-center gap-1 text-xs font-bold text-emerald-300">
-                      <Check className="w-3.5 h-3.5" /> Claimed
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!done}
-                      aria-label={`Claim ${trophy.reward} gems for ${trophy.title}`}
-                      onClick={() => onClaim(trophy)}
-                      className={`shrink-0 px-3.5 py-2 text-xs font-extrabold flex items-center gap-1 ${
-                        done ? 'duo-btn duo-btn-gold' : 'rounded-xl bg-white/5 text-slate-300 cursor-not-allowed'
-                      }`}
-                    >
-                      <Gem className="w-3.5 h-3.5" /> {done ? `Claim ${trophy.reward}` : trophy.reward}
-                    </button>
-                  )}
-                </div>
+                  <div className="mt-auto flex items-center gap-3">
+                    <Meter label={trophy.title} value={progress} max={trophy.target} tone={done ? 'ok' : 'accent'} />
+                    <span className="ui-micro shrink-0">{progress} / {trophy.target}</span>
+                  </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </section>
       ))}
     </div>

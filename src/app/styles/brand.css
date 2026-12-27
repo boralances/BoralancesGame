@@ -1,0 +1,105 @@
+/* Mascots, keyboard, backdrop lights and celebrations */
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 3.6s ease-in-out infinite;
+}
+
+@keyframes micro-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+.animate-micro-shake {
+  animation: micro-shake 280ms ease-in-out;
+}
+
+/* Studio shell */
+@keyframes kc-slide-in { from { transform: translateX(-100%); } }
+.kc-drawer { animation: kc-slide-in 200ms var(--ease-out); }
+/* A full-screen workspace owns the bottom edge. */
+body:has([data-workspace]) :is(.kc-dock, .kc-dock-space) { display: none; }
+@keyframes kc-shimmer { to { background-position: -200% 0; } }
+.kc-shimmer {
+  background: linear-gradient(100deg, var(--surface-1) 35%, var(--surface-3) 50%, var(--surface-1) 65%) 0 0 / 200% 100%;
+  animation: kc-shimmer 1.5s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kc-drawer, .kc-shimmer { animation: none; }
+}
+
+/* ---- Mascot, keyboard and celebrations ---- */
+.kc-mascot-tile { transform: perspective(260px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); transition: transform .2s cubic-bezier(.2,.8,.3,1.2), box-shadow .2s; }
+.kc-mascot:hover .kc-mascot-tile { transform: perspective(260px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(1.07); }
+.kc-sheen { background: radial-gradient(circle at var(--sheen-x, 30%) var(--sheen-y, 8%), #ffffff8c, #ffffff1f 32%, transparent 58%); mix-blend-mode: screen; }
+.kc-mascot[data-mood="combo"] .kc-mascot-tile { box-shadow: 0 0 0 2px var(--warn); }
+.kc-mascot[data-mood="combo"] .kc-face { transform-box: fill-box; transform-origin: 50% 90%; animation: kc-cheer .55s ease-in-out infinite; }
+.kc-mascot[data-mood="hurt"] .kc-mascot-tile { box-shadow: 0 0 0 2px var(--bad); }
+.kc-mascot[data-mood="hurt"] .kc-face { animation: kc-hurt .4s ease-in-out 2; }
+.kc-mascot[data-mood="hurt"] .kc-eyes { animation: none; transform: scaleY(.18); }
+@keyframes kc-hurt { 0%, 100% { transform: none; } 25% { transform: translateX(-3px) rotate(-4deg); } 75% { transform: translateX(3px) rotate(4deg); } }
+
+/* The keyboard at the 5x multiplier */
+.kc-deck { position: relative; }
+.kc-deck[data-overdrive]::before { content: ''; position: absolute; inset: -2px; border-radius: var(--r-card); padding: 2px; pointer-events: none; background: linear-gradient(100deg, #f97316, #facc15, #f472b6, #22d3ee, #f97316); background-size: 300% 100%; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: kc-overdrive 2.4s linear infinite; }
+.kc-overdrive-label { padding: 2px 10px; border-radius: 999px; font: 700 11px/1.5 var(--font-mono); letter-spacing: .06em; color: #1c0a02; background: linear-gradient(100deg, #fb923c, #fde047, #fb923c); background-size: 300% 100%; animation: kc-overdrive 2.4s linear infinite; }
+@keyframes kc-overdrive { to { background-position: -300% 0; } }
+
+/* Backdrop: a soft light from above in the theme's accent, or in the course's own colour */
+.kc-aurora { --light: var(--theme-accent); background: var(--bg-canvas); }
+.kc-aurora[data-course="blender"] { --light: #f97316; }
+.kc-aurora[data-course="blueprints"] { --light: #3b82f6; }
+.kc-aurora[data-course="coding"] { --light: #10b981; }
+.kc-aurora[data-course="world3d"] { --light: #facc15; }
+.kc-aurora > i {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(1100px 620px at 50% -220px, color-mix(in srgb, var(--light) 11%, transparent), transparent 72%),
+    radial-gradient(900px 520px at 100% 112%, color-mix(in srgb, var(--light) 5%, transparent), transparent 70%);
+}
+.kc-eyes { transform-box: fill-box; transform-origin: center; animation: kc-blink 5.2s infinite; }
+.kc-mascot[data-mood="happy"] .kc-face { transform-box: fill-box; transform-origin: 50% 90%; animation: kc-cheer 1.5s ease-in-out infinite; }
+.kc-mascot[data-mood="sleepy"] .kc-eyes { animation: none; transform: scaleY(.28); }
+.kc-mascot[data-mood="worried"] .kc-face { transform-box: fill-box; transform-origin: 50% 90%; transform: rotate(5deg) translateY(1px); }
+@keyframes kc-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.08); } }
+@keyframes kc-cheer { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-1px); } }
+.kc-key { transition: transform 20ms linear, box-shadow 90ms, background-color 90ms; }
+.kc-key[data-pressed="true"] { transform: translateY(2.5px); border-bottom-width: 1px; }
+.kc-burst { position: absolute; left: 50%; top: 50%; z-index: 20; width: 0; height: 0; pointer-events: none; }
+.kc-burst i { position: absolute; width: 8px; height: 8px; opacity: 0; animation: kc-burst .95s cubic-bezier(.12,.7,.3,1) both; }
+@keyframes kc-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(.4); }
+  65% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y) + 40px)) rotate(var(--turn)) scale(1); }
+}
+html[data-reduced-motion="true"] .kc-burst { display: none; }
+html[data-reduced-motion="true"] :is(.kc-eyes, .kc-face, .kc-overdrive-label), html[data-reduced-motion="true"] .kc-deck::before { animation: none !important; }
+html[data-reduced-motion="true"] .kc-mascot-tile { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .kc-burst { display: none; }
+  .kc-eyes, .kc-face, .kc-overdrive-label, .kc-deck::before { animation: none !important; }
+  .kc-mascot-tile { transform: none !important; }
+}
+
+@media(prefers-reduced-motion:no-preference){
+ .kc-sprout .sprout-eyes,.kc-sprout .sprout-arm {transform-origin:center;transform-box:fill-box}
+ .kc-sprout[data-mood=idle] .sprout-eyes {animation:sproutBlink 5s infinite}
+ .kc-sprout[data-mood=party] .sprout-arm {animation:sproutWave .32s ease-in-out 6 alternate}
+ .kc-sprout[data-mood=care] {animation:sproutNod .38s ease-in-out 2 alternate}
+ .kc-sprout[data-mood=sleep] {animation:sproutRest 2s ease-in-out infinite alternate}
+}
+@keyframes sproutBlink {0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+@keyframes sproutWave {to{transform:rotate(35deg) translateY(-7px)}}
+@keyframes sproutNod {to{transform:rotate(-9deg)}}
+@keyframes sproutRest {to{transform:translateY(4px) scale(.95)}}

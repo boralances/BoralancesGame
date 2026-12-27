@@ -1,12 +1,17 @@
 'use client';
 
-import {StepCoach} from '@/components/lesson/StepCoach';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, FlaskConical, FolderOpen, Volume2, VolumeX } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, FolderOpen, Keyboard as KeyboardIcon, Volume2, VolumeX } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
+import { IconButton } from '@/components/ui/IconButton';
 import { getTrackMeta } from '@/data/lessons';
+import type { Cue } from '@/data/lessons/coachSteps';
 import { useGameStore, useHydrated, type TrackId } from '@/store/useGameStore';
 import { blurOnClick, useShortcutGuard } from '@/hooks/useShortcutGuard';
+import { StepCoach } from '@/components/lesson/StepCoach';
 import { SandboxHost } from '@/components/lesson/SandboxHost';
 import { SavedCreations } from './SavedCreations';
 import { clearRequestedCreation, requestedCreation, workspaceAccess } from '@/lib/creations';
@@ -21,10 +26,29 @@ const SWITCHER = [
 ];
 const OPEN_TRIES = 100;
 
+const COACH_STEPS: Record<Exclude<TrackId, 'writing'>, Cue[]> = {
+  blender: [
+    { title: 'Make a little table', body: 'Select the cube. Widen X and Y and reduce Z in the inspector to make a thin tabletop.' },
+    { title: 'Add legs', body: 'Lift the tabletop along Z. Press Shift + A to add a cylinder. Make it narrow and place it under one corner.' },
+    { title: 'Finish the shape', body: 'Duplicate the leg with Shift + D and move a copy to each remaining corner. Choose a finish and orbit to check the feet.' },
+  ],
+  blueprints: [
+    { title: 'Say hello', body: 'Right-click the graph to add Event BeginPlay if it is missing. This is where your actions start.' },
+    { title: 'Make a connection', body: 'Add Print String. Drag from the white output of BeginPlay to its white input. Type your own greeting.' },
+    { title: 'Test the event', body: 'Select Test & Check. Look for your message in the output log, then try inserting a Delay between the nodes.' },
+  ],
+  coding: [
+    { title: 'Predict the output', body: 'Find the speed and time in the starter function. Multiply them on paper. What should appear in the console?' },
+    { title: 'Check your answer', body: 'Select Run code. Compare the printed velocity with your prediction.' },
+    { title: 'Try another input', body: 'Change the number in the function call and run again. Double the time and see what happens to the result.' },
+  ],
+};
+
 export function FreeSandboxArena({ track }: { track: TrackId }) {
   const [keyboard,setKeyboard]=useState(false);
   const [creations,setCreations]=useState(false);
   const { t } = useLabels();
+  const router = useRouter();
   const hydrated = useHydrated();
   const osMode = useGameStore((s) => s.osMode);
   const setOsMode = useGameStore((s) => s.setOsMode);
@@ -59,80 +83,75 @@ export function FreeSandboxArena({ track }: { track: TrackId }) {
     return () => clearInterval(timer);
   }, [track]);
 
+  const here = `/sandbox/${track}`;
   return (
-    <div className="h-dvh w-full flex flex-col overflow-hidden bg-[#070a14]">
-      <header className="shrink-0 min-h-13 px-4 py-2 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="liquid-glass p-2 rounded-xl text-slate-300 hover:text-white transition"
-            title="Back to Skill Tree"
-          >
-            <ArrowLeft className="w-4 h-4" />
+    <div className="flex h-dvh w-full flex-col overflow-hidden" style={{ '--accent': meta.accentHex } as React.CSSProperties}>
+      <header className="ui-workbar h-13 gap-3 px-3 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Link href="/" className="ui-icon-btn" data-tip="Back to Skill Tree" data-side="right" aria-label="Back to Skill Tree">
+            <ArrowLeft aria-hidden />
           </Link>
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold border ${meta.badgeClass}`}
-            >
-              <FlaskConical className="w-3.5 h-3.5" />
-              Free Sandbox
-            </span>
-            <span className="hidden 2xl:block text-sm font-extrabold text-white">{meta.name}</span>
-          </div>
+          <h1 className="hidden truncate text-sm font-semibold text-ink xl:block">Free sandbox</h1>
+          <Select label={t('Switch sandbox')} size="sm" className="w-36 md:!hidden" value={here} onChange={(e) => router.push(e.target.value)}>
+            {!SWITCHER.some(({ href }) => href === here) && <option value={here}>{meta.shortName}</option>}
+            {SWITCHER.map(({ href, label }) => <option key={href} value={href}>{label}</option>)}
+          </Select>
         </div>
 
-        <nav aria-label={t('Switch sandbox')} className="order-last xl:order-none w-full xl:w-auto flex gap-1 overflow-x-auto rounded-full bg-white/5 border border-white/10 p-1">
+        <nav aria-label={t('Switch sandbox')} className="ui-tabs max-md:!hidden">
           {SWITCHER.map(({ href, label }) => (
-            <Link key={href} href={href} aria-current={href === `/sandbox/${track}` ? 'page' : undefined} className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold text-slate-200 hover:bg-white/10 aria-[current=page]:bg-cyan-300 aria-[current=page]:text-slate-950">
-              {label}
-            </Link>
+            <Link key={href} href={href} aria-current={href === here ? 'page' : undefined} className="ui-tab">{label}</Link>
           ))}
         </nav>
 
-        <div className="flex items-center gap-2">
-          {track!=='writing' && <button type="button" aria-label={t('Saved creations')} className="studio-tool inline-flex items-center gap-1.5" onClick={e=>{blurOnClick(e);setCreations(true)}}><FolderOpen className="w-4 h-4"/><span className="hidden sm:inline">{t('Saved creations')}</span></button>}
-          {track!=='writing' && <button className="studio-tool" aria-pressed={keyboard} onClick={()=>setKeyboard(v=>!v)}>Keyboard</button>}
-          <button
-            type="button"
+        <div className="flex shrink-0 items-center justify-end gap-1.5 md:flex-1">
+          {track !== 'writing' && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={t('Saved creations')}
+                icon={<FolderOpen aria-hidden />}
+                onClick={(e) => {
+                  blurOnClick(e);
+                  setCreations(true);
+                }}
+              >
+                <span className="hidden lg:inline">{t('Saved creations')}</span>
+              </Button>
+              <IconButton label="Keyboard" aria-pressed={keyboard} onClick={() => setKeyboard((v) => !v)}><KeyboardIcon aria-hidden /></IconButton>
+            </>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="px-2 font-mono text-xs"
+            aria-label={`Keyboard layout: ${hydrated && osMode === 'mac' ? 'Mac' : 'Windows'}. Switch.`}
             onClick={(e) => {
               blurOnClick(e);
               setOsMode(osMode === 'mac' ? 'windows' : 'mac');
             }}
-            className="liquid-glass px-2.5 py-1 rounded-xl text-[11px] font-mono font-bold text-cyan-200 hover:bg-white/10 transition"
           >
             {hydrated && osMode === 'mac' ? '⌘ Mac' : 'Ctrl Win'}
-          </button>
-
-          <button
-            type="button"
+          </Button>
+          <IconButton
+            label={!hydrated || soundEnabled ? 'Mute sound' : 'Turn sound on'}
+            side="end"
             onClick={(e) => {
               blurOnClick(e);
               toggleSound();
             }}
-            className="liquid-glass p-1.5 rounded-xl text-slate-300 hover:text-white transition"
           >
-            {hydrated && !soundEnabled ? (
-              <VolumeX className="w-4 h-4 text-slate-500" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-cyan-300" />
-            )}
-          </button>
+            {!hydrated || soundEnabled ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+          </IconButton>
         </div>
       </header>
 
-      {track!=='writing'&&<div className="free-guide"><StepCoach track={track} key={track} steps={track==='blender'?[
-       {title:'Make a little table',body:'Select the cube. Widen X and Y and reduce Z in the inspector to make a thin tabletop.'},
-       {title:'Add legs',body:'Lift the tabletop along Z. Press Shift + A to add a cylinder. Make it narrow and place it under one corner.'},
-       {title:'Finish the shape',body:'Duplicate the leg with Shift + D and move a copy to each remaining corner. Choose a finish and orbit to check the feet.'}
-      ]:track==='blueprints'?[
-       {title:'Say hello',body:'Right-click the graph to add Event BeginPlay if it is missing. This is where your actions start.'},
-       {title:'Make a connection',body:'Add Print String. Drag from the white output of BeginPlay to its white input. Type your own greeting.'},
-       {title:'Test the event',body:'Use Compile & Play. Look for your message in the output log, then try inserting a Delay between the nodes.'}
-      ]:[
-       {title:'Predict the output',body:'Find the speed and time in the starter function. Multiply them on paper. What should appear in the console?'},
-       {title:'Check your answer',body:'Select Run code. Compare the printed velocity with your prediction.'},
-       {title:'Try another input',body:'Change the number in the function call and run again. Double the time and see what happens to the result.'}
-      ]}/></div>}
+      {track !== 'writing' && (
+        <div className="free-guide">
+          <StepCoach track={track} key={track} steps={COACH_STEPS[track]} />
+        </div>
+      )}
       <div className="flex-1 min-h-0">
         <SandboxHost track={track} />
       </div>

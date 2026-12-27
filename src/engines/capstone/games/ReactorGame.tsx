@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Group, PointLight } from 'three';
 import { PlayerModel } from '../PlayerModel';
+import { Button } from '@/components/ui/Button';
 import { Floor, GameFrame, Message, Stats, type GameProps, type Phase } from '../GameFrame';
 
 const GOAL = 20;
@@ -94,17 +95,17 @@ export default function ReactorGame({ parts, effects, call, reducedMotion, onWin
           ['Emergency flush', emergencies ? 'Ready' : 'Used'],
         ]}
       />
-      <div className="relative h-3 max-w-md rounded-full overflow-hidden bg-slate-700" role="meter" aria-label="Core temperature" aria-valuemin={0} aria-valuemax={critical} aria-valuenow={Math.min(critical, temp)}>
-        <div className="h-full transition-[width] duration-300" style={{ width: `${Math.min(100, (100 * temp) / critical)}%`, background: temp < COLD ? '#38bdf8' : heat > 0.78 ? '#fb7185' : '#34d399' }} />
+      <div className="relative h-3 max-w-md rounded-full overflow-hidden border border-line bg-well" role="meter" aria-label="Core temperature" aria-valuemin={0} aria-valuemax={critical} aria-valuenow={Math.min(critical, temp)}>
+        <div className="h-full transition-[width] duration-300" style={{ width: `${Math.min(100, (100 * temp) / critical)}%`, background: temp < COLD ? 'var(--info)' : heat > 0.78 ? 'var(--bad)' : 'var(--ok)' }} />
       </div>
       <Message>{message}</Message>
       {phase === 'playing' ? (
-        <label className="flex flex-wrap items-center gap-3 text-sm text-slate-200">
+        <label className="flex flex-wrap items-center gap-3 text-sm text-ink-2">
           Coolant {coolant}
-          <input type="range" min={0} max={100} value={coolant} onChange={(e) => setCoolant(Number(e.target.value))} className="w-64 accent-teal-300" />
+          <input type="range" min={0} max={100} value={coolant} onChange={(e) => setCoolant(Number(e.target.value))} className="w-64 accent-accent" />
         </label>
       ) : (
-        <button type="button" className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm" onClick={start}>{phase === 'ready' ? 'Start reactor' : 'Play again'}</button>
+        <Button variant="primary" className="min-h-10" onClick={start}>{phase === 'ready' ? 'Start reactor' : 'Play again'}</Button>
       )}
     </GameFrame>
   );

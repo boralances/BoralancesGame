@@ -1,4 +1,5 @@
-import React from 'react';
+import { CircleCheck, CircleDashed, CirclePause, CircleX, Keyboard, LoaderCircle } from 'lucide-react';
+import { Badge, type Tone } from '@/components/ui/Badge';
 
 export type RunState =
   | { phase: 'idle' }
@@ -10,13 +11,13 @@ export type RunState =
 
 export const IDLE: RunState = { phase: 'idle' };
 
-const TONES: Record<RunState['phase'], string> = {
-  input: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200',
-  idle: 'bg-white/5 border-white/10 text-slate-300',
-  running: 'bg-amber-500/15 border-amber-400/40 text-amber-200',
-  finished: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200',
-  stopped: 'bg-white/5 border-white/10 text-amber-200',
-  failed: 'bg-rose-500/15 border-rose-400/40 text-rose-300',
+const LOOKS: Record<RunState['phase'], [Tone, typeof CircleCheck]> = {
+  idle: ['neutral', CircleDashed],
+  input: ['info', Keyboard],
+  running: ['warn', LoaderCircle],
+  finished: ['ok', CircleCheck],
+  stopped: ['neutral', CirclePause],
+  failed: ['bad', CircleX],
 };
 
 function label(state: RunState) {
@@ -36,19 +37,11 @@ function label(state: RunState) {
   }
 }
 
-export function RunStatusPill({ state }: { state: RunState }) {
+export function RunStatusPill({ state, className }: { state: RunState; className?: string }) {
+  const [tone, Icon] = LOOKS[state.phase];
   return (
-    <span
-      role="status"
-      data-run-state={state.phase}
-      className={`inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-mono font-semibold ${TONES[state.phase]}`}
-    >
-      <span
-        aria-hidden="true"
-        className={`rounded-full ${state.phase === 'running' ? 'animate-pulse' : ''}`}
-        style={{ width: 6, height: 6, background: 'currentColor' }}
-      />
+    <Badge role="status" data-run-state={state.phase} tone={tone} className={className} icon={<Icon aria-hidden="true" className={state.phase === 'running' ? 'animate-spin' : ''} />}>
       {label(state)}
-    </span>
+    </Badge>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { Check, Circle, CircleCheck, GitBranch, Lightbulb, ListChecks, RotateCcw } from 'lucide-react';
 import { CommitGraph } from '@/components/ide/CommitGraph';
 import { MISSIONS } from '@/components/ide/gitMissions';
@@ -6,19 +7,19 @@ import { FREE_PRACTICE, promptOf, type Git, type TerminalLine } from '@/componen
 import { completeLine, type Tone } from '@/components/ide/virtualGit';
 
 const TONES: Record<Tone, string> = {
-  plain: 'text-slate-200',
-  error: 'text-rose-300',
-  add: 'text-emerald-300',
-  remove: 'text-rose-300',
-  hunk: 'text-cyan-300',
-  strong: 'font-bold text-white',
-  note: 'text-amber-200',
+  plain: 'text-ink-2',
+  error: 'text-bad',
+  add: 'text-ok',
+  remove: 'text-bad',
+  hunk: 'text-info',
+  strong: 'font-bold text-ink',
+  note: 'text-warn',
 };
 const PROJECT = 'project';
 
 const Line = React.memo(function Line({ line }: { line: TerminalLine }) {
   if (line.prompt !== undefined) {
-    return <div className="mt-1.5 whitespace-pre-wrap break-words text-white"><span className="text-emerald-400">{line.prompt} $</span> {line.text}</div>;
+    return <div className="mt-1.5 whitespace-pre-wrap break-words text-ink"><span className="text-accent-text">{line.prompt} $</span> {line.text}</div>;
   }
   return <div className={`min-h-[1.25em] whitespace-pre-wrap break-words ${TONES[line.tone]}`}>{line.text}</div>;
 });
@@ -31,14 +32,14 @@ function MissionPanel({ git, onOpen }: { git: Git; onOpen: (id: string, fresh?: 
     return (
       <div className="p-3">
         {git.practice
-          ? <p className="text-slate-200">Free practice: two files and no goals. Try any command; &quot;help&quot; lists them.</p>
-          : <p className="text-slate-200">Learn Git in five short missions with practice files, or type commands to use Git on your own files here.</p>}
+          ? <p className="text-ink-2">Free practice: two files and no goals. Try any command; &quot;help&quot; lists them.</p>
+          : <p className="text-ink-2">Learn Git in five short missions with practice files, or type commands to use Git on your own files here.</p>}
         <ol className="mt-2 flex flex-wrap gap-1.5">
           {MISSIONS.map(({ id, title }, i) => (
             <li key={id}>
-              <button type="button" className="studio-tool inline-flex items-center gap-1" onClick={() => onOpen(id)}>
-                {git.done.includes(id) ? <Check className="h-3.5 w-3.5 text-emerald-300" role="img" aria-label="Done" /> : <span>{i + 1}.</span>} {title}
-              </button>
+              <Button size="sm" className="min-h-[34px]" onClick={() => onOpen(id)}>
+                {git.done.includes(id) ? <Check className="h-3.5 w-3.5 text-ok" role="img" aria-label="Done" /> : <span>{i + 1}.</span>} {title}
+              </Button>
             </li>
           ))}
         </ol>
@@ -51,33 +52,33 @@ function MissionPanel({ git, onOpen }: { git: Git; onOpen: (id: string, fresh?: 
   const next = MISSIONS[number + 1];
   return (
     <div className="space-y-2 p-3" data-mission={mission.id} data-complete={complete || undefined}>
-      <h3 className="font-semibold text-white">Mission {number + 1} of {MISSIONS.length}: {mission.title}</h3>
-      <p className="text-slate-200">{mission.intro}</p>
+      <h3 className="font-semibold text-ink">Mission {number + 1} of {MISSIONS.length}: {mission.title}</h3>
+      <p className="text-ink-2">{mission.intro}</p>
       <ul className="space-y-1">
         {mission.goals.map((goal, i) => {
           const Icon = met[i] ? CircleCheck : Circle;
           return (
             <li key={goal.text} data-goal={met[i] ? 'met' : 'open'} className="flex items-start gap-1.5">
-              <Icon role="img" aria-label={met[i] ? 'Done' : 'To do'} className={'mt-0.5 h-3.5 w-3.5 shrink-0 ' + (met[i] ? 'text-emerald-300' : 'text-slate-400')} />
-              <span className={met[i] ? 'text-emerald-200' : 'text-slate-100'}>{goal.text}</span>
+              <Icon role="img" aria-label={met[i] ? 'Done' : 'To do'} className={'mt-0.5 size-4 shrink-0 ' + (met[i] ? 'text-ok' : 'text-ink-3')} />
+              <span className={met[i] ? 'text-ok' : 'text-ink'}>{goal.text}</span>
             </li>
           );
         })}
       </ul>
-      <p role="status" className="font-semibold text-emerald-300">{complete ? 'Mission complete.' : ''}</p>
+      <p role="status" className="font-semibold text-ok">{complete ? 'Mission complete.' : ''}</p>
       <div className="flex flex-wrap gap-1.5">
-        {complete && <button type="button" className="studio-tool" onClick={() => onOpen(next?.id ?? FREE_PRACTICE)}>{next ? `Next: ${next.title}` : 'Go on in free practice'}</button>}
-        <button type="button" className="studio-tool inline-flex items-center gap-1" aria-expanded={hint} onClick={() => setHint(!hint)}>
+        {complete && <Button size="sm" className="min-h-[34px]" onClick={() => onOpen(next?.id ?? FREE_PRACTICE)}>{next ? `Next: ${next.title}` : 'Go on in free practice'}</Button>}
+        <Button size="sm" className="min-h-[34px]" aria-expanded={hint} onClick={() => setHint(!hint)}>
           <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" /> {hint ? 'Hide hint' : 'Hint'}
-        </button>
-        <button type="button" className="studio-tool inline-flex items-center gap-1" onClick={() => onOpen(mission.id, true)}>
+        </Button>
+        <Button size="sm" className="min-h-[34px]" onClick={() => onOpen(mission.id, true)}>
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Start over
-        </button>
+        </Button>
       </div>
       {hint && (
-        <div className="space-y-1 text-slate-200">
+        <div className="space-y-1 text-ink-2">
           <p>{mission.hint}</p>
-          <ol className="list-decimal pl-5 font-mono text-amber-100">
+          <ol className="list-decimal pl-5 font-mono text-ink">
             {mission.steps.map((step, i) => <li key={i} className="break-words">{step}</li>)}
           </ol>
         </div>
@@ -94,7 +95,7 @@ interface GitTerminalProps {
 
 export function GitTerminal({ git, onPractice }: GitTerminalProps) {
   const [typed, setTyped] = useState('');
-  const [guide, setGuide] = useState(true);
+  const [guide, setGuide] = useState(() => window.innerWidth >= 768);
   // A phone has room for one panel above the terminal.
   const [graph, setGraph] = useState(() => window.innerWidth >= 768);
   /** Typed lines, oldest first, and the place the arrow keys are at. */
@@ -139,12 +140,12 @@ export function GitTerminal({ git, onPractice }: GitTerminalProps) {
   };
 
   return (
-    <section aria-label="Terminal and Git" className="flex h-full min-h-0 flex-col bg-[#080c17] text-xs">
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#0d1324] p-2">
-        <label className="flex min-w-0 flex-1 items-center gap-1.5 text-slate-300">
+    <section aria-label="Terminal and Git" className="flex h-full min-h-0 flex-col bg-canvas text-[13px]">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line-subtle bg-surface-1 p-2">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 text-ink-2">
           <span className="sr-only">Files the terminal works on</span>
           <select
-            className="min-w-0 flex-1 rounded-md border border-white/15 bg-slate-950 px-2 py-1.5 text-slate-100"
+            className="ui-select min-h-9 min-w-0 flex-1 text-[13px]"
             value={git.practice?.id ?? PROJECT}
             onChange={(event) => open(event.target.value === PROJECT ? null : event.target.value)}
           >
@@ -153,25 +154,25 @@ export function GitTerminal({ git, onPractice }: GitTerminalProps) {
             <option value={FREE_PRACTICE}>Free practice</option>
           </select>
         </label>
-        <span className="text-slate-300">{git.done.length} / {MISSIONS.length} done</span>
-        <button type="button" className="studio-tool inline-flex items-center gap-1" aria-pressed={guide} onClick={() => setGuide(!guide)}>
+        <span className="text-ink-2">{git.done.length} / {MISSIONS.length} done</span>
+        <Button size="sm" className="min-h-[34px]" aria-pressed={guide} onClick={() => setGuide(!guide)}>
           <ListChecks className="h-3.5 w-3.5" aria-hidden="true" /> Missions
-        </button>
-        <button type="button" className="studio-tool inline-flex items-center gap-1" aria-pressed={graph} onClick={() => setGraph(!graph)}>
+        </Button>
+        <Button size="sm" className="min-h-[34px]" aria-pressed={graph} onClick={() => setGraph(!graph)}>
           <GitBranch className="h-3.5 w-3.5" aria-hidden="true" /> Graph
-        </button>
+        </Button>
       </div>
       {guide && (
-        <div tabIndex={0} role="group" aria-label="Git missions" className="shrink-0 overflow-y-auto border-b border-white/10 bg-slate-900" style={{ maxHeight: '45%' }}>
+        <div tabIndex={0} role="group" aria-label="Git missions" className="shrink-0 overflow-y-auto border-b border-line-subtle bg-surface-1" style={{ maxHeight: '45%' }}>
           <MissionPanel git={git} onOpen={open} />
         </div>
       )}
       {graph && (
-        <div tabIndex={0} role="group" aria-label="Commit graph" className="shrink-0 overflow-auto border-b border-white/10 bg-[#0b1020] py-1" style={{ maxHeight: '28%' }}>
+        <div tabIndex={0} role="group" aria-label="Commit graph" className="shrink-0 overflow-auto border-b border-line-subtle bg-well py-1" style={{ maxHeight: '28%' }}>
           <CommitGraph repo={git.world.repo} />
         </div>
       )}
-      {git.failed && <p role="alert" className="shrink-0 px-3 py-1.5 text-rose-300">The Git history is not saved: browser storage is full or blocked.</p>}
+      {git.failed && <p role="alert" className="shrink-0 px-3 py-1.5 text-bad">The Git history is not saved: browser storage is full or blocked.</p>}
       <div
         ref={log}
         role="log"
@@ -182,15 +183,15 @@ export function GitTerminal({ git, onPractice }: GitTerminalProps) {
           if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true });
         }}
       >
-        <p className="text-slate-400">A practice terminal inside this page. It never runs anything on your computer. Type help for the commands.</p>
+        <p className="text-ink-3">A practice terminal inside this page. It never runs anything on your computer. Type help for the commands.</p>
         {git.lines.map((line) => <Line key={line.id} line={line} />)}
       </div>
-      <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#0d1324] px-3 py-2 font-mono">
-        <label htmlFor="git-terminal-input" className="max-w-[40%] shrink-0 truncate text-emerald-400">{promptOf(git.world)} $<span className="sr-only"> Command</span></label>
+      <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-t border-line-subtle bg-surface-1 px-3 py-2 font-mono">
+        <label htmlFor="git-terminal-input" className="max-w-[40%] shrink-0 truncate text-accent-text">{promptOf(git.world)} $<span className="sr-only"> Command</span></label>
         <input
           id="git-terminal-input"
           ref={input}
-          className="min-w-0 flex-1 rounded-md border border-white/15 bg-slate-950 px-2 py-1.5 text-base text-white md:text-xs"
+          className="ui-input min-h-9 flex-1 md:text-[13px]"
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"

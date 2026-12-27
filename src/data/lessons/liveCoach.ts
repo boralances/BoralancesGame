@@ -81,7 +81,7 @@ export function codeAdvice(raw:string,result:string,passed:boolean,busy:boolean,
   if(!code.includes(')'))return tip(1,'Finish the parameter list with ) and check the inputs. '+steps[1].body,'editor');
   if(!/\breturn\s+\S/.test(code)&&!code.includes('=>'))return tip(2,'Return the calculated value to the caller. '+steps[2].body,'editor');
   if(code.includes('{')&&!code.includes('}'))return tip(3,'Close the function body with }. '+steps[3].body,'editor');
-  return tip(last,steps[3].body+' Then click Run code.','run');
+  return tip(last,steps[3].body+' Then click Run & Test.','run');
  }else if(f?.output!==undefined){
   if(!/print\s*\(|console\.log\s*\(|cout\s*<<|printf?\s*\(|fmt\.Print\w*\s*\(|puts\s*\(/.test(code))return tip(1,'Add an output statement. '+steps[1].body,'editor');
   if(!/[);]\s*$/.test(code)&&!code.endsWith('}'))return tip(2,steps[2].body,'editor');
@@ -172,7 +172,7 @@ export function questAdvice(level:World3DLevel,exercise:number,mode:string,compi
  while(end<plan.length&&plan[end]===next)end++;
  const instruction=steps[page].body.replace(/× \d+ \(repeat\)/,'× '+(end-idx)+' left');
  if(rule||sim.crashed||idx<actions.length){
-  const at=rule?.startsWith('Start')?0:rule?.startsWith('Navigator')?actions.findIndex(a=>a==='move'||a==='safeMove'):rule?level.optimalSteps:idx;
+  const at=rule?.startsWith('Start')?0:rule?.startsWith('Mastery')?actions.findIndex(a=>a==='move'||a==='safeMove'):rule?level.optimalSteps:idx;
   const src=sources?.[at];
   const where=src===undefined?'Action '+(at+1):editor?'Line '+src:'Block '+(src+1);
   return tip(page,where+' · '+(rule||sim.crashed&&sim.failReason||'Your path differs from the guide.')+(next?' Suggested route from action '+(idx+1)+' · '+instruction:''),editor||(src===undefined?target:'block-'+src),!!rule||sim.crashed);

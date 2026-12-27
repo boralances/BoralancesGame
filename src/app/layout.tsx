@@ -24,7 +24,7 @@ const siteUrl =
   (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ??
   'http://localhost:3000';
 
-export const viewport: Viewport = { themeColor: '#070a14', viewportFit: 'cover' };
+export const viewport: Viewport = { themeColor: '#080c16', viewportFit: 'cover' };
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -46,7 +46,7 @@ export default function RootLayout({
     >
       <body
         suppressHydrationWarning
-        className="font-sans antialiased bg-[#070a14] text-slate-100 min-h-screen selection:bg-cyan-500/30 selection:text-cyan-100 overflow-x-hidden"
+        className="font-sans antialiased bg-canvas text-ink min-h-screen selection:bg-accent/35 selection:text-ink overflow-x-hidden"
       >
         <ThemeApplier />
         <AmbientBackdrop />

@@ -118,7 +118,7 @@ export function generateExtraWritingLessons(): Lesson[] {
         title: compose.title,
         instruction: compose.prompt,
         shortcutTokens: [],
-        hint: 'Complete every item on the green Craft Checklist, then click Submit Writing.',
+        hint: 'Complete every item on the checklist, then click Submit writing.',
         xp: 28,
         writingConfig: {
           mode: 'compose',

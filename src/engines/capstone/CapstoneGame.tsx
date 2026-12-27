@@ -1,6 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { CircleAlert } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/Status';
 import { capstoneById, type CapstoneId } from '@/data/capstones';
 import { useGameStore } from '@/store/useGameStore';
 import type { GameProps } from './GameFrame';
@@ -67,16 +70,22 @@ export default function CapstoneGame({ projectId, work, onWin, onEditCode }: Cap
 
   if (error)
     return (
-      <div role="alert" className="h-full p-6 flex flex-col items-center justify-center gap-4 text-center">
-        <h2 className="text-lg font-bold">Your function could not run</h2>
-        <p className="max-w-md text-sm text-slate-300 break-words">{error}</p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <button type="button" className="duo-btn duo-btn-cyan px-4 py-2.5 text-sm" onClick={() => { setError(null); setAttempt(attempt + 1); }}>Try again</button>
-          <button type="button" className="duo-btn duo-btn-slate px-4 py-2.5 text-sm" onClick={onEditCode}>Edit the code</button>
-        </div>
+      <div role="alert" className="h-full grid place-items-center">
+        <EmptyState
+          icon={<CircleAlert />}
+          title="Your function could not run"
+          action={
+            <>
+              <Button variant="primary" onClick={() => { setError(null); setAttempt(attempt + 1); }}>Try again</Button>
+              <Button onClick={onEditCode}>Edit the code</Button>
+            </>
+          }
+        >
+          <span className="break-words">{error}</span>
+        </EmptyState>
       </div>
     );
-  if (!effects) return <p role="status" className="p-6 text-sm text-slate-300">Running your graph…</p>;
+  if (!effects) return <p role="status" className="ui-body p-6">Running your graph…</p>;
   const Game = GAMES[projectId];
   return <Game key={attempt} parts={parts} effects={effects} call={call} reducedMotion={reducedMotion} onWin={onWin} />;
 }

@@ -1,192 +1,220 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Box,
+  Boxes,
+  BriefcaseBusiness,
   Code2,
   Cpu,
   FlaskConical,
   Home,
   Infinity as InfinityIcon,
+  Keyboard,
   MousePointerClick,
   Music,
   Rocket,
   Search,
+  SearchX,
   ShoppingBag,
   Sliders,
+  Trophy,
   Volume2,
   Workflow,
   X,
   Zap,
+  type LucideIcon,
 } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
+import { EmptyState } from '@/components/ui/Status';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useGameStore } from '@/store/useGameStore';
 
 interface CommandItem {
   id: string;
+  group: 'Go to' | 'Practice' | 'Sandboxes' | 'Settings';
   label: string;
   subtitle: string;
-  icon: React.ReactNode;
+  Icon: LucideIcon;
+  /** Settings show their current value. */
+  state?: string;
   run: () => void;
 }
 
 export function CommandPalette() {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-
-  const soundEnabled = useGameStore((s) => s.soundEnabled);
-  const toggleSound = useGameStore((s) => s.toggleSound);
-  const ambientSynthEnabled = useGameStore((s) => s.ambientSynthEnabled);
-  const toggleAmbientSynth = useGameStore((s) => s.toggleAmbientSynth);
-  const zenMode = useGameStore((s) => s.zenMode);
-  const toggleZenMode = useGameStore((s) => s.toggleZenMode);
-  const osMode = useGameStore((s) => s.osMode);
-  const setOsMode = useGameStore((s) => s.setOsMode);
 
   useEffect(() => {
+    if (open) return;
+    const show = () => setOpen(true);
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setOpen((v) => !v);
-        setQuery('');
-      } else if (e.key === 'Escape' && open) {
-        setOpen(false);
-      }
-    };
-    const onCustomOpen = () => {
-      setOpen(true);
-      setQuery('');
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      show();
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('open-command-palette', onCustomOpen);
+    window.addEventListener('open-command-palette', show);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('open-command-palette', onCustomOpen);
+      window.removeEventListener('open-command-palette', show);
     };
   }, [open]);
 
-  const items = useMemo<CommandItem[]>(() => {
-    const go = (href: string) => {
-      setOpen(false);
-      router.push(href);
-    };
-    const base: CommandItem[] = [
-      { id: 'home', label: 'Home — Skill Tree', subtitle: 'Return to main learning path', icon: <Home className="w-4 h-4 text-emerald-400" />, run: () => go('/') },
-      { id:'portfolio',label:'Creator Portfolio',subtitle:'Skill radar, projects and records',icon:<Cpu/>,run:()=>go('/portfolio') },
-      { id:'capstone', label:'Capstone Projects',subtitle:'Build a game across all three engines',icon:<Rocket/>,run:()=>go('/capstone') },
-      { id:'jobs', label:'Studio Jobs',subtitle:'Career and client contracts',icon:<Cpu/>,run:()=>go('/jobs') },
-      { id:'world3d/create', label:'Level Builder',subtitle:'Create and share a quest',icon:<Cpu/>,run:()=>go('/world3d/create') },
-      { id: 'compute-it', label: 'Compute It! Minigame', subtitle: '500-level reverse-coding CPU puzzle', icon: <Cpu className="w-4 h-4 text-violet-400" />, run: () => go('/compute-it') },
-      { id: 'world3d', label: '3D World Quest (2,000 Levels)', subtitle: 'Blocks, Python, JS & Blueprints 3D worlds', icon: <Box className="w-4 h-4 text-emerald-400" />, run: () => go('/world3d') },
-      { id: 'blender', label: 'Blender 3D Free Sandbox', subtitle: 'Model, extrude, inset, Mirror X & Array', icon: <FlaskConical className="w-4 h-4 text-orange-400" />, run: () => go('/sandbox/blender') },
-      { id: 'blueprints', label: 'UE5 Blueprints Sandbox', subtitle: 'Wire nodes, compile & play', icon: <Workflow className="w-4 h-4 text-sky-400" />, run: () => go('/sandbox/blueprints') },
-      { id: 'coding', label: 'VS Code Sandbox', subtitle: 'Monaco Editor shortcuts & snippets', icon: <Code2 className="w-4 h-4 text-emerald-400" />, run: () => go('/sandbox/coding') },
-      { id: 'ide', label: 'KeyCraft Multi-Language IDE', subtitle: 'Python, Go, C++, HTML/CSS/JS runner', icon: <Code2 className="w-4 h-4 text-cyan-400" />, run: () => go('/ide') },
-      { id: 'blitz', label: 'Blitz 60s Arcade', subtitle: 'Rapid-fire shortcut reflex sprint', icon: <Zap className="w-4 h-4 text-amber-400" />, run: () => go('/blitz') },
-      { id: 'cps', label: 'CPS Tester', subtitle: 'Clicks per second speed benchmark', icon: <MousePointerClick className="w-4 h-4 text-cyan-300" />, run: () => go('/cps') },
-      { id: 'shop', label: 'Gem Shop & Trophy Cabinet', subtitle: 'Power-ups, Mascot Skins & Achievements', icon: <ShoppingBag className="w-4 h-4 text-fuchsia-400" />, run: () => go('/shop') },
-      { id: 'customize', label: 'Studio Customize', subtitle: 'Themes, keyboard switches & learning order', icon: <Sliders className="w-4 h-4 text-sky-400" />, run: () => go('/customize') },
-      { id: 'toggle-sound', label: `Toggle Sound (${soundEnabled ? 'ON' : 'OFF'})`, subtitle: 'Mute or unmute synthesized audio', icon: <Volume2 className="w-4 h-4 text-cyan-300" />, run: () => { toggleSound(); setOpen(false); } },
-      { id: 'toggle-synth', label: `Toggle Focus Synth (${ambientSynthEnabled ? 'ON' : 'OFF'})`, subtitle: 'Procedural Lo-Fi ambient chord pad', icon: <Music className="w-4 h-4 text-violet-300" />, run: () => { toggleAmbientSynth(); setOpen(false); } },
-      { id: 'toggle-zen', label: `Toggle Zen Mode (${zenMode ? 'ON ∞' : 'OFF'})`, subtitle: 'Unlimited hearts for stress-free practice', icon: <InfinityIcon className="w-4 h-4 text-emerald-300" />, run: () => { toggleZenMode(); setOpen(false); } },
-      { id: 'toggle-os', label: `Switch OS Keymap (${osMode === 'mac' ? '⌘ Mac' : 'Ctrl Win'})`, subtitle: 'Toggle between Windows/Linux and macOS shortcuts', icon: <Sliders className="w-4 h-4 text-amber-300" />, run: () => { setOsMode(osMode === 'mac' ? 'windows' : 'mac'); setOpen(false); } },
+  return open ? <Palette onClose={() => setOpen(false)} /> : null;
+}
+
+function useCommands(query: string, onClose: () => void): CommandItem[] {
+  const router = useRouter();
+  const s = useGameStore();
+  const go = (href: string) => () => {
+    onClose();
+    router.push(href);
+  };
+  const set = (change: () => void) => () => {
+    change();
+    onClose();
+  };
+  const mac = s.osMode === 'mac';
+  const base: CommandItem[] = [
+    { id: 'home', group: 'Go to', label: 'Dashboard', subtitle: 'Home, skill tree and guided projects', Icon: Home, run: go('/') },
+    { id: 'ide', group: 'Go to', label: 'KeyCraft IDE', subtitle: 'Python, Go, C++, HTML, CSS and JS runner', Icon: Code2, run: go('/ide') },
+    { id: 'portfolio', group: 'Go to', label: 'Creator portfolio', subtitle: 'Skill radar, projects and records', Icon: Trophy, run: go('/portfolio') },
+    { id: 'capstone', group: 'Go to', label: 'Capstone projects', subtitle: 'Build a game across all three engines', Icon: Rocket, run: go('/capstone') },
+    { id: 'jobs', group: 'Go to', label: 'Studio jobs', subtitle: 'Career and client contracts', Icon: BriefcaseBusiness, run: go('/jobs') },
+    { id: 'shop', group: 'Go to', label: 'Gem shop and trophies', subtitle: 'Power-ups, mascot skins and achievements', Icon: ShoppingBag, run: go('/shop') },
+    { id: 'customize', group: 'Go to', label: 'Customize studio', subtitle: 'Themes, keyboard switches and learning order', Icon: Sliders, run: go('/customize') },
+    { id: 'world3d', group: 'Practice', label: '3D Quest', subtitle: '2,000 levels with blocks, Python, JS and Blueprints', Icon: Box, run: go('/world3d') },
+    { id: 'compute-it', group: 'Practice', label: 'Compute It', subtitle: '500 reverse-coding CPU puzzles', Icon: Cpu, run: go('/compute-it') },
+    { id: 'writing', group: 'Practice', label: 'Typing drills', subtitle: 'Ten-finger writing course', Icon: Keyboard, run: go('/writing/writing-p1-c1') },
+    { id: 'blitz', group: 'Practice', label: 'Blitz 60s arcade', subtitle: 'Rapid-fire shortcut reflex sprint', Icon: Zap, run: go('/blitz') },
+    { id: 'cps', group: 'Practice', label: 'CPS tester', subtitle: 'Clicks per second speed benchmark', Icon: MousePointerClick, run: go('/cps') },
+    { id: 'blender', group: 'Sandboxes', label: 'Blender 3D sandbox', subtitle: 'Model, extrude, inset, Mirror X and Array', Icon: FlaskConical, run: go('/sandbox/blender') },
+    { id: 'blueprints', group: 'Sandboxes', label: 'UE5 Blueprints sandbox', subtitle: 'Wire nodes, compile and play', Icon: Workflow, run: go('/sandbox/blueprints') },
+    { id: 'coding', group: 'Sandboxes', label: 'VS Code sandbox', subtitle: 'Monaco Editor shortcuts and snippets', Icon: Code2, run: go('/sandbox/coding') },
+    { id: 'world3d/create', group: 'Sandboxes', label: 'Level builder', subtitle: 'Create and share a 3D quest', Icon: Boxes, run: go('/world3d/create') },
+    { id: 'toggle-sound', group: 'Settings', label: 'Toggle sound', subtitle: 'Mute or unmute synthesized audio', state: s.soundEnabled ? 'On' : 'Off', Icon: Volume2, run: set(s.toggleSound) },
+    { id: 'toggle-synth', group: 'Settings', label: 'Toggle focus synth', subtitle: 'Procedural lo-fi ambient chord pad', state: s.ambientSynthEnabled ? 'On' : 'Off', Icon: Music, run: set(s.toggleAmbientSynth) },
+    { id: 'toggle-zen', group: 'Settings', label: 'Toggle zen mode', subtitle: 'Unlimited hearts for stress-free practice', state: s.zenMode ? 'On' : 'Off', Icon: InfinityIcon, run: set(s.toggleZenMode) },
+    { id: 'toggle-os', group: 'Settings', label: 'Switch OS keymap', subtitle: 'Windows and Linux, or macOS shortcuts', state: mac ? '⌘ Mac' : 'Ctrl Win', Icon: Sliders, run: set(() => s.setOsMode(mac ? 'windows' : 'mac')) },
+  ];
+
+  const q = query.trim().toLowerCase();
+  if (!q) return base;
+  const level = q.match(/^(?:#|level\s*)(\d{1,4})$/);
+  if (level) {
+    const num = Math.max(1, Math.min(2000, parseInt(level[1], 10)));
+    return [
+      { id: `jump-3d-${num}`, group: 'Practice', label: `3D Quest level ${num}`, subtitle: 'Open the level', Icon: Box, run: go(`/world3d/${num}`) },
     ];
+  }
+  return base.filter((item) => `${item.label} ${item.subtitle} ${item.id}`.toLowerCase().includes(q));
+}
 
-    const q = query.trim().toLowerCase();
-    const levelMatch = q.match(/^(?:#|level\s*)(\d{1,4})$/);
-    if (levelMatch) {
-      const num = Math.max(1, Math.min(2000, parseInt(levelMatch[1], 10)));
-      return [
-        {
-          id: `jump-3d-${num}`,
-          label: `Jump to 3D World Quest Level #${num}`,
-          subtitle: 'Open directly in 3D Quest Arena',
-          icon: <Box className="w-4 h-4 text-emerald-400" />,
-          run: () => go(`/world3d/${num}`),
-        },
-        ...base,
-      ];
-    }
+function Palette({ onClose }: { onClose: () => void }) {
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const dialog = useDialogFocus<HTMLDivElement>(true, onClose);
+  const items = useCommands(query, onClose);
+  const groups = useMemo(() => [...new Set(items.map((item) => item.group))], [items]);
+  const current = items[Math.min(active, items.length - 1)];
 
-    if (!q) return base;
-    return base.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q)
-    );
-  }, [
-    query,
-    router,
-    soundEnabled,
-    toggleSound,
-    ambientSynthEnabled,
-    toggleAmbientSynth,
-    zenMode,
-    toggleZenMode,
-    osMode,
-    setOsMode,
-  ]);
+  const latest = useRef({ items, current, onClose });
+  latest.current = { items, current, onClose };
 
-  if (!open) return null;
+  // useDialogFocus keeps key presses inside the dialog, so this listens in the capture phase.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const { items, current, onClose } = latest.current;
+      const at = items.indexOf(current);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') onClose();
+      else if (e.isComposing) return;
+      else if (e.key === 'ArrowDown') setActive((at + 1) % Math.max(1, items.length));
+      else if (e.key === 'ArrowUp') setActive((at - 1 + items.length) % Math.max(1, items.length));
+      else if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') current?.run();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
+
+  useEffect(() => {
+    if (current) document.getElementById(`command-${current.id}`)?.scrollIntoView({ block: 'nearest' });
+  }, [current?.id]);
 
   return (
-    <div
-      className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
-      onClick={() => setOpen(false)}
-    >
+    <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/70 px-3 pt-[8dvh] sm:pt-[12dvh]" onClick={onClose}>
       <div
-        role="dialog" aria-modal="true" aria-label="Quick jump"
-        className="w-full max-w-lg rounded-2xl bg-[#0c1324] border border-white/15 shadow-2xl overflow-hidden"
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Quick jump"
+        className="ui-floating flex max-h-[min(560px,76dvh)] w-full max-w-xl flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-white/10">
-          <Search className="w-4 h-4 text-sky-400 shrink-0" />
+        <div className="flex h-15 flex-none items-center gap-3 border-b border-line pl-4 pr-3">
+          <Search className="size-5 shrink-0 text-ink-3" aria-hidden />
           <input
-            autoFocus
+            data-autofocus
+            role="combobox"
+            aria-label="Search pages and settings"
+            aria-expanded="true"
+            aria-controls="command-list"
+            aria-activedescendant={current ? `command-${current.id}` : undefined}
+            autoComplete="off"
+            spellCheck={false}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && items[0]) {
-                e.preventDefault();
-                items[0].run();
-              }
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
             }}
-            placeholder="Jump to page, toggle setting, or type #250 for 3D Quest..."
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-400 focus:outline-none"
+            placeholder="Search, or type #250"
+            className="h-full min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-ink-3"
+            style={{ outline: 'none' }}
           />
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Close quick jump"
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <IconButton label="Close quick jump" side="left" onClick={onClose}>
+            <X />
+          </IconButton>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2 space-y-1">
-          {items.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400">
-              No matching commands. Try &quot;blender&quot;, &quot;compute&quot;, or &quot;#100&quot;.
+        <div id="command-list" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+          {groups.map((group) => (
+            <div key={group} role="group" aria-label={group} className="pb-2">
+              <p className="ui-eyebrow px-2.5 pb-1 pt-2" aria-hidden="true">{group}</p>
+              {items.filter((item) => item.group === group).map((item) => (
+                <div
+                  key={item.id}
+                  id={`command-${item.id}`}
+                  role="option"
+                  aria-selected={item === current}
+                  onPointerMove={() => item !== current && setActive(items.indexOf(item))}
+                  onClick={item.run}
+                  className="kc-command"
+                >
+                  <item.Icon aria-hidden />
+                  <span className="min-w-0 flex-1 leading-snug">
+                    <span className="block truncate text-sm font-semibold text-ink">{item.label}</span>
+                    <span className="block truncate text-[13px]">{item.subtitle}</span>
+                  </span>
+                  {item.state && <span className="ui-badge">{item.state}</span>}
+                </div>
+              ))}
             </div>
-          ) : (
-            items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={item.run}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-white/[0.08] transition"
-              >
-                <div className="w-8 h-8 rounded-lg bg-white/[0.06] flex items-center justify-center shrink-0">
-                  {item.icon}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white truncate">{item.label}</div>
-                  <div className="text-xs text-slate-400 truncate">{item.subtitle}</div>
-                </div>
-              </button>
-            ))
+          ))}
+          {!items.length && (
+            <EmptyState icon={<SearchX />} title="No matches">
+              Try “blender”, “compute”, or “#250” for a 3D Quest level.
+            </EmptyState>
           )}
+        </div>
+
+        <div className="hidden flex-none items-center gap-4 border-t border-line px-4 py-2.5 text-xs text-ink-2 sm:flex">
+          <span><kbd className="ui-kbd">↑</kbd> <kbd className="ui-kbd">↓</kbd> Move</span>
+          <span><kbd className="ui-kbd">Enter</kbd> Open</span>
+          <span><kbd className="ui-kbd">Esc</kbd> Close</span>
+          <span role="status" className="ml-auto tabular-nums">{items.length} {items.length === 1 ? 'result' : 'results'}</span>
         </div>
       </div>
     </div>

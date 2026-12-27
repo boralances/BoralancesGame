@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 
-const COLORS = ['#58cc02', '#38bdf8', '#ffc800', '#ff86d0', '#a78bfa'];
+const COLORS = ['var(--ok)', 'var(--accent)', 'var(--warn)', 'var(--bad)', 'var(--info)'];
 const COUNT = 26;
 
 /** Fixed angles and distances, so the server and the browser draw the same markup. */

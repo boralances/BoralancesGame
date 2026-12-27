@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import jsQR from 'jsqr';
+import {Button} from '@/components/ui/Button';
 import {staticPair} from './staticPair';
 import type {Tip} from './fingers';
 import type {LinkInfo} from './tipChannel';
@@ -72,23 +73,23 @@ export function StaticPairPanel({receive,layout,onInfo}:{receive:(tips:Tip[])=>v
    return ()=>{stopped=true;window.clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())};
  },[scanning]);
  return <div className="space-y-3">
-   <p role="status" className="text-teal-200">{message}</p>
-   {message!=='Connected'&&<button className="studio-tool" onClick={e=>{e.currentTarget.blur();retry(n=>n+1)}}>New pairing code</button>}
-   {offer&&<label className="block text-slate-200">Phone page URL
-     <input type="url" className="block w-full rounded-lg bg-slate-800 p-2 mt-1 text-base" value={address} onChange={e=>{change(e.target.value);copy(false)}}/>
-     <span className="text-sm">{url?'If your host renamed DuoW.html, enter its published HTTPS link here.':'Enter a valid HTTPS address.'}</span>
+   <p role="status" className="text-ink">{message}</p>
+   {message!=='Connected'&&<Button size="sm" onClick={e=>{e.currentTarget.blur();retry(n=>n+1)}}>New pairing code</Button>}
+   {offer&&<label className="block font-medium text-ink">Phone page URL
+     <input type="url" className="ui-input mt-1 block" value={address} onChange={e=>{change(e.target.value);copy(false)}}/>
+     <span className="mt-1 block text-[13px] text-ink-3">{url?'If your host renamed DuoW.html, enter its published HTTPS link here.':'Enter a valid HTTPS address.'}</span>
    </label>}
    {url&&<>
-     {scanning?<video className="rounded-xl max-w-full" width={400} ref={video} autoPlay muted playsInline/>:
+     {scanning?<video className="max-w-full rounded-control" width={400} ref={video} autoPlay muted playsInline/>:
        <QRCodeSVG value={url} level="M" size={480} style={{maxWidth:'100%',height:'auto'}} marginSize={4}/>}
-     <button className="studio-tool" onClick={async e=>{e.currentTarget.blur();try{await navigator.clipboard.writeText(url);copy(true)}catch{window.prompt('Copy this private pairing link',url)}}}>{copied?'Link copied':'Copy phone link'}</button>
+     <Button size="sm" onClick={async e=>{e.currentTarget.blur();try{await navigator.clipboard.writeText(url);copy(true)}catch{window.prompt('Copy this private pairing link',url)}}}>{copied?'Link copied':'Copy phone link'}</Button>
      <p>2. Show the reply QR on your phone to your computer’s camera.</p>
-     <button type="button" className="studio-tool" onClick={e=>{e.currentTarget.blur();scan(!scanning)}}>{scanning?'Stop scanning':'Scan phone reply'}</button>
+     <Button size="sm" onClick={e=>{e.currentTarget.blur();scan(!scanning)}}>{scanning?'Stop scanning':'Scan phone reply'}</Button>
      <form className="flex flex-wrap gap-2" onSubmit={e=>{
        e.preventDefault();void answer(String(new FormData(e.currentTarget).get('reply')));
      }}>
-       <input className="min-w-0 flex-1 rounded-lg bg-slate-800 p-2 text-base" aria-label="Phone reply" placeholder="Or paste phone reply" name="reply" autoComplete="off" required/>
-       <button className="studio-tool">Connect</button>
+       <input className="ui-input w-auto min-w-48 flex-1" aria-label="Phone reply" placeholder="Or paste phone reply" name="reply" autoComplete="off" required/>
+       <Button type="submit" className="min-h-10">Connect</Button>
      </form>
    </>}
  </div>;

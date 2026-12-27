@@ -45,8 +45,8 @@ export function useShortcutGuard(activeTrack: TrackId | null): void {
         return;
       }
 
-      // Prevent Tab from shifting focus out of the Blender viewport
-      if (activeTrack === 'blender' && e.key === 'Tab') {
+      // Tab switches modes in the Blender viewport, unless the keyboard is already walking the toolbars.
+      if (activeTrack === 'blender' && e.key === 'Tab' && !(e.target instanceof Element && e.target.matches(':focus-visible'))) {
         e.preventDefault();
       }
     };

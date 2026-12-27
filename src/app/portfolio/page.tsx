@@ -2,8 +2,14 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Star } from 'lucide-react';
+import { ArrowRight, BriefcaseBusiness, Check, Grid3x3, Star, Timer } from 'lucide-react';
 import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
+import { Pager } from '@/components/jobs/Pager';
+import { Panel } from '@/components/portfolio/Panel';
+import { Badge } from '@/components/ui/Badge';
+import { ButtonLink } from '@/components/ui/ButtonLink';
+import { Meter } from '@/components/ui/Progress';
+import { EmptyState } from '@/components/ui/Status';
 import { ActivityHeatmap } from '@/components/portfolio/ActivityHeatmap';
 import { CertificateCard } from '@/components/portfolio/CertificateCard';
 import { ProfileBackup } from '@/components/portfolio/ProfileBackup';
@@ -15,32 +21,31 @@ import { SKILLS, skillScores, starredCount } from '@/lib/portfolioStats';
 import { clientReview } from '@/data/clientReviews';
 import { CAPSTONES } from '@/data/capstones';
 
-
-const PANEL = 'studio-panel bg-[#101a2c] p-5 sm:p-7 space-y-4 min-w-0';
 const PAGE_SIZE = 8;
 
 function Radar({ scores }: { scores: number[] }) {
-  const [cx, cy, radius] = [210, 170, 120];
+  const [cx, cy, radius] = [210, 158, 116];
   const values = scores.map((v) => (radius * Math.min(100, v)) / 100);
   return (
-    <svg viewBox="0 0 420 330" className="w-full max-w-md mx-auto" role="img" aria-label={SKILLS.map((skill, i) => `${skill} ${scores[i]}`).join(', ')}>
+    <svg viewBox="30 -12 360 306" className="w-full max-w-[26rem] mx-auto" role="img" aria-label={SKILLS.map((skill, i) => `${skill} ${scores[i]}`).join(', ')}>
       {[1, 2, 3, 4, 5].map((i) => (
-        <polygon key={i} points={radarPolygon(SKILLS.map(() => (i * radius) / 5), cx, cy)} stroke="#405475" fill="none" />
+        <polygon key={i} points={radarPolygon(SKILLS.map(() => (i * radius) / 5), cx, cy)} stroke="var(--border-default)" fill="none" />
       ))}
       {SKILLS.map((skill, i) => {
         const [x, y] = radarPoint(i, radius, cx, cy);
-        const [lx, ly] = radarPoint(i, radius + 38, cx, cy);
+        const [lx, ly] = radarPoint(i, radius + 34, cx, cy);
         return (
           <g key={skill}>
-            <line x1={cx} y1={cy} x2={x} y2={y} stroke="#455676" />
-            <text x={lx} y={ly} fontSize="14" fontWeight="600" textAnchor="middle" fill="#e2edff">{skill}</text>
+            <line x1={cx} y1={cy} x2={x} y2={y} stroke="var(--border-default)" />
+            <text x={lx} y={ly - 4} fontSize="14" fontWeight="600" textAnchor="middle" fill="var(--ink-2)">{skill}</text>
+            <text x={lx} y={ly + 13} fontSize="14" fontWeight="700" textAnchor="middle" fill="var(--ink)" className="ui-num">{scores[i]}</text>
           </g>
         );
       })}
-      <polygon points={radarPolygon(values, cx, cy)} stroke="#5eead4" strokeWidth="2" fill="#5eead4" fillOpacity=".32" />
+      <polygon points={radarPolygon(values, cx, cy)} stroke="var(--accent)" strokeWidth="2" fill="var(--accent)" fillOpacity=".25" />
       {values.map((r, i) => {
         const [x, y] = radarPoint(i, r, cx, cy);
-        return <circle key={i} cx={x} cy={y} r="4" fill="#99f6e4" />;
+        return <circle key={i} cx={x} cy={y} r="3.5" fill="var(--accent-text)" />;
       })}
     </svg>
   );
@@ -76,12 +81,13 @@ export default function Portfolio() {
     return (
       <>
         <StudioPageHeader trackBadge="Creator portfolio" title="Portfolio" />
-        <main role="status" className="max-w-7xl mx-auto px-5 py-6"><div className="kc-shimmer h-80 rounded-2xl" /><span className="sr-only">Loading portfolio</span></main>
+        <main role="status" className="ui-page"><div className="kc-shimmer h-80 rounded-card" /><span className="sr-only">Loading portfolio</span></main>
       </>
     );
 
   const runs = Object.entries(s.speedRecords).reverse();
   const maps = Object.entries(s.savedMaps);
+  const hasWork = jobs.length > 0 || s.portfolioSnapshots.length > 0;
   const pages = Math.max(1, Math.ceil(jobs.length / PAGE_SIZE));
 
   return (
@@ -90,121 +96,115 @@ export default function Portfolio() {
         trackBadge={career(jobs.length)}
         title="Portfolio"
         subtitle={`${s.avatarName}: ${s.xp.toLocaleString('en-US')} XP, ${jobs.length} ${jobs.length === 1 ? 'contract' : 'contracts'} and ${maps.length} custom ${maps.length === 1 ? 'level' : 'levels'}.`}
-        actions={<Link href="/jobs" className="duo-btn duo-btn-cyan px-4 py-2.5 text-sm">Find a contract</Link>}
+        actions={<ButtonLink href="/jobs" variant="primary" className="max-sm:min-h-10">Find a contract <ArrowRight /></ButtonLink>}
       />
-      <main className="max-w-7xl mx-auto px-4 sm:px-5 py-6 grid gap-5 lg:grid-cols-2 items-start">
-        <section className={PANEL}>
-          <h2 className="text-xl font-bold">Practice activity</h2>
+      <main className="ui-page grid gap-4 lg:grid-cols-12">
+        <Panel title="Practice activity" className="lg:col-span-7">
           <ActivityHeatmap history={s.dailyXpHistory} today={today} totalXp={s.xp} />
-        </section>
-        <section className={PANEL}>
-          <h2 className="text-xl font-bold">Skill radar</h2>
+        </Panel>
+        <Panel title="Skill radar" className="lg:col-span-5">
           <Radar scores={scores} />
-          <p className="text-xs text-slate-300">Each completed lesson, contract, CPU level or typing page adds one point. An axis shows up to 100.</p>
-        </section>
+          <p className="mt-auto text-[13px] leading-5 text-ink-3">Each completed lesson, contract, CPU level or typing page adds one point. An axis shows up to 100.</p>
+        </Panel>
 
-        <section className={PANEL}>
-          <h2 className="text-xl font-bold">Certificate</h2>
+        <Panel title="Certificate" className="lg:col-span-7">
           <CertificateCard data={certificate} />
-        </section>
-        <div className="grid gap-5 min-w-0">
-          <section className={PANEL}>
-            <h2 className="text-xl font-bold">Capstone projects</h2>
-            <ul className="space-y-1">
+        </Panel>
+        <div className="flex flex-col gap-4 min-w-0 lg:col-span-5">
+          <Panel title="Capstone projects">
+            <ul className="-mx-2 -mb-2">
               {CAPSTONES.map((project) => {
                 const done = s.capstoneStages[project.id]?.length ?? 0;
+                const shipped = done === CAPSTONE_STAGE_COUNT;
                 return (
                   <li key={project.id}>
-                    <Link href={`/capstone?project=${project.id}`} className="flex justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-white/5">
-                      <span className="font-semibold">{project.title}</span>
-                      <span className={done === CAPSTONE_STAGE_COUNT ? 'text-emerald-300 font-semibold' : 'text-slate-300'}>
-                        {done === CAPSTONE_STAGE_COUNT ? 'Shipped' : `${done} of ${CAPSTONE_STAGE_COUNT} stages`}
-                      </span>
+                    <Link href={`/capstone?project=${project.id}`} className="flex min-h-10 items-center gap-4 rounded-control px-2 text-sm hover:bg-surface-2">
+                      <span className="min-w-0 flex-1 truncate font-semibold">{project.title}</span>
+                      <Meter label={`${project.title} stages`} value={done} max={CAPSTONE_STAGE_COUNT} tone={shipped ? 'ok' : 'accent'} className="!w-16 shrink-0 max-sm:!hidden" />
+                      <span className="ui-micro w-14 text-right">{shipped ? 'Shipped' : `${done} / ${CAPSTONE_STAGE_COUNT}`}</span>
                     </Link>
                   </li>
                 );
               })}
             </ul>
-          </section>
-          <section className={PANEL}>
-            <h2 className="text-xl font-bold">CPU race records</h2>
+          </Panel>
+          <Panel title="CPU race records" className="flex-1" action={runs.length > 0 && <ButtonLink size="sm" href="/compute-it">Start a CPU run</ButtonLink>}>
             {runs.length ? (
-              <div className="max-h-48 overflow-auto">
+              <ul className="max-h-48 overflow-auto divide-y divide-line-subtle">
                 {runs.map(([key, value]) => (
-                  <div key={key} className="flex justify-between gap-2 py-2 text-sm">
-                    <span>{raceLabel(key)}</span>
-                    <strong className="font-mono text-cyan-200">{key === 'endless' ? `${-value} levels` : `${(value / 1000).toFixed(3)} s`}</strong>
-                    <span>{s.accuracyRecords[key] == null ? 'No accuracy' : `${s.accuracyRecords[key]}% best`}</span>
-                  </div>
+                  <li key={key} className="grid grid-cols-3 gap-2 py-2.5 text-sm text-ink-2">
+                    <span className="ui-num">{raceLabel(key)}</span>
+                    <strong className="ui-num text-right text-ink">{key === 'endless' ? `${-value} levels` : `${(value / 1000).toFixed(3)} s`}</strong>
+                    <span className="text-right tabular-nums">{s.accuracyRecords[key] == null ? 'No accuracy' : `${s.accuracyRecords[key]}% best`}</span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             ) : (
-              <p className="text-sm text-slate-300">Finish a daily race or an endless run to set a record.</p>
+              <EmptyState className="flex-1 !py-4" icon={<Timer />} title="No records yet" action={<ButtonLink href="/compute-it">Start a CPU run</ButtonLink>}>
+                Finish a daily race or an endless run to set a record.
+              </EmptyState>
             )}
-            <Link href="/compute-it" className="text-sm text-sky-200 underline">Start a CPU run</Link>
-          </section>
+          </Panel>
         </div>
 
-        <section className={`${PANEL} lg:col-span-2`}>
-          <h2 className="text-xl font-bold">Render gallery</h2>
+        <Panel title="Render gallery" className={hasWork ? 'lg:col-span-12' : 'lg:col-span-6'}>
           <RenderGallery />
-        </section>
+        </Panel>
 
-        <section className={`${PANEL} lg:col-span-2`}>
-          <h2 className="text-xl font-bold">Delivered work</h2>
+        <Panel
+          title="Delivered work"
+          className={hasWork ? 'lg:col-span-12' : 'lg:col-span-6'}
+          description={jobs.length > 0 && 'Reviews come from simulated clients. A contract earns five stars when it passes every QA check.'}
+        >
           {jobs.length ? (
             <>
-              <p className="text-sm text-slate-300">Reviews come from simulated clients. A contract earns five stars when it passes every QA check.</p>
-              <div className="grid md:grid-cols-2 gap-3">
+              <ul className="grid md:grid-cols-2 gap-3">
                 {jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((job) => (
-                  <article key={job.id} className="rounded-xl p-4 bg-slate-800 space-y-2">
-                    <div className="flex justify-between gap-2 text-sm text-slate-300">
-                      {job.client}, {tiers[job.tier]}
-                      <span role="img" aria-label="5 out of 5 stars" className="flex text-amber-300">
-                        {[1, 2, 3, 4, 5].map((i) => <Star key={i} className="w-4 h-4 fill-current" />)}
+                  <li key={job.id} className="ui-inset p-4 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-[13px] text-ink-3">
+                      <span className="min-w-0 truncate">{job.client}, {tiers[job.tier]}</span>
+                      <span role="img" aria-label="5 out of 5 stars" className="flex shrink-0 text-warn">
+                        {[1, 2, 3, 4, 5].map((i) => <Star key={i} className="size-3.5 fill-current" />)}
                       </span>
                     </div>
-                    <h3 className="font-semibold">{job.title}</h3>
-                    <p className="text-sm text-slate-300">{clientReview(job.id, job.track)}</p>
-                  </article>
+                    <h3 className="text-[15px] font-semibold text-ink">{job.title}</h3>
+                    <p className="ui-body">{clientReview(job.id, job.track)}</p>
+                  </li>
                 ))}
-              </div>
-              {pages > 1 && (
-                <div className="catalog-bar">
-                  <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
-                  {page + 1} / {pages}
-                  <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>
-                </div>
-              )}
+              </ul>
+              <Pager label="Delivered work pages" page={page} pages={pages} onPage={setPage} />
             </>
           ) : (
-            <p className="text-sm text-slate-300">Nothing delivered yet. <Link className="text-sky-200 underline" href="/jobs">Choose your first contract</Link>.</p>
+            <EmptyState className="flex-1" icon={<BriefcaseBusiness />} title="Nothing delivered yet" action={<ButtonLink href="/jobs">Choose your first contract</ButtonLink>}>
+              Finished contracts appear here with a review.
+            </EmptyState>
           )}
-        </section>
+        </Panel>
 
-        <section className={PANEL}>
-          <h2 className="text-xl font-bold">Custom quests</h2>
+        <Panel title="Custom quests" className="lg:col-span-7" action={maps.length > 0 && <ButtonLink size="sm" href="/world3d/create">Design a level</ButtonLink>}>
           {maps.length ? (
-            <div className="max-h-72 overflow-auto grid gap-2">
+            <ul className="max-h-72 overflow-auto grid sm:grid-cols-2 gap-2">
               {maps.map(([name, cells]) => (
-                <Link key={name} className="flex items-center gap-3 bg-slate-800 rounded-xl p-3" href={`/world3d/create?map=${encodeURIComponent(name)}`}>
-                  <span className="grid grid-cols-7 gap-px shrink-0" aria-hidden="true">
-                    {[...cells].map((c, i) => <i key={i} className="size-1.5" style={{ background: MAP_COLORS[c] ?? '#38bdf8' }} />)}
-                  </span>
-                  <span className="truncate">{name}</span>
-                  {s.verifiedMaps[name] && <span className="ml-auto shrink-0 text-xs font-semibold text-emerald-300">Verified solvable</span>}
-                </Link>
+                <li key={name}>
+                  <Link className="ui-inset flex items-center gap-3 p-3 text-sm font-semibold hover:border-line-strong" href={`/world3d/create?map=${encodeURIComponent(name)}`}>
+                    <span className="grid grid-cols-7 gap-px shrink-0" aria-hidden="true">
+                      {[...cells].map((c, i) => <i key={i} className="size-1.5" style={{ background: MAP_COLORS[c] ?? '#38bdf8' }} />)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    {s.verifiedMaps[name] && <Badge tone="ok" icon={<Check />} title="Verified solvable">Verified</Badge>}
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <p className="text-sm text-slate-300">Levels you save in the builder appear here.</p>
+            <EmptyState className="flex-1 !py-4" icon={<Grid3x3 />} title="No levels yet" action={<ButtonLink href="/world3d/create">Design a level</ButtonLink>}>
+              Levels you save in the builder appear here.
+            </EmptyState>
           )}
-          <Link href="/world3d/create" className="text-sm text-sky-200 underline">Design a level</Link>
-        </section>
-        <section className={PANEL}>
-          <h2 className="text-xl font-bold">Backup</h2>
+        </Panel>
+        <Panel title="Backup" className="lg:col-span-5">
           <ProfileBackup />
-        </section>
+        </Panel>
       </main>
     </>
   );

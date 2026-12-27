@@ -1,10 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Flame, Gem, Heart, Play, RotateCcw, Snowflake, Timer, Trophy, Zap } from 'lucide-react';
+import { Gem, Heart, Play, RotateCcw, Snowflake, Trophy } from 'lucide-react';
 import { StudioIcon } from '@/components/icons/StudioIcons';
 import { MechanicalKeyboard } from '@/components/keyboard/MechanicalKeyboard';
 import { StudioPageHeader } from '@/components/layout/StudioPageHeader';
+import { StatStrip } from '@/components/practice/StatStrip';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Meter } from '@/components/ui/Progress';
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
 import type { BlitzPrompt, BlitzTrack } from '@/data/blitzPrompts';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
@@ -17,11 +22,7 @@ import {
   recordPace, shuffledPrompts, survivalLimitMs, type BlitzMode,
 } from '@/lib/blitz';
 
-const TRACK_STYLE: Record<BlitzTrack, string> = {
-  Blender: 'bg-orange-500/20 border-orange-400/40 text-orange-200',
-  'UE5 Blueprints': 'bg-sky-500/20 border-sky-400/40 text-sky-200',
-  'VS Code': 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200',
-};
+const TRACK_COLORS: Record<BlitzTrack, string> = { Blender: '#fb923c', 'UE5 Blueprints': '#38bdf8', 'VS Code': '#34d399' };
 const FREEZE_COST = 20;
 const FREEZE_SECONDS = 15;
 const MAX_FREEZES = 2;
@@ -217,98 +218,94 @@ export function BlitzArena() {
       <StudioPageHeader
         trackBadge="Reflex practice"
         title={survival ? 'Blitz Survival' : 'Blitz 60s'}
-        subtitle="Press the real shortcut for each prompt, with its Ctrl, Shift and Alt keys. Combos multiply your score."
-        actions={
-          <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-extrabold flex items-center gap-1.5">
-            <Trophy className="w-4 h-4" /> Best: {best}
-          </div>
-        }
+        // A round needs the height: the prompt and the keys have to be on screen together.
+        subtitle={status === 'playing' ? undefined : 'Press the real shortcut for each prompt, with its Ctrl, Shift and Alt keys. Combos multiply your score.'}
+        actions={status !== 'playing' && <Badge tone="warn" className="min-h-8 px-3 text-[13px]" icon={<Trophy aria-hidden="true" />}>Best: {best}</Badge>}
       />
-      <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
-        <div role="group" aria-label="Prompt set" className="flex flex-wrap gap-2">
-          {BLITZ_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="studio-tool"
-              aria-pressed={mode === m.id}
-              disabled={status === 'playing'}
-              onClick={(e) => {
-                blurOnClick(e);
-                setMode(m.id);
-                setStatus('ready');
-              }}
-            >
-              {m.label} <span className="text-slate-400">{promptPool(m.id).length}</span>
-            </button>
-          ))}
-        </div>
+      <main className="ui-page space-y-5">
+        {status !== 'playing' && (
+          <SegmentedTabs
+            kind="filter"
+            size="lg"
+            label="Prompt set"
+            items={BLITZ_MODES.map((m) => ({
+              id: m.id,
+              label: <>{m.label} <span className="ui-num text-xs text-ink-3">{promptPool(m.id).length}</span></>,
+            }))}
+            value={mode}
+            onChange={(id) => {
+              (document.activeElement as HTMLElement | null)?.blur();
+              setMode(id);
+              setStatus('ready');
+            }}
+          />
+        )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <Stat label={survival ? 'Answer in' : 'Time'} icon={<Timer className="w-3.5 h-3.5 text-sky-400" />} alert={status === 'playing' && seconds <= (survival ? 2 : 10)}>
-            {survival && status === 'playing' ? (clock.leftMs / 1000).toFixed(1) : status === 'playing' || !survival ? seconds : '–'}s
-          </Stat>
-          <Stat label="Score" icon={<Zap className="w-3.5 h-3.5 text-emerald-400" />}>{score}</Stat>
-          <Stat label="Combo" icon={<Flame className="w-3.5 h-3.5 text-amber-400" />}>
-            {combo} <span className="text-sm text-amber-300">{blitzMultiplier(combo)}x</span>
-          </Stat>
-          <Stat label="Avg reaction" icon={<Zap className="w-3.5 h-3.5 text-cyan-300" />}>
-            {status !== 'ready' && (result?.avgMs || clock.avgMs) ? Math.round(result?.avgMs ?? clock.avgMs) : '–'} <span className="text-sm text-slate-300">ms</span>
-          </Stat>
-        </div>
+        <StatStrip stats={[
+          {
+            label: survival ? 'Answer in' : 'Time',
+            value: survival && status === 'playing' ? (clock.leftMs / 1000).toFixed(1) : status === 'playing' || !survival ? seconds : '–',
+            unit: 's',
+            alert: status === 'playing' && seconds <= (survival ? 2 : 10),
+          },
+          { label: 'Score', value: score },
+          { label: 'Combo', value: combo, unit: `${blitzMultiplier(combo)}x` },
+          { label: 'Avg reaction', value: status !== 'ready' && (result?.avgMs || clock.avgMs) ? Math.round(result?.avgMs ?? clock.avgMs) : '–', unit: 'ms' },
+        ]} />
 
         {status !== 'ready' && (
-          <div className="duo-card px-4 py-3 space-y-2" aria-label="Pace against your best run">
-            <div className="flex justify-between gap-3 text-xs font-bold">
-              <span className="text-slate-200">Pace against your best run</span>
-              <span className={!record || lead >= 0 ? 'text-emerald-300' : 'text-amber-300'}>
+          <section aria-label="Pace against your best run" className={`space-y-2 ${status === 'playing' ? 'max-sm:hidden' : ''}`}>
+            <div className="flex flex-wrap justify-between gap-x-3 text-[13px] font-semibold">
+              <span className="text-ink-2">Pace against your best run</span>
+              <span className={`tabular-nums ${!record || lead >= 0 ? 'text-ok' : 'text-warn'}`}>
                 {!record ? 'This run sets your first ghost' : lead >= 0 ? `${lead} ahead` : `${-lead} behind`}
               </span>
             </div>
-            <PaceBar value={score / barMax} className="bg-gradient-to-r from-[#58CC02] to-[#89e219]" />
-            <PaceBar value={(status === 'playing' ? ghost : record?.score ?? 0) / barMax} className="bg-slate-400" />
-          </div>
+            <Meter label="This run" value={score} max={barMax} />
+            {record && <Meter label="Best run" value={Math.round(status === 'playing' ? ghost : record.score)} max={barMax} tone="warn" />}
+          </section>
         )}
 
         <div
           key={feedback?.id ?? 0}
-          className={`duo-card blitz-card p-6 sm:p-8 text-center ${status === 'playing' && feedback ? 'blitz-' + feedback.kind : ''}`}
+          className={`ui-card ui-modal flex flex-col items-center justify-center gap-4 p-6 text-center ${status === 'playing' ? 'min-h-60' : 'min-h-72 sm:p-8'} ${status === 'playing' && feedback ? 'blitz-' + feedback.kind : ''}`}
         >
           {status === 'ready' && (
-            <div className="space-y-4 py-4">
-              <div className="text-5xl"><StudioIcon name="bolt" /></div>
-              <h2 className="text-xl font-extrabold text-white">{survival ? 'How long can you last?' : 'Ready for 60 seconds?'}</h2>
-              <p className="text-sm text-slate-300 max-w-md mx-auto">
-                {survival
-                  ? 'You have three lives. Every correct answer leaves less time for the next one.'
-                  : 'Press each shortcut as fast as you can. Four in a row starts the multiplier, up to 5x.'}
-              </p>
-              <button type="button" onClick={(e) => { blurOnClick(e); start(); }} className="duo-btn-green px-8 py-3 text-sm inline-flex items-center gap-2">
-                <Play className="w-4 h-4 fill-current" /> Start
-              </button>
-            </div>
+            <>
+              <StudioIcon name="bolt" size={48} />
+              <div className="space-y-2">
+                <h2 className="ui-display">{survival ? 'How long can you last?' : 'Ready for 60 seconds?'}</h2>
+                <p className="ui-body mx-auto max-w-md">
+                  {survival
+                    ? 'You have three lives. Every correct answer leaves less time for the next one.'
+                    : 'Press each shortcut as fast as you can. Four in a row starts the multiplier, up to 5x.'}
+                </p>
+              </div>
+              <Button variant="primary" size="lg" className="min-w-36" icon={<Play className="fill-current" aria-hidden="true" />} onClick={(e) => { blurOnClick(e); start(); }}>Start</Button>
+            </>
           )}
 
           {status === 'playing' && prompt && (
-            <div className="space-y-4">
-              <div className={`inline-block px-3 py-1 rounded-full border text-xs font-extrabold ${TRACK_STYLE[prompt.track]}`}>{prompt.track}</div>
-              <div aria-live="polite" className="text-2xl sm:text-3xl font-extrabold text-white text-balance">{prompt.prompt}</div>
-              <div className="flex items-center justify-center gap-1.5 font-mono text-sm" data-testid="blitz-keys">
+            <>
+              <Badge style={{ '--accent': TRACK_COLORS[prompt.track] } as React.CSSProperties} tone="accent">{prompt.track}</Badge>
+              <div aria-live="polite" className="text-balance text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{prompt.prompt}</div>
+              <div className="flex flex-wrap items-center justify-center gap-1.5" data-testid="blitz-keys">
                 {formatShortcutTokens(keys, osMode).map((k, i) => (
                   <React.Fragment key={i}>
-                    {i > 0 && <span className="text-slate-400">+</span>}
-                    <kbd className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 border-b-[3px] text-amber-200 font-bold">{k}</kbd>
+                    {i > 0 && <span className="font-mono text-sm text-ink-3">+</span>}
+                    <kbd className="ui-kbd px-3 py-1 text-base">{k}</kbd>
                   </React.Fragment>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
-                  <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400" />
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
+                <Badge className="min-h-[30px] px-3" icon={<Heart className="fill-bad text-bad" aria-hidden="true" />}>
                   {survival ? `Lives ${lives}/${SURVIVAL_LIVES}` : zen ? 'Zen: no hearts at risk' : `${shield} ${shield === 1 ? 'miss' : 'misses'} until a heart`}
-                </span>
+                </Badge>
                 {!survival && (
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    className="max-sm:min-h-10"
+                    icon={<Snowflake aria-hidden="true" />}
                     disabled={freezes >= MAX_FREEZES || gems < FREEZE_COST}
                     onClick={(e) => {
                       blurOnClick(e);
@@ -317,41 +314,34 @@ export function BlitzArena() {
                       run.current!.deadline += FREEZE_SECONDS * 1000;
                       playStepSuccess(s.soundEnabled, 4);
                     }}
-                    className="studio-tool inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
-                    <Snowflake className="w-3.5 h-3.5" /> +{FREEZE_SECONDS}s for {FREEZE_COST} <Gem className="w-3.5 h-3.5" />
-                  </button>
+                    +{FREEZE_SECONDS}s for {FREEZE_COST} <Gem role="img" aria-label="gems" />
+                  </Button>
                 )}
-                <span className="text-xs text-slate-400">Esc ends the round</span>
+                <span className="text-xs text-ink-3"><kbd className="ui-kbd">Esc</kbd> ends the round</span>
               </div>
-            </div>
+            </>
           )}
 
           {status === 'done' && result && (
-            <div className="space-y-4 py-2">
-              <div className="text-5xl"><StudioIcon name="trophy" /></div>
-              <h2 className="text-2xl font-extrabold text-white">{result.best ? 'New personal best' : survival ? 'Out of lives' : 'Time is up'}</h2>
-              <div className="text-4xl font-extrabold text-[#58CC02]">{result.score} points</div>
-              <p className="text-sm text-slate-200">
-                {result.answered} shortcuts{result.answered ? `, ${result.avgMs} ms on average` : ''}
-              </p>
-              {result.gems > 0 && (
-                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-sm font-extrabold">
-                  <Gem className="w-4 h-4" /> +{result.gems} gems
-                </div>
-              )}
-              <div>
-                <button type="button" onClick={(e) => { blurOnClick(e); start(); }} className="duo-btn-gold px-6 py-2.5 text-sm inline-flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4" /> Play again
-                </button>
+            <>
+              <StudioIcon name="trophy" size={48} />
+              <div className="space-y-1">
+                <h2 className="ui-title-lg">{result.best ? 'New personal best' : survival ? 'Out of lives' : 'Time is up'}</h2>
+                <p className="ui-num text-4xl font-bold text-ink">{result.score}<span className="ml-2 text-lg text-ink-2">points</span></p>
+                <p className="ui-body tabular-nums">
+                  {result.answered} {result.answered === 1 ? 'shortcut' : 'shortcuts'}{result.answered ? `, ${result.avgMs} ms on average` : ''}
+                </p>
               </div>
-            </div>
+              {result.gems > 0 && <Badge tone="info" icon={<Gem aria-hidden="true" />}>+{result.gems} gems</Badge>}
+              <Button variant="primary" size="lg" icon={<RotateCcw aria-hidden="true" />} onClick={(e) => { blurOnClick(e); start(); }}>Play again</Button>
+            </>
           )}
           <OutOfHeartsModal open={outOfHearts} contextLabel="60s Blitz" />
         </div>
 
         {status === 'playing' && (
-          <div className="rounded-2xl overflow-hidden border border-white/10">
+          <div className="ui-card overflow-hidden">
             <MechanicalKeyboard
               targetCodes={highlight.targetCodes}
               modifierCodes={highlight.modifierCodes}
@@ -360,24 +350,7 @@ export function BlitzArena() {
             />
           </div>
         )}
-      </div>
+      </main>
     </>
-  );
-}
-
-function Stat({ label, icon, alert, children }: { label: string; icon: React.ReactNode; alert?: boolean; children: React.ReactNode }) {
-  return (
-    <div className="duo-card p-3 sm:p-4 text-center">
-      <div className="text-xs text-slate-300 flex items-center justify-center gap-1">{icon} {label}</div>
-      <div className={`text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 ${alert ? 'text-rose-400' : 'text-white'}`}>{children}</div>
-    </div>
-  );
-}
-
-function PaceBar({ value, className }: { value: number; className: string }) {
-  return (
-    <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
-      <div className={`h-full rounded-full transition-[width] duration-100 ease-linear ${className}`} style={{ width: `${Math.min(100, value * 100)}%` }} />
-    </div>
   );
 }

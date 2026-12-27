@@ -1,0 +1,9 @@
+/* Debugger marks in the code editor, for the VS Code sandbox and KeyCraft IDE. Monaco takes class names only, so these cannot be utilities. */
+.monaco-editor .margin .glyph-margin { cursor: pointer; }
+.kc-breakpoint, .kc-breakpoint-ghost, .kc-debug-arrow { display: flex !important; align-items: center; justify-content: center; cursor: pointer; }
+.kc-breakpoint::before, .kc-breakpoint-ghost:not(.kc-breakpoint)::before { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--bad); }
+.kc-breakpoint-ghost:not(.kc-breakpoint)::before { opacity: 0.4; }
+.kc-debug-arrow::after { content: ''; border: 6px solid transparent; border-left: 9px solid var(--warn); border-right: 0; }
+.kc-breakpoint.kc-debug-arrow::after { position: absolute; filter: drop-shadow(0 0 1px var(--bg-canvas)); }
+.kc-debug-line { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.kc-debug-line.kc-debug-failed { background: color-mix(in srgb, var(--bad) 20%, transparent); }

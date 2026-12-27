@@ -5,6 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type { Group } from 'three';
 import { PlayerModel } from '../PlayerModel';
+import { Button } from '@/components/ui/Button';
 import { Floor, GameFrame, Message, Stats, useFormulaTable, type GameProps, type Phase } from '../GameFrame';
 
 const DRONES = 6;
@@ -112,11 +113,11 @@ export default function TurretGame({ parts, effects, call, onWin }: GameProps) {
       <Stats items={[['Drones left', drones.length], ['Shields', `${shields} of ${SHIELDS}`]]} />
       <Message>{damage ? message : 'Running your damage function…'}</Message>
       {phase === 'playing' ? (
-        <button type="button" className="duo-btn duo-btn-orange px-5 py-2.5 text-sm" onClick={() => fire(nearest())}>Fire at nearest drone</button>
+        <Button variant="primary" className="min-h-10" onClick={() => fire(nearest())}>Fire at nearest drone</Button>
       ) : (
-        <button type="button" disabled={!damage} className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm" onClick={start}>
+        <Button disabled={!damage} variant="primary" className="min-h-10" onClick={start}>
           {phase === 'ready' ? 'Start defense' : 'Play again'}
-        </button>
+        </Button>
       )}
     </GameFrame>
   );

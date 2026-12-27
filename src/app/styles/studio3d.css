@@ -1,0 +1,107 @@
+/* Blender and Blueprint workspaces */
+
+@layer components {
+  /* The bar over a workspace. Groups wrap on a narrow screen, and on a touch screen each group scrolls. */
+  .work-toolbar { position: relative; z-index: 25; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; flex: none; min-height: 48px; padding: 5px 8px; border-bottom: 1px solid var(--border-subtle); background: var(--surface-1); }
+  .work-toolbar > div { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+  .work-toolbar .ui-divider { margin-inline: 4px; }
+  .work-toolbar .ui-tabs { padding: 2px; }
+  .work-toolbar .ui-tab { min-height: 28px; padding-inline: 10px; }
+  .work-toolbar .ui-btn .ui-kbd { padding: 0 5px; }
+
+  /* Panels that float over the canvas */
+  .work-panel { position: absolute; z-index: 30; max-width: calc(100% - 24px); overflow-y: auto; padding: 12px; border: 1px solid var(--border-default); border-radius: var(--r-card); background: var(--surface-1); box-shadow: var(--elev-3); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+  .work-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; margin: -4px -4px 6px 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 34px; padding: 5px 10px; border-radius: 8px; font-size: 13px; font-weight: 550; text-align: left; color: var(--ink); }
+  .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: rgba(255, 255, 255, 0.08); }
+  .menu-item:disabled { opacity: 0.45; }
+  .menu-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
+  .work-field { min-height: 32px; padding: 0 8px; font-size: 13px; }
+  .drop-hint { position: absolute; inset: 8px; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; border: 2px dashed var(--accent); border-radius: var(--r-card); background: color-mix(in srgb, var(--surface-well) 88%, transparent); font-weight: 650; text-align: center; color: var(--ink); pointer-events: none; }
+
+  /* Blender */
+  .model-studio { container-type: inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); background: var(--surface-well); }
+  .model-header { grid-column: 1 / -1; grid-row: 1; }
+  .model-tools { grid-area: 2 / 1; display: flex; flex-direction: column; gap: 2px; min-width: 128px; overflow-y: auto; padding: 6px; border-right: 1px solid var(--border-subtle); background: var(--surface-1); scrollbar-width: thin; }
+  .model-tool { display: flex; align-items: center; gap: 10px; flex-shrink: 0; min-height: 36px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 13px; font-weight: 600; color: var(--ink-2); transition: background-color 130ms ease, color 130ms ease; }
+  .model-tool svg { flex: none; width: 17px; height: 17px; }
+  .model-tool kbd { margin-left: auto; font: 600 11px/1 var(--font-mono); color: var(--ink-3); }
+  .model-tool:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+  .model-tool:disabled { opacity: 0.42; }
+  .model-tool[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
+  .model-properties { grid-area: 2 / 3; width: 268px; overflow: auto; border-left: 1px solid var(--border-subtle); background: var(--surface-1); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+  .model-properties > section { padding: 12px; border-top: 1px solid var(--border-subtle); }
+  .model-properties > section:first-child { border-top: 0; }
+  .model-properties input[type="number"] { appearance: textfield; padding: 0 4px; font-family: var(--font-mono); font-size: 12px; text-align: center; }
+  .model-properties input::-webkit-inner-spin-button { appearance: none; }
+  .model-properties input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .model-canvas { grid-area: 2 / 2; position: relative; min-width: 0; min-height: 0; }
+  .model-chip { padding: 3px 9px; border: 1px solid var(--border-subtle); border-radius: 8px; background: color-mix(in srgb, var(--surface-1) 88%, transparent); font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+  .model-hint { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 95%; text-align: center; pointer-events: none; }
+  .model-studio[data-first-steps="true"] .model-header :is([data-guide="add"], [data-guide="inspector"]) { min-height: 40px; min-width: 40px; }
+
+  @container (max-width: 1180px) {
+    .model-tools { min-width: 0; }
+    .model-tool > span, .model-tool kbd { display: none; }
+  }
+  @container (max-width: 780px) {
+    .work-toolbar > div { flex-wrap: wrap; }
+    .work-toolbar > div > * { flex-shrink: 0; }
+    .work-toolbar .ui-kbd { display: none; }
+    .work-toolbar .phone-first { order: -1; }
+    .model-tool { justify-content: center; }
+    /* The inspector's own column is empty here, so it is laid out over the whole row. */
+    .model-properties { grid-column: 1 / -1; position: absolute; inset: 0 0 0 auto; z-index: 26; max-width: 83%; box-shadow: var(--elev-3); }
+    /* Scrolling clips tooltips, so only screens without hover scroll. The faded end shows that more follows. */
+    @media (hover: none) {
+      .work-toolbar > div { flex-wrap: nowrap; overflow-x: auto; margin: -4px; padding: 4px 24px 4px 4px; max-width: calc(100% + 8px); scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+    }
+  }
+
+  /* Blueprint nodes never animate transform on themselves: React Flow measures pins from their live position. */
+  .graph-room { container-type: inline-size; background: var(--surface-well); }
+  .kc-node { --node: var(--info); position: relative; min-width: 215px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-1); box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.6); animation: kc-node-in 180ms ease-out; }
+  .kc-node[data-category="event"] { --node: #f0525f; }
+  .kc-node[data-category="function"] { --node: #4f8ff7; }
+  .kc-node[data-category="flow"] { --node: #a594d8; }
+  .kc-node[data-category="pure"] { --node: #2fb67c; }
+  .kc-node[data-state="selected"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 8px 20px -8px rgba(0, 0, 0, 0.6); }
+  .kc-node[data-state="running"] { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+  .kc-node-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--node) 50%, var(--surface-1)); border-radius: 11px 11px 0 0; background: color-mix(in srgb, var(--node) 32%, var(--surface-1)); color: var(--ink); }
+  .kc-node-field { padding: 2px 6px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--surface-well); color: var(--ink); font-family: var(--font-mono); font-size: 12px; line-height: 1.4; }
+  .kc-node::after { content: ''; position: absolute; inset: -1px; border: 2px solid var(--accent); border-radius: 13px; opacity: 0; pointer-events: none; animation: kc-node-pop 420ms var(--ease-out); }
+  .course-pick { min-width: 0; min-height: 44px; border: 1px solid var(--border-default); border-radius: var(--r-control); background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--ink); }
+  .course-pick:hover:not(:disabled) { border-color: var(--border-strong); }
+  .course-pick[data-tile="*"] { background: var(--warn-soft); color: var(--warn); }
+  .course-pick[data-tile="~"] { background: var(--surface-well); color: var(--ink-3); }
+  .course-pick[data-tile="#"] { background: var(--bad-soft); color: var(--bad); }
+  .course-pick[data-tile=">"] { background: var(--info-soft); color: var(--info); }
+  .course-pick:disabled { border-style: dashed; background: transparent; color: var(--ink-3); }
+  .kc-pin { border-radius: 99px; transition: box-shadow 120ms, background-color 120ms; }
+  div:has(> .react-flow__handle:is(:hover, .connectingfrom, .connectingto)) > .kc-pin { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 40%, transparent); }
+}
+
+@keyframes kc-node-in { from { opacity: 0; } }
+@keyframes kc-node-pop { from { opacity: 0.9; transform: scale(0.88); } to { opacity: 0; transform: scale(1.07); } }
+@keyframes kc-wire-flow { to { stroke-dashoffset: -15; } }
+
+/* React Flow ships its own stylesheet, so these stay outside the layer. */
+.react-flow.dark { --xy-background-color: var(--surface-well); --xy-minimap-background-color: var(--surface-1); }
+.react-flow__attribution { display: none !important; }
+.react-flow__controls { overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--r-control); background: var(--surface-1); box-shadow: var(--elev-2) !important; }
+.react-flow__controls-button { width: 32px !important; height: 32px !important; border-bottom: 1px solid var(--border-subtle) !important; background: transparent !important; color: var(--ink-2) !important; fill: currentColor !important; }
+.react-flow__controls-button:last-child { border-bottom: 0 !important; }
+.react-flow__controls-button:hover { background: rgba(255, 255, 255, 0.08) !important; color: var(--ink) !important; }
+.react-flow__minimap { overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--r-control); }
+.react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 3px var(--accent)); }
+.react-flow__edge[data-pie-live] .react-flow__edge-path { stroke: var(--warn) !important; stroke-width: 4px !important; stroke-dasharray: 9 6 !important; animation: kc-wire-flow 350ms linear infinite !important; }
+.react-flow__node[data-pie-live] .kc-node { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+html[data-reduced-motion="true"] .kc-node, html[data-reduced-motion="true"] .kc-node::after, html[data-reduced-motion="true"] .react-flow__edge[data-pie-live] .react-flow__edge-path { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .kc-node, .kc-node::after, .react-flow__edge[data-pie-live] .react-flow__edge-path { animation: none !important; }
+}
+
+/* Compute It: transform and opacity only, so a move never repaints the page. */
+@keyframes cpu-ripple { from { transform: scale(0.9); opacity: 0.95; } to { transform: scale(1.32); opacity: 0; } }
+.cpu-ripple { position: absolute; inset: -2px; z-index: 1; border: 3px solid var(--ink); border-radius: inherit; opacity: 0; pointer-events: none; animation: cpu-ripple 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+.cpu-line-glide { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }

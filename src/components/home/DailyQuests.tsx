@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import { Check, Gem } from 'lucide-react';
-import { DAILY_QUESTS, questStatus } from '@/data/dailyQuests';
-import { getDailySnapshot, useGameStore, useHydrated } from '@/store/useGameStore';
 import { RewardBurst } from '@/components/common/RewardBurst';
+import { Button } from '@/components/ui/Button';
+import { Meter } from '@/components/ui/Progress';
+import { DAILY_QUESTS, questStatus } from '@/data/dailyQuests';
 import { playChestClaim } from '@/lib/audio';
+import { getDailySnapshot, useGameStore, useHydrated } from '@/store/useGameStore';
 
 export function DailyQuests() {
   const hydrated = useHydrated();
@@ -14,47 +16,37 @@ export function DailyQuests() {
   const day = useMemo(() => getDailySnapshot(hydrated ? state : useGameStore.getInitialState()), [hydrated, state]);
 
   return (
-    <section aria-label="Daily quests" className="space-y-4">
-      <h2 className="text-sm font-bold text-white">Daily quests</h2>
+    <section aria-label="Daily quests" className="space-y-5">
+      <h2 className="text-base font-bold text-ink">Daily quests</h2>
       {DAILY_QUESTS.map((quest) => {
         const { target, progress, claimed, ready } = questStatus(quest, day);
         const reward = `+${quest.gems} gems${quest.xp ? ` and ${quest.xp} XP` : ''}`;
         return (
-          <div key={quest.id} className="space-y-1.5">
-            <div className="flex justify-between gap-2 text-xs font-bold">
-              <span className="text-slate-100">{quest.title}</span>
-              <span className="font-mono text-slate-300">{progress}/{target}</span>
+          <div key={quest.id} className="space-y-2">
+            <div className="flex items-baseline justify-between gap-2 text-sm font-semibold text-ink">
+              {quest.title}
+              <span className="ui-micro text-ink-2">{progress}/{target}</span>
             </div>
-            <div
-              className="duo-progress-bar"
-              style={{ height: 10 }}
-              role="progressbar"
-              aria-label={quest.title}
-              aria-valuemin={0}
-              aria-valuemax={target}
-              aria-valuenow={progress}
-            >
-              <div className="duo-progress-fill" style={{ width: `${(100 * progress) / target}%` }} />
-            </div>
+            <Meter label={quest.title} value={progress} max={target} tone={ready || claimed ? 'ok' : 'accent'} />
             {ready ? (
-              <button
-                type="button"
-                className="kc-claim duo-btn duo-btn-gold w-full py-2 text-xs"
+              <Button
+                className="mt-1 w-full"
+                icon={<Gem className="text-info" />}
                 onClick={() => {
                   if (!state.claimDailyQuest(quest.id)) return;
                   playChestClaim(state.soundEnabled);
                   setJustClaimed(quest.id);
                 }}
               >
-                <Gem className="w-4 h-4" /> Claim chest {reward}
-              </button>
+                Claim chest {reward}
+              </Button>
             ) : claimed ? (
-              <p className="relative flex items-center gap-1 text-xs font-semibold text-emerald-300">
+              <p className="relative flex items-center gap-1.5 text-[13px] font-semibold text-ok">
                 {justClaimed === quest.id && <RewardBurst />}
-                <Check className="w-3.5 h-3.5" /> Claimed {reward}
+                <Check className="size-4" aria-hidden /> Claimed {reward}
               </p>
             ) : (
-              <p className="text-xs text-slate-400">{quest.detail}. {reward}.</p>
+              <p className="text-[13px] leading-snug text-ink-2">{quest.detail}. {reward}.</p>
             )}
           </div>
         );

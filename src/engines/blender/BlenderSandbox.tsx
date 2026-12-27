@@ -8,7 +8,15 @@ import {downloadBlob} from '@/lib/download';
 import {useReducedMotion} from '@/hooks/useReducedMotion';
 import {grouped,selection,selectMesh,finishes} from './groups';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed, Camera, Keyboard, Magnet, FolderOpen, Save, Download, Import, Film, X } from 'lucide-react';
+import {
+  Box, Camera, CheckCircle2, Circle, Download, Eye, EyeOff, Film, Focus, FolderOpen, Grid2x2Check, Grid3x3, Import, Keyboard, Magnet, Maximize,
+  MousePointer2, Move3D, PanelRight, Redo2, Rotate3D, RotateCcw, Save, Scaling, ScanEye, SquareDashed, Sun, Trash2, Undo2, X, type LucideIcon,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
+import { getTrackMeta } from '@/data/lessons';
 import { Box3 } from 'three';
 import { BlenderViewport, type HandleTool, type LightingPreset, type ViewRequest } from './BlenderViewport';
 import {
@@ -70,12 +78,40 @@ const dialogOpen = () => document.querySelector('[aria-modal="true"]') !== null;
 
 const IMPORTED_HINT = 'An imported model keeps its faces. Move, Rotate, Scale, materials, Mirror and Array work on it.';
 
+const ACCENT = getTrackMeta('blender').accentHex;
+
+const VIEWS: Array<{ id: CameraPreset; label: string; title: string }> = [
+  { id: 'perspective', label: 'Persp', title: 'Perspective view' },
+  { id: 'front', label: 'Front', title: 'Front view (1)' },
+  { id: 'right', label: 'Right', title: 'Right view (3)' },
+  { id: 'top', label: 'Top', title: 'Top view (7)' },
+];
+
 function GuideCue({ label }: { label: string }) {
+  return <Badge role="status" tone="ok" icon={<Magnet aria-hidden />}>On guide · {label}</Badge>;
+}
+
+function FileButton({ label, text, hint, Icon, disabled, onClick }: {
+  /** The full name, for the tooltip and screen readers. */
+  label: string;
+  text: string;
+  hint?: string;
+  Icon: LucideIcon;
+  disabled: boolean;
+  onClick: () => void;
+}) {
   return (
-    <span role="status" className="flex items-center gap-1.5 rounded-lg border border-teal-300/70 bg-teal-950 px-2 py-1 font-mono text-xs font-bold text-teal-200">
-      <Magnet className="h-3.5 w-3.5" aria-hidden />
-      On guide · {label}
-    </span>
+    <button
+      type="button"
+      aria-label={label}
+      title={hint ?? label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex min-w-0 flex-col items-center gap-1 rounded-control py-1.5 text-xs font-medium text-ink-2 transition-colors enabled:hover:bg-surface-2 enabled:hover:text-ink disabled:opacity-45"
+    >
+      <Icon className="size-[17px]" aria-hidden />
+      {text}
+    </button>
   );
 }
 
@@ -100,6 +136,8 @@ export default function BlenderSandbox({
   const sceneRef = useRef(scene);
   const modalRef = useRef(modalTransform);
   const isDuplicateGrabRef = useRef(false);
+  /** The focused control was clicked, so Tab and Space still belong to the viewport. */
+  const pointerFocusRef = useRef(false);
 
   sceneRef.current = scene;
   modalRef.current = modalTransform;
@@ -675,7 +713,10 @@ export default function BlenderSandbox({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (snapshot || (canAnimate && dialogOpen())) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        if (e.key === 'Tab') pointerFocusRef.current = false;
+        return;
+      }
 
       // macOS types a symbol for Option + letter, so read the physical key there
       const key =
@@ -830,9 +871,9 @@ export default function BlenderSandbox({
 
       if (canAnimate && !mod && !e.shiftKey && !isEditable && !sheetOpen && !addMenuOpen && !shadingPieOpen) {
         if (e.code === 'Space' && !e.altKey) {
-          // Buttons outside the sandbox keep their own Space.
+          // Buttons outside the sandbox, or reached with the keyboard, keep their own Space.
           const control = target?.closest('button,a,summary,[role=button]');
-          if (control && !containerRef.current?.contains(control)) return;
+          if (control && (!pointerFocusRef.current || !containerRef.current?.contains(control))) return;
           e.preventDefault();
           if (!e.repeat) playPause();
           return;
@@ -908,8 +949,19 @@ export default function BlenderSandbox({
         return;
       }
 
-      // Tab -> Toggle Object Mode / Edit Mode
+      // F6 -> Move between the viewport and the toolbar
+      if (e.key === 'F6') {
+        e.preventDefault();
+        pointerFocusRef.current = false;
+        const header = containerRef.current?.querySelector('.model-header');
+        if (header?.contains(target)) target?.blur();
+        else header?.querySelector<HTMLElement>('button:enabled')?.focus();
+        return;
+      }
+
+      // Tab -> Toggle Object Mode / Edit Mode, unless the keyboard is moving through the controls
       if (e.key === 'Tab') {
+        if (!pointerFocusRef.current && target?.closest('button, a, select, summary')) return;
         e.preventDefault();
         toggleMode();
         return;
@@ -1070,9 +1122,13 @@ export default function BlenderSandbox({
       if (containerRef.current?.contains(e.target)) e.preventDefault();
     };
 
+    const handlePointerFocus = () => { pointerFocusRef.current = true; };
+
+    window.addEventListener('pointerdown', handlePointerFocus, true);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     return () => {
+      window.removeEventListener('pointerdown', handlePointerFocus, true);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
@@ -1112,66 +1168,53 @@ export default function BlenderSandbox({
         }
       }}
       {...files.dropHandlers}
-      data-first-steps={initialScene?.guide?.[0]?.id.startsWith("asset-intro-")} className="model-studio relative w-full h-full bg-[#141822] overflow-hidden select-none"
+      data-first-steps={initialScene?.guide?.[0]?.id.startsWith("asset-intro-")}
+      style={{ '--accent': ACCENT } as React.CSSProperties}
+      className="model-studio relative h-full w-full select-none overflow-hidden"
     >
-      {/* Blender 4.x Top Viewport Header */}
-      <div inert={!!modalTransform} className="model-header z-20 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center max-w-full overflow-x-auto whitespace-nowrap gap-1.5 pointer-events-auto">
-          <button disabled={!!modalTransform || !activeObject} data-guide="mode" onClick={toggleMode} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 text-orange-300 border-orange-400/30">
-            <Box className="w-3.5 h-3.5" />
-            {scene.mode === 'edit' ? 'Edit Mode' : 'Object Mode'}
-            <kbd className="ml-1 px-1 py-0.5 text-[10px] rounded bg-white/10 text-slate-200 font-mono">
-              Tab
-            </kbd>
-          </button>
-          {snapEnabled && (
-            <span
-              title="Snap is on: move 0.25 m, rotate 15°, scale 10%. Extrude snaps to 0.25 m and inset to 5%."
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-orange-400/50 bg-orange-500/20 px-2 py-1 font-mono text-[11px] font-semibold text-orange-200"
-            >
-              <Magnet className="h-3 w-3" aria-hidden />
-              <span className="sr-only">Snap increments</span>
-              0.25m · 15° · 10%
-            </span>
-          )}
-
-          <button disabled={!!modalTransform} onClick={() => { setAddMenuOpen(false); setDeleteMenuOpen(false); playPieWhoosh(soundEnabled); setShadingPieOpen(v => !v); }} className="liquid-glass px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-200">
-            <Eye className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="capitalize">{scene.shading}</span>
-            <kbd className="ml-1 px-1 py-0.5 text-[10px] rounded bg-white/10 text-slate-300 font-mono">
-              Z
-            </kbd>
-          </button>
-          <button data-guide="add" disabled={!!modalTransform} className="studio-tool" onClick={() => {
-            setDeleteMenuOpen(false);
-            setShadingPieOpen(false);
-            setAddMenuOpen(v => !v);
-          }}>+ Mesh</button>
-          <button className="studio-tool" data-guide="inspector" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}>Inspector</button>
-          {canAnimate && <button
-            type="button"
-            className="studio-tool flex items-center gap-1.5"
-            title="Animation timeline (Shift+F12)"
-            aria-pressed={timelineOpen}
-            aria-expanded={timelineOpen}
-            aria-controls={timelineOpen ? 'blender-timeline' : undefined}
-            onClick={(e) => { blurOnClick(e); setTimelineOpen((open) => !open); }}
+      <div inert={!!modalTransform} className="model-header work-toolbar">
+        <div>
+          <IconButton label="Undo" shortcut="Ctrl+Z" side="right" data-guide="undo" disabled={!!modalTransform||!history.current.past.length} onClick={()=>restore(false)}><Undo2 aria-hidden /></IconButton>
+          <IconButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!!modalTransform||!history.current.future.length} onClick={()=>restore(true)}><Redo2 aria-hidden /></IconButton>
+          <span className="ui-divider" aria-hidden />
+          <Button size="sm" data-guide="mode" icon={<Box aria-hidden />} disabled={!!modalTransform || !activeObject} onClick={toggleMode}>
+            {scene.mode === 'edit' ? 'Edit Mode' : 'Object Mode'} <kbd className="ui-kbd">Tab</kbd>
+          </Button>
+          <Button
+            size="sm"
+            icon={<Eye aria-hidden />}
+            aria-expanded={shadingPieOpen}
+            title="Viewport shading (Z)"
+            disabled={!!modalTransform}
+            onClick={() => { setAddMenuOpen(false); setDeleteMenuOpen(false); playPieWhoosh(soundEnabled); setShadingPieOpen(v => !v); }}
           >
-            <Film className="h-3.5 w-3.5" aria-hidden />Timeline
-          </button>}
-          <button className="studio-tool" aria-pressed={showGrid} onClick={() => setShowGrid(v => !v)}>Grid</button>
-          <button
-            className="studio-tool"
-            title="Toggle X-Ray (Alt+Z)"
+            <span className="capitalize @max-md:sr-only">{scene.shading}</span> <kbd className="ui-kbd">Z</kbd>
+          </Button>
+          <Button
+            size="sm"
+            data-guide="add"
+            title="Add a mesh (Shift+A)"
+            disabled={!!modalTransform}
+            onClick={() => {
+              setDeleteMenuOpen(false);
+              setShadingPieOpen(false);
+              setAddMenuOpen(v => !v);
+            }}
+          >
+            + Mesh
+          </Button>
+          <span className="ui-divider" aria-hidden />
+          <IconButton label="Grid" aria-pressed={showGrid} onClick={() => setShowGrid(v => !v)}><Grid3x3 aria-hidden /></IconButton>
+          <IconButton
+            label="X-Ray"
+            shortcut="Alt+Z"
             aria-pressed={Boolean(scene.xray)}
             onClick={() => commitScene((prev) => ({ ...prev, xray: !prev.xray, lastAction: 'toggle-xray' }))}
           >
-            X-Ray
-          </button>
-          <button
-            type="button"
-            className="studio-tool capitalize"
-            title="Cycle Viewport Lighting Preset (Studio / Clay / Neon)"
+            <ScanEye aria-hidden />
+          </IconButton>
+          <IconButton
+            label={`Light: ${lightingPreset}`}
             onClick={(e) => {
               blurOnClick(e);
               setLightingPreset((prev) =>
@@ -1179,58 +1222,51 @@ export default function BlenderSandbox({
               );
             }}
           >
-            Light: {lightingPreset}
-          </button>
+            <Sun aria-hidden />
+          </IconButton>
         </div>
 
-        <div className="flex items-center gap-1 pointer-events-auto overflow-auto whitespace-nowrap">
-          <button type="button" className="studio-tool flex items-center gap-1.5" title="Render a snapshot (F12)" onClick={openRender}>
-            <Camera className="h-3.5 w-3.5" aria-hidden />
-            Render
-            <kbd className="font-mono text-[10px] text-slate-300">F12</kbd>
-          </button>
-          <button
-            type="button"
-            className="studio-tool flex items-center gap-1.5"
-            title="Keyboard shortcuts (?)"
-            aria-label="Keyboard shortcuts"
+        <div>
+          <SegmentedTabs
+            kind="filter"
+            label="Camera view"
+            value={scene.cameraPreset}
+            items={VIEWS}
+            onChange={(view) => {
+              // Keys pressed next belong to the viewport.
+              (document.activeElement as HTMLElement | null)?.blur();
+              setCameraView(view);
+            }}
+          />
+          <IconButton label="Focus" shortcut="F" disabled={!activeObject} onClick={()=>setRequest({action:'selection'})}><Focus aria-hidden /></IconButton>
+          <IconButton label="Fit all" shortcut="Home" onClick={()=>setRequest({action:'all'})}><Maximize aria-hidden /></IconButton>
+          <span className="ui-divider" aria-hidden />
+          {canAnimate && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Film aria-hidden />}
+              title="Animation timeline (Shift+F12)"
+              aria-pressed={timelineOpen}
+              aria-expanded={timelineOpen}
+              aria-controls={timelineOpen ? 'blender-timeline' : undefined}
+              onClick={(e) => { if (e.detail) blurOnClick(e); setTimelineOpen((open) => !open); }}
+            >
+              Timeline
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" icon={<Camera aria-hidden />} title="Render a snapshot (F12)" onClick={openRender}>Render</Button>
+          <IconButton
+            label="Keyboard shortcuts"
+            shortcut="?"
             aria-expanded={sheetOpen}
             aria-controls={sheetOpen ? 'blender-shortcuts' : undefined}
             onClick={() => setSheetOpen((open) => !open)}
           >
-            <Keyboard className="h-3.5 w-3.5" aria-hidden />
-            <kbd className="font-mono text-[10px] text-slate-300">?</kbd>
-          </button>
-          <button disabled={!activeObject} className="studio-tool" title="Frame selection (F)" onClick={()=>setRequest({action:'selection'})}>Focus</button>
-          <button className="studio-tool" title="Frame scene (Home)" onClick={()=>setRequest({action:'all'})}>Fit all</button>
-          {(
-            [
-              { id: 'perspective', label: 'Persp' },
-              { id: 'front', label: 'Front [1]' },
-              { id: 'right', label: 'Right [3]' },
-              { id: 'top', label: 'Top [7]' },
-            ] as const
-          ).map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                setCameraView(v.id);
-              }}
-              className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold border transition ${
-                scene.cameraPreset === v.id
-                  ? 'bg-orange-500/25 border-orange-400/60 text-orange-200'
-                  : 'liquid-glass text-slate-300 hover:text-white'
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            title="Reset 3D Scene"
+            <Keyboard aria-hidden />
+          </IconButton>
+          <IconButton
+            label="Reset 3D scene"
             onClick={(e) => {
               blurOnClick(e);
               setModalTransform(null);
@@ -1240,23 +1276,15 @@ export default function BlenderSandbox({
               isDuplicateGrabRef.current=false;
               commitScene(()=>initialScene ?? createDefaultBlenderScene());
             }}
-            className="liquid-glass p-1.5 rounded-lg text-slate-300 hover:text-white transition"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+            <RotateCcw aria-hidden />
+          </IconButton>
+          <Button size="sm" variant="ghost" className="phone-first" icon={<PanelRight aria-hidden />} data-guide="inspector" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}>Inspector</Button>
         </div>
       </div>
 
-      <div inert={!!modalTransform} role="toolbar" aria-label="Modeling tools" className="model-tools overflow-auto z-10 gap-1 p-1.5">
-        <div className="flex gap-1">
-          <button className="studio-tool !px-2 disabled:opacity-40" disabled={!!modalTransform||!history.current.past.length} title="Undo (Ctrl+Z)" data-guide="undo" aria-label="Undo" onClick={()=>restore(false)}>↶</button>
-          <button className="studio-tool !px-2 disabled:opacity-40" disabled={!!modalTransform||!history.current.future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo" onClick={()=>restore(true)}>↷</button>
-        </div>
-        <button className="studio-tool" aria-pressed={!tool} onClick={()=>setTool(null)}>Select</button>
-        <button className="studio-tool" title="Move 0.25 m · Rotate 15° · Scale 10%" aria-pressed={snapEnabled} onClick={()=>setSnapEnabled(v=>!v)}>Snap</button>
-        {hasGuide && <button className="studio-tool disabled:opacity-40" disabled={!guides} aria-label="Magnet: snap to the guide"
-          title={guides?'Pull parts onto the outline while you drag. Typed values stay exact.':'Turn the target guide on to use the magnet.'}
-          aria-pressed={guideSnap} onClick={()=>setGuideSnap(v=>!v)}>Magnet</button>}
+      <div inert={!!modalTransform} role="toolbar" aria-label="Modeling tools" className="model-tools">
+        <button type="button" className="model-tool" title="Select" aria-label="Select" aria-pressed={!tool} onClick={()=>setTool(null)}><MousePointer2 aria-hidden /><span>Select</span></button>
         {([
           ['grab','Move','G',Move3D],['rotate','Rotate','R',Rotate3D],
           ['scale','Scale','S',Scaling],['extrude','Extrude','E',Box],['inset','Inset','I',SquareDashed]
@@ -1264,7 +1292,7 @@ export default function BlenderSandbox({
           <button data-guide={kind} key={kind} type="button" title={activeObject?.type==='imported'&&(kind==='extrude'||kind==='inset')?IMPORTED_HINT:label+' ('+key+')'} aria-label={label}
             aria-pressed={modalTransform ? modalTransform.kind===kind : scene.mode==='object' && tool===kind}
             disabled={!activeObject || !!modalTransform || ((kind==='extrude'||kind==='inset') && scene.mode!=='edit')}
-            className="p-2 flex items-center gap-2 text-xs rounded-lg text-slate-200 hover:bg-white/10 aria-pressed:bg-orange-500/30 disabled:opacity-40"
+            className="model-tool"
             onClick={e=>{
               if(!activeObject) return;
               blurOnClick(e);
@@ -1281,87 +1309,87 @@ export default function BlenderSandbox({
                 insetAmount:kind==='inset'?0.25:undefined,
                 deltaLabel:label+' · Move pointer or type value'});
             }}>
-            <Icon size={17}/><span className="hidden lg:block">{label}</span>
-            <kbd className="ml-auto text-[10px] text-orange-300">{key}</kbd>
+            <Icon aria-hidden /><span>{label}</span><kbd>{key}</kbd>
           </button>)}
+        <span className="my-1 h-px shrink-0 bg-line-subtle" aria-hidden />
+        <button type="button" className="model-tool" title="Snap: move 0.25 m, rotate 15°, scale 10%" aria-label="Snap" aria-pressed={snapEnabled} onClick={()=>setSnapEnabled(v=>!v)}><Grid2x2Check aria-hidden /><span>Snap</span></button>
+        {hasGuide && <button type="button" className="model-tool" disabled={!guides} aria-label="Magnet: snap to the guide"
+          title={guides?'Magnet: pull parts onto the outline while you drag. Typed values stay exact.':'Turn the target guide on to use the magnet.'}
+          aria-pressed={guideSnap} onClick={()=>setGuideSnap(v=>!v)}><Magnet aria-hidden /><span>Magnet</span></button>}
       </div>
-      {/* Mini Outliner */}
-      {inspector && <div inert={!!modalTransform} className="model-properties z-20 overflow-auto p-3 text-xs">
-        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1.5 px-1">
-          <Layers className="w-3 h-3 text-orange-400" />
-          Objects · {scene.meshes.length}
-          <button className="ml-auto text-base" aria-label="Close inspector" onClick={()=>setInspector(false)}>×</button>
-        </div>
-        {(scene.meshes.length>4||query) && <input type="search" aria-label="Filter objects" placeholder="Filter objects" value={query} onChange={e=>setQuery(e.target.value)} className="rounded-lg w-full bg-slate-950 p-2 mb-2"/>}
-        <div className="space-y-1 max-h-36 overflow-y-auto">
-          {scene.meshes.length === 0 ? (
-            <div className="text-[11px] text-slate-500 px-1 italic">Empty (Shift+A)</div>
-          ) : (
-            scene.meshes.filter(m=>m.name.toLowerCase().includes(query.trim().toLowerCase())).map((m) => (
-              <div key={m.id} className="flex items-center gap-1">
-                <button
-                  data-guide={"obj-"+m.id} title="Double-click to focus"
-                  aria-pressed={selection(scene).includes(m.id)}
-                  onDoubleClick={()=>setRequest({action:'selection'})}
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    pickObject(m.id,e.shiftKey);
-                  }}
-                  className={`flex-1 text-left px-2 py-1 rounded-md font-mono text-[11px] truncate transition ${
-                    selection(scene).includes(m.id)
-                      ? 'bg-orange-500/25 text-orange-200 border border-orange-400/40'
-                      : 'text-slate-300 hover:bg-white/5'
-                  } ${m.hidden ? 'opacity-45 line-through' : ''}`}
-                >
-                  <span className="inline-block size-2.5 rounded mr-2" style={{background:m.color}}/>{m.name}
-                </button>
-                <button
-                  type="button"
-                  data-guide={"eye-"+m.id} title={m.hidden ? 'Show object' : 'Hide object (H)'}
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    commitScene((prev) => ({
-                      ...prev,
-                      lastAction: m.hidden ? 'unhide' : 'hide',
-                      meshes: prev.meshes.map((x) => (x.id === m.id ? { ...x, hidden: !x.hidden } : x)),
-                    }));
-                  }}
-                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10"
-                >
-                  {m.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-        {scene.reference&&<div className="mt-1 flex items-center gap-1 rounded-md bg-sky-500/10 px-2 py-1 text-[11px] text-sky-100">
-          <span className="min-w-0 flex-1 truncate" title={scene.reference.name}>{scene.reference.name} · view only, {scene.reference.triangles.toLocaleString('en')} triangles</span>
-          <button type="button" className="rounded p-1 hover:bg-white/10" aria-label={scene.reference.hidden?'Show reference model':'Hide reference model'}
-            onClick={()=>commitScene(p=>({...p,reference:p.reference&&{...p.reference,hidden:!p.reference.hidden}}))}>
-            {scene.reference.hidden?<EyeOff className="h-3 w-3"/>:<Eye className="h-3 w-3"/>}
-          </button>
-          <button type="button" className="rounded p-1 hover:bg-white/10" aria-label="Remove reference model"
-            onClick={()=>commitScene(p=>({...p,reference:undefined}))}><X className="h-3 w-3"/></button>
-        </div>}
-        <div className="my-1 grid grid-cols-2 gap-1">
-          <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={isExercise||files.opening} onClick={()=>files.pick()}>
-            <FolderOpen className="h-3.5 w-3.5" aria-hidden />{files.opening?'Opening…':'Open…'}
-          </button>
-          <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={!scene.meshes.length||exportStatus==='Exporting...'} onClick={exportModel}>
-            <Download className="h-3.5 w-3.5" aria-hidden />{exportStatus}
-          </button>
-          {!isExercise&&<button type="button" className="studio-tool col-span-2 flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={files.opening} title="Add a model as one part you can move, scale and color" onClick={()=>files.pick(true)}>
-            <Import className="h-3.5 w-3.5" aria-hidden />Import model (.glb, .gltf)
-          </button>}
-          <button type="button" className="studio-tool col-span-2 flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={!scene.meshes.length} onClick={files.save}>
-            <Save className="h-3.5 w-3.5" aria-hidden />Save scene (.kcscene.json)
-          </button>
-        </div>
-        {isExercise&&<p className="px-1 pb-1 text-[11px] text-slate-300">Files open in the Blender sandbox. Here you build the parts yourself.</p>}
-        {files.input}
-        {scene.guide&&initialScene?.meshes.length===0&&<div className="rounded-xl p-2 bg-slate-950/70 text-xs space-y-1">
-          <strong className="text-slate-100">Build checklist</strong>
+      {inspector && <div inert={!!modalTransform} className="model-properties">
+        <section>
+          <div className="flex items-center justify-between">
+            <h2 className="ui-eyebrow">Objects · {scene.meshes.length}</h2>
+            <IconButton label="Close inspector" side="left" className="-my-2 -mr-2" onClick={()=>setInspector(false)}><X aria-hidden /></IconButton>
+          </div>
+          {(scene.meshes.length>4||query) && <input type="search" aria-label="Filter objects" placeholder="Filter objects" value={query} onChange={e=>setQuery(e.target.value)} className="ui-input work-field mt-2"/>}
+          <div className="-mx-1 mt-1.5 max-h-36 space-y-0.5 overflow-y-auto px-1 py-0.5">
+            {scene.meshes.length === 0 ? (
+              <p className="text-ink-3">The scene is empty. Press Shift + A to add a mesh.</p>
+            ) : (
+              scene.meshes.filter(m=>m.name.toLowerCase().includes(query.trim().toLowerCase())).map((m) => {
+                const picked = selection(scene).includes(m.id);
+                return (
+                  <div key={m.id} className="flex items-center gap-1">
+                    <button
+                      data-guide={"obj-"+m.id} title="Double-click to focus"
+                      aria-pressed={picked}
+                      onDoubleClick={()=>setRequest({action:'selection'})}
+                      type="button"
+                      onClick={(e) => {
+                        blurOnClick(e);
+                        pickObject(m.id,e.shiftKey);
+                      }}
+                      className={`flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 text-left text-[13px] transition-colors ${
+                        picked ? 'border-line bg-accent-soft font-semibold text-ink' : 'border-transparent text-ink-2 hover:bg-surface-2'
+                      } ${m.hidden ? 'line-through opacity-60' : ''}`}
+                    >
+                      <span className="size-2.5 shrink-0 rounded-sm" style={{background:m.color}}/><span className="truncate">{m.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-guide={"eye-"+m.id} title={m.hidden ? 'Show object' : 'Hide object (H)'}
+                      aria-label={(m.hidden ? 'Show ' : 'Hide ') + m.name}
+                      onClick={(e) => {
+                        blurOnClick(e);
+                        commitScene((prev) => ({
+                          ...prev,
+                          lastAction: m.hidden ? 'unhide' : 'hide',
+                          meshes: prev.meshes.map((x) => (x.id === m.id ? { ...x, hidden: !x.hidden } : x)),
+                        }));
+                      }}
+                      className="grid size-[30px] shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-surface-2 hover:text-ink"
+                    >
+                      {m.hidden ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          {scene.reference&&<div className="mt-1 flex items-center gap-1 text-xs">
+            <span className="min-w-0 flex-1 truncate" title={scene.reference.name}>{scene.reference.name} · view only, {scene.reference.triangles.toLocaleString('en')} triangles</span>
+            <button type="button" className="rounded-lg p-1.5 hover:bg-surface-2" aria-label={scene.reference.hidden?'Show reference model':'Hide reference model'}
+              onClick={()=>commitScene(p=>({...p,reference:p.reference&&{...p.reference,hidden:!p.reference.hidden}}))}>
+              {scene.reference.hidden?<EyeOff className="size-4" aria-hidden />:<Eye className="size-4" aria-hidden />}
+            </button>
+            <button type="button" className="rounded-lg p-1.5 hover:bg-surface-2" aria-label="Remove reference model"
+              onClick={()=>commitScene(p=>({...p,reference:undefined}))}><X className="size-4" aria-hidden /></button>
+          </div>}
+        </section>
+        <section>
+          <div className="grid auto-cols-fr grid-flow-col gap-1">
+            <FileButton label="Open…" text={files.opening?'Opening':'Open'} Icon={FolderOpen} disabled={isExercise||files.opening} onClick={()=>files.pick()} />
+            {!isExercise&&<FileButton label="Import model (.glb, .gltf)" text="Import" hint="Add a model as one part you can move, scale and color" Icon={Import} disabled={files.opening} onClick={()=>files.pick(true)} />}
+            <FileButton label={exportStatus} text={{'Exporting...':'Exporting','Retry export':'Retry'}[exportStatus]??'Export'} Icon={Download} disabled={!scene.meshes.length||exportStatus==='Exporting...'} onClick={exportModel} />
+            <FileButton label="Save scene (.kcscene.json)" text="Save" Icon={Save} disabled={!scene.meshes.length} onClick={files.save} />
+          </div>
+          {isExercise&&<p className="mt-2 text-xs text-ink-3">Files open in the Blender sandbox. Here you build the parts yourself.</p>}
+          {files.input}
+        </section>
+        {scene.guide&&initialScene?.meshes.length===0&&<section className="space-y-1.5">
+          <h2 className="ui-eyebrow">Build checklist</h2>
           {scene.guide.map((target,index)=>{
             const candidates=scene.meshes.filter(m=>!m.hidden&&m.type===target.type).map(m=>{
               const checks=modelChecks({...scene,meshes:[{...m,id:target.id}]},[target]);
@@ -1370,16 +1398,20 @@ export default function BlenderSandbox({
             });
             const match=candidates.sort((a,b)=>Number(b.complete)-Number(a.complete)||a.distance-b.distance)[0];
             const next=match?.checks.find(([,ok])=>!ok)?.[0];
-            return <div key={target.id} className={match?.complete?'text-teal-300':'text-slate-300'}>
-              {match?.complete?'✓ ':'○ '}{index+1}. {target.name} · {target.type}
-              {!match?.complete&&!target.id.startsWith("asset-intro-")&&<div className="pl-3 text-sky-200 leading-relaxed">XYZ {[target.position[0],target.position[2],target.position[1]].join(' / ')}<br/>Scale {[target.scale[0],target.scale[2],target.scale[1]].join(' / ')}<br/>{target.finish}{target.bevel?' · Bevel':''}{target.mirrorX?' · Mirror X':''}</div>}
-              {next&&match.distance<.12&&<div className="pl-3 text-amber-200">Check {next.toLowerCase()}</div>}
+            return <div key={target.id} className="flex items-start gap-2">
+              {match?.complete?<CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" aria-label="Done" />:<Circle className="mt-0.5 size-4 shrink-0 text-ink-3" aria-label="To do" />}
+              <div className="min-w-0">
+                <div className={match?.complete?'text-ink-3':'font-semibold text-ink'}>{index+1}. {target.name} · {target.type}</div>
+                {!match?.complete&&!target.id.startsWith("asset-intro-")&&<div className="ui-micro">XYZ {[target.position[0],target.position[2],target.position[1]].join(' / ')}<br/>Scale {[target.scale[0],target.scale[2],target.scale[1]].join(' / ')}<br/>{target.finish}{target.bevel?' · Bevel':''}{target.mirrorX?' · Mirror X':''}</div>}
+                {next&&match.distance<.12&&<div className="text-xs text-warn">Check {next.toLowerCase()}</div>}
+              </div>
             </div>;
           })}
-          {scene.meshes.length===0&&<p className="text-orange-200">Press Shift + A to add your first shape.</p>}
-        </div>}
-        {activeObject && <div className="border-t border-white/10 mt-2 pt-2 space-y-2 px-1">
-          <input key={activeObject.id+activeObject.name} aria-label="Object name" className="rounded-lg bg-black/30 px-2 py-2 text-white font-bold w-full" defaultValue={activeObject.name}
+          {scene.meshes.length===0&&<p className="text-ink">Press Shift + A to add your first shape.</p>}
+        </section>}
+        {activeObject && <>
+        <section className="space-y-2.5">
+          <input key={activeObject.id+activeObject.name} aria-label="Object name" className="ui-input work-field font-semibold" defaultValue={activeObject.name}
             maxLength={60} onKeyDown={e=>{
               if(e.key==='Escape') e.currentTarget.value=activeObject.name;
               if(e.key==='Enter'||e.key==='Escape') e.currentTarget.blur();
@@ -1388,22 +1420,19 @@ export default function BlenderSandbox({
               e.currentTarget.value=name;
               if(name!==activeObject.name) commitScene(prev=>({...prev,lastAction:'rename',meshes:prev.meshes.map(m=>m.id===activeObject.id?{...m,name}:m)}));
             }}/>
-          <div className="flex gap-1">
-            <button className="studio-tool flex-1" onClick={()=>setRequest({action:'selection'})}>Focus</button>
-            <button className="studio-tool flex-1" data-guide="delete" onClick={()=>setDeleteMenuOpen(true)}>Delete</button>
-          </div>
-          <div className="text-xs font-bold text-white">Transform</div>
-          <div className="grid grid-cols-4 gap-1 text-right font-mono text-[10px] text-slate-300">
-            <span/><span className="text-red-300">X</span><span className="text-green-300">Y</span><span className="text-blue-300">Z</span>
+          <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] items-center gap-1.5">
+            <h2 className="ui-eyebrow col-span-1">XYZ</h2>
+            {/* The axis colours are Blender's own. */}
+            {([['X','#ff8b95'],['Y','#8bdc8f'],['Z','#8bb8ff']] as const).map(([axis,color])=><span key={axis} className="ui-num text-center text-xs font-bold" style={{color}}>{axis}</span>)}
             {(['position','rotation','scale'] as const).map((field,i) =>
               <React.Fragment key={field}>
-                <span className="text-left">{['Move','Deg','Scale'][i]}</span>
+                <span className="text-[13px]">{['Move','Deg','Scale'][i]}</span>
                 {[0,2,1].map(axis => {
                   const factor = field==='rotation' ? 180/Math.PI : 1;
                   const value = Number((activeObject[field][axis]*factor).toFixed(3));
                   return <input type="number" key={activeObject.id+field+axis+value}
                     data-guide={field+axis} aria-label={field+' '+['X','Z','Y'][axis]} step={field==='rotation'?5:0.1}
-                    className="min-w-0 rounded bg-black/35 text-center py-1 text-xs focus:bg-orange-950"
+                    className="ui-input work-field"
                     defaultValue={value} disabled={!!modalTransform}
                     onFocus={e=>e.currentTarget.select()}
                     onKeyDown={e=>{
@@ -1424,155 +1453,134 @@ export default function BlenderSandbox({
                 })}
               </React.Fragment>)}
           </div>
-          <div className="text-[11px] text-slate-300">Material · {activeObject.color}</div>
-          <div className="flex justify-between">
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button size="sm" icon={<Focus aria-hidden />} onClick={()=>setRequest({action:'selection'})}>Focus</Button>
+            <Button size="sm" icon={<Trash2 aria-hidden />} data-guide="delete" onClick={()=>setDeleteMenuOpen(true)}>Delete</Button>
+          </div>
+          {hasGuide&&<div className="grid grid-cols-2 gap-1.5">
+            <Button size="sm" className="px-1" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</Button>
+            <Button size="sm" className="px-1" aria-label="Align part to guide" disabled={alignPartToGuide(scene)===scene} title="Match the position, rotation and scale of the outline"
+              onClick={()=>{playGridSnap(soundEnabled);commitScene(p=>alignPartToGuide(p),true)}}>Align to guide</Button>
+          </div>}
+          <p className="text-xs text-ink-3 tabular-nums">{selection(scene).length} selected · Shift + click to group</p>
+        </section>
+        <section className="space-y-2.5">
+          <div className="flex items-baseline justify-between"><h2 className="ui-eyebrow">Material</h2><span className="ui-micro">{activeObject.color}</span></div>
+          <div className="flex justify-between px-0.5">
             {['#dbeafe','#64748b','#f97316','#facc15','#34d399','#38bdf8','#a78bfa'].map(color =>
-              <button data-guide={"finish-"+color} key={color} title={color} aria-label={'Material '+color} disabled={!!modalTransform}
-                className="size-4 rounded-full aria-pressed:ring-2 ring-white ring-offset-2 ring-offset-slate-900"
+              <button type="button" data-guide={"finish-"+color} key={color} title={color} aria-label={'Material '+color} disabled={!!modalTransform}
+                className="size-6 rounded-full border border-line-strong ring-ink ring-offset-2 ring-offset-surface-1 aria-pressed:ring-2"
                 aria-pressed={activeObject.color === color && scene.shading === 'material'} style={{background:color}}
                 onClick={() => commitScene(prev => ({...prev, shading:'material', lastAction:'material-color',
                   meshes:prev.meshes.map(m => m.id === prev.selectedMeshId ? {...m,color} : m)}))}/>)}
           </div>
-          {/* Surface & Shading Controls */}
-          <div className="border-t border-white/10 pt-2 space-y-2">
-            <div className="flex gap-1">
-              <button
-                type="button"
-                className="studio-tool flex-1 !py-1 text-[11px]"
-                aria-pressed={activeObject.shadeSmooth !== false}
-                onClick={() =>
-                  commitScene((prev) => ({
-                    ...prev,
-                    lastAction: 'shade-smooth',
-                    meshes: prev.meshes.map((m) =>
-                      m.id === activeObject.id ? { ...m, shadeSmooth: !(m.shadeSmooth !== false) } : m
-                    ),
-                  }))
-                }
-              >
-                {activeObject.shadeSmooth === false ? 'Flat' : 'Smooth'}
-              </button>
-              <button
-                type="button"
-                className="studio-tool flex-1 !py-1 text-[11px]"
-                aria-pressed={Boolean(activeObject.wireOverlay)}
-                onClick={() =>
-                  commitScene((prev) => ({
-                    ...prev,
-                    lastAction: 'wire-overlay',
-                    meshes: prev.meshes.map((m) =>
-                      m.id === activeObject.id ? { ...m, wireOverlay: !m.wireOverlay } : m
-                    ),
-                  }))
-                }
-              >
-                Wire
-              </button>
-            </div>
-            <label className="block space-y-0.5 text-[10px] text-slate-300">
-              <div className="flex justify-between"><span>Roughness</span><span>{(activeObject.roughness ?? 0.32).toFixed(2)}</span></div>
+          <div className="flex flex-wrap gap-1.5">{finishes.map(([finish,color,roughness,metalness])=><Button size="sm" data-guide={"finish-"+finish} key={finish} className="gap-1.5 px-2 text-xs" icon={<span className="size-3 shrink-0 rounded-full border border-line-strong" style={{background:color}}/>} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</Button>)}</div>
+          {([['Roughness','roughness',0.32],['Metalness','metalness',0.25]] as const).map(([label,field,initial])=>
+            <label key={field} className="block">
+              <span className="flex justify-between"><span>{label}</span><span className="ui-num text-xs">{(activeObject[field] ?? initial).toFixed(2)}</span></span>
               <input
                 type="range"
                 min={0}
                 max={1}
                 step={0.05}
-                value={activeObject.roughness ?? 0.32}
+                value={activeObject[field] ?? initial}
                 onChange={(e) => {
                   const val = parseFloat(e.target.value);
                   commitScene((prev) => ({
                     ...prev,
                     shading: 'material',
-                    lastAction: 'roughness',
-                    meshes: prev.meshes.map((m) => (m.id === activeObject.id ? { ...m, roughness: val } : m)),
+                    lastAction: field,
+                    meshes: prev.meshes.map((m) => (m.id === activeObject.id ? { ...m, [field]: val } : m)),
                   }));
                 }}
-                className="w-full accent-orange-400"
               />
-            </label>
-            <label className="block space-y-0.5 text-[10px] text-slate-300">
-              <div className="flex justify-between"><span>Metalness</span><span>{(activeObject.metalness ?? 0.25).toFixed(2)}</span></div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={activeObject.metalness ?? 0.25}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  commitScene((prev) => ({
-                    ...prev,
-                    shading: 'material',
-                    lastAction: 'metalness',
-                    meshes: prev.meshes.map((m) => (m.id === activeObject.id ? { ...m, metalness: val } : m)),
-                  }));
-                }}
-                className="w-full accent-sky-400"
-              />
-            </label>
+            </label>)}
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              size="sm"
+              aria-pressed={activeObject.shadeSmooth !== false}
+              onClick={() =>
+                commitScene((prev) => ({
+                  ...prev,
+                  lastAction: 'shade-smooth',
+                  meshes: prev.meshes.map((m) =>
+                    m.id === activeObject.id ? { ...m, shadeSmooth: !(m.shadeSmooth !== false) } : m
+                  ),
+                }))
+              }
+            >
+              {activeObject.shadeSmooth === false ? 'Flat' : 'Smooth'}
+            </Button>
+            <Button
+              size="sm"
+              aria-pressed={Boolean(activeObject.wireOverlay)}
+              onClick={() =>
+                commitScene((prev) => ({
+                  ...prev,
+                  lastAction: 'wire-overlay',
+                  meshes: prev.meshes.map((m) =>
+                    m.id === activeObject.id ? { ...m, wireOverlay: !m.wireOverlay } : m
+                  ),
+                }))
+              }
+            >
+              Wire
+            </Button>
           </div>
-          <div className="text-xs text-slate-300">{selection(scene).length} selected · Shift + click to group</div>
-          {hasGuide&&<div className="grid grid-cols-2 gap-1">
-            <button className="studio-tool" aria-pressed={guides} onClick={()=>setGuides(v=>!v)}>Target guide {guides?'on':'off'}</button>
-            <button className="studio-tool disabled:opacity-50" disabled={alignPartToGuide(scene)===scene} title="Match the position, rotation and scale of the outline"
-              onClick={()=>{playGridSnap(soundEnabled);commitScene(p=>alignPartToGuide(p),true)}}>Align part to guide</button>
-          </div>}
-          <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button data-guide={"finish-"+finish} key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
-          <div className="border-t border-white/10 pt-2 space-y-1.5">
-            <div className="text-xs font-bold text-white">Modifier stack</div>
-            <div className="grid grid-cols-2 gap-1">{(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><button key={k} data-guide={k} aria-pressed={!!activeObject[k]} disabled={activeObject.type==='imported'&&!k.startsWith('mirror')} className="studio-tool capitalize aria-pressed:text-cyan-300 disabled:opacity-40" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</button>)}</div>
-            {activeObject.geometry&&<p className="text-[11px] text-slate-300">Imported model, {activeObject.geometry.triangles.toLocaleString('en')} triangles. Edit Mode, Bevel and Subdivide only work on built-in shapes.</p>}
-            <div className="flex gap-1">{[0,2,1].map((axis,i)=><label key={axis} className="min-w-0 text-xs">Δ{'XYZ'[i]}<input className="w-full bg-slate-800 rounded p-1" type="number" step=".1" key={activeObject.id+':'+activeObject.arrayOffset?.[axis]} defaultValue={(activeObject.arrayOffset??[1.35,0,0])[axis]} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const a:BlenderMesh['arrayOffset']=[...(activeObject.arrayOffset??[1.35,0,0])];if(!Number.isFinite(e.target.valueAsNumber))return;a[axis]=e.target.valueAsNumber;commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,arrayOffset:a}:m)}))}}/></label>)}</div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                className="studio-tool flex-1 !py-1 text-[11px]"
-                data-guide="mirrorX" aria-pressed={Boolean(activeObject.mirrorX)}
-                onClick={() =>
-                  commitScene((prev) => ({
-                    ...prev,
-                    lastAction: 'modifier-mirror',
-                    meshes: prev.meshes.map((m) =>
-                      m.id === activeObject.id ? { ...m, mirrorX: !m.mirrorX } : m
-                    ),
-                  }))
-                }
-              >
-                Mirror X
-              </button>
-              <button
-                type="button"
-                className="studio-tool flex-1 !py-1 text-[11px]"
-                data-guide="array" aria-pressed={(activeObject.arrayCount ?? 1) > 1}
-                onClick={() =>
-                  commitScene((prev) => ({
-                    ...prev,
-                    lastAction: 'modifier-array',
-                    meshes: prev.meshes.map((m) =>
-                      m.id === activeObject.id
-                        ? { ...m, arrayCount: ((m.arrayCount ?? 1) % 5) + 1 }
-                        : m
-                    ),
-                  }))
-                }
-              >
-                Array {activeObject.arrayCount ?? 1}×
-              </button>
-            </div>
+        </section>
+        <section className="space-y-2.5">
+          <h2 className="ui-eyebrow">Modifier stack</h2>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              size="sm"
+              data-guide="mirrorX" aria-pressed={Boolean(activeObject.mirrorX)}
+              onClick={() =>
+                commitScene((prev) => ({
+                  ...prev,
+                  lastAction: 'modifier-mirror',
+                  meshes: prev.meshes.map((m) =>
+                    m.id === activeObject.id ? { ...m, mirrorX: !m.mirrorX } : m
+                  ),
+                }))
+              }
+            >
+              Mirror X
+            </Button>
+            {(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><Button size="sm" key={k} data-guide={k} aria-pressed={!!activeObject[k]} disabled={activeObject.type==='imported'&&!k.startsWith('mirror')} className="capitalize" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</Button>)}
+            <Button
+              size="sm"
+              data-guide="array" aria-pressed={(activeObject.arrayCount ?? 1) > 1}
+              onClick={() =>
+                commitScene((prev) => ({
+                  ...prev,
+                  lastAction: 'modifier-array',
+                  meshes: prev.meshes.map((m) =>
+                    m.id === activeObject.id
+                      ? { ...m, arrayCount: ((m.arrayCount ?? 1) % 5) + 1 }
+                      : m
+                  ),
+                }))
+              }
+            >
+              Array {activeObject.arrayCount ?? 1}×
+            </Button>
           </div>
-        </div>}
+          <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] items-center gap-1.5">
+            <span>Offset</span>
+            {[0,2,1].map((axis,i)=><input key={activeObject.id+':'+axis+':'+activeObject.arrayOffset?.[axis]} aria-label={'Δ'+'XYZ'[i]} title={'Array offset '+'XYZ'[i]} className="ui-input work-field" type="number" step=".1" defaultValue={(activeObject.arrayOffset??[1.35,0,0])[axis]} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const a:BlenderMesh['arrayOffset']=[...(activeObject.arrayOffset??[1.35,0,0])];if(!Number.isFinite(e.target.valueAsNumber))return;a[axis]=e.target.valueAsNumber;commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,arrayOffset:a}:m)}))}}/>)}
+          </div>
+          {activeObject.geometry&&<p className="text-xs text-ink-3">Imported model, {activeObject.geometry.triangles.toLocaleString('en')} triangles. Edit Mode, Bevel and Subdivide only work on built-in shapes.</p>}
+        </section>
+        </>}
       </div>}
 
-      {/* Active Modal Transform HUD Pill */}
       {modalTransform && (
-        <div className="absolute bottom-4 max-w-[96%] w-max left-1/2 -translate-x-1/2 z-30 liquid-glass-strong px-4 py-2 rounded-xl border-orange-400/50 flex flex-wrap items-center gap-3 text-xs font-mono text-orange-200 shadow-lg">
-          <span className="w-2 h-2 rounded-full bg-orange-400 animate-ping" />
-          <span className="font-bold">{modalTransform.deltaLabel}</span>
+        <div className="ui-floating absolute bottom-4 left-1/2 z-30 flex w-max max-w-[96%] -translate-x-1/2 flex-wrap items-center gap-2.5 py-2 pl-4 pr-2">
+          <span className="ui-num text-[13px] font-semibold text-ink">{modalTransform.deltaLabel}</span>
           {guideCue && <GuideCue label={guideCue.label} />}
-          <button className="studio-tool" onClick={confirmModalTransform}>Apply</button>
-          <button className="studio-tool" onClick={cancelModalTransform}>Cancel</button>
-          {!guideCue && <span className="text-slate-400 hidden sm:inline">
-            LMB / Enter: Confirm • RMB / Esc: Cancel
-          </span>}
+          {!guideCue && <span className="hidden text-[13px] text-ink-3 sm:inline">Enter confirms, Esc cancels</span>}
+          <Button size="sm" onClick={cancelModalTransform}>Cancel</Button>
+          <Button size="sm" variant="primary" onClick={confirmModalTransform}>Apply</Button>
         </div>
       )}
 
@@ -1581,35 +1589,27 @@ export default function BlenderSandbox({
         <div className="pointer-events-none absolute bottom-14 left-1/2 z-30 -translate-x-1/2"><GuideCue label={guideCue.label} /></div>
       )}
 
-      {/* Shift + A Floating Add Mesh Menu */}
       {addMenuOpen && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-56 liquid-glass-strong rounded-2xl p-2 shadow-2xl border-orange-400/35">
-          <div className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300 border-b border-white/10 mb-1">
-            Add Mesh (Shift + A)
+        <div className="ui-floating absolute left-1/2 top-1/2 z-30 max-h-[calc(100%-1rem)] w-60 -translate-x-1/2 -translate-y-1/2 overflow-y-auto p-1.5">
+          <div className="flex items-center justify-between px-2.5 py-1.5">
+            <span className="ui-eyebrow">Add mesh</span> <kbd className="ui-kbd">Shift + A</kbd>
           </div>
-          <div className="space-y-0.5">
-            {PRIMITIVE_MENU.map((item) => (
-              <button
-                data-guide={"shape-"+item.type} key={item.type}
-                type="button"
-                onClick={(e) => {
-                  blurOnClick(e);
-                  addPrimitive(item);
-                }}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-slate-100 hover:bg-orange-500/25 hover:text-orange-100 transition"
-              >
-                <span>{item.label}</span>
-                <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ backgroundColor: item.color }}
-                />
-              </button>
-            ))}
-          </div>
-          <div className="mt-1.5 pt-1.5 border-t border-white/10 space-y-0.5">
-            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-              Starter Scene Kits
-            </div>
+          {PRIMITIVE_MENU.map((item) => (
+            <button
+              data-guide={"shape-"+item.type} key={item.type}
+              type="button"
+              onClick={(e) => {
+                blurOnClick(e);
+                addPrimitive(item);
+              }}
+              className="menu-item"
+            >
+              {item.label}
+              <span className="size-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+            </button>
+          ))}
+          <div className="mt-1.5 border-t border-line-subtle pt-1.5">
+            <div className="ui-eyebrow px-2.5 py-1">Starter scenes</div>
             {STARTER_KITS.map((kit) => (
               <button
                 key={kit.id}
@@ -1630,89 +1630,67 @@ export default function BlenderSandbox({
                   }));
                   setRequest({ action: 'all' });
                 }}
-                className="w-full flex justify-between text-left px-3 py-1.5 rounded-xl text-xs font-semibold text-cyan-100 hover:bg-cyan-500/25 transition"
+                className="menu-item"
               >
-                {kit.label} <span className="font-normal text-slate-300">{kit.parts.length} parts</span>
+                {kit.label} <span className="ui-micro shrink-0">{kit.parts.length} parts</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* X / Delete Confirmation Popover */}
       {deleteMenuOpen && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-60 liquid-glass-strong rounded-2xl p-3 border-rose-400/45 shadow-2xl">
-          <div className="flex items-center gap-2 text-xs font-bold text-rose-300 mb-2">
-            <Trash2 className="w-4 h-4" />
-            Delete Selected Object?
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                confirmDelete();
-              }}
-              className="flex-1 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold transition"
-            >
-              Delete (Enter)
-            </button>
-            <button
-              type="button"
+        <div className="ui-floating absolute left-1/2 top-1/2 z-30 w-64 -translate-x-1/2 -translate-y-1/2 p-4">
+          <p className="text-sm font-semibold text-ink">Delete the selected object?</p>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Cancel"
               onClick={(e) => {
                 blurOnClick(e);
                 setDeleteMenuOpen(false);
               }}
-              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold transition"
             >
-              Esc
-            </button>
+              Cancel <kbd className="ui-kbd">Esc</kbd>
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={(e) => {
+                blurOnClick(e);
+                confirmDelete();
+              }}
+            >
+              Delete <kbd className="ui-kbd">Enter</kbd>
+            </Button>
           </div>
         </div>
       )}
 
-      {/* Z Radial Shading Pie Menu */}
       {shadingPieOpen && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/25 backdrop-blur-[2px]">
-          <div className="relative w-72 h-56 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full liquid-glass-strong flex items-center justify-center text-[11px] font-bold text-slate-200 border-cyan-400/40">
-              Shading
-            </div>
+        <div className="absolute inset-0 z-30 grid place-items-center bg-canvas/50">
+          <div className="relative grid h-56 w-80 max-w-full place-items-center">
+            <div className="ui-floating grid size-20 place-items-center rounded-full text-[13px] font-semibold text-ink-2">Shading</div>
             {(
               [
-                {
-                  mode: 'wireframe' as ShadingMode,
-                  label: 'Wireframe',
-                  pos: 'left-0 top-1/2 -translate-y-1/2',
-                },
-                {
-                  mode: 'solid' as ShadingMode,
-                  label: 'Solid',
-                  pos: 'right-0 top-1/2 -translate-y-1/2',
-                },
-                {
-                  mode: 'material' as ShadingMode,
-                  label: 'Material Preview',
-                  pos: 'bottom-0 left-1/2 -translate-x-1/2',
-                },
+                { mode: 'wireframe', label: 'Wireframe', pos: 'left-0 top-1/2 -translate-y-1/2' },
+                { mode: 'solid', label: 'Solid', pos: 'right-0 top-1/2 -translate-y-1/2' },
+                { mode: 'material', label: 'Material Preview', pos: 'bottom-0 left-1/2 -translate-x-1/2' },
               ] as const
             ).map((opt) => (
-              <button
+              <Button
                 key={opt.mode}
-                type="button"
+                aria-pressed={hoveredShading === opt.mode || scene.shading === opt.mode}
                 onMouseEnter={() => setHoveredShading(opt.mode)}
                 onClick={(e) => {
                   blurOnClick(e);
                   applyShading(opt.mode);
                 }}
-                className={`absolute ${opt.pos} px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
-                  hoveredShading === opt.mode || scene.shading === opt.mode
-                    ? 'bg-cyan-500/35 border-cyan-300 text-white scale-105 shadow-[0_0_20px_rgba(34,211,238,0.4)]'
-                    : 'liquid-glass-strong text-slate-200 hover:border-cyan-400/60'
-                }`}
+                className={`absolute shadow-2 ${opt.pos}`}
               >
                 {opt.label}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -1721,7 +1699,6 @@ export default function BlenderSandbox({
       {sheetOpen && <ShortcutSheet osMode={osMode} onClose={() => setSheetOpen(false)} />}
       {snapshot && <SnapshotModal image={snapshot.image} onClose={() => setSnapshot(null)} />}
 
-      {/* 3D React Three Fiber Canvas */}
       <div className="model-canvas">
       <BlenderViewport
         playing={playing} clockRef={clockRef} onPlayFrame={showFrame}
@@ -1752,22 +1729,27 @@ export default function BlenderSandbox({
           setShadingPieOpen(false);
         }}
       />
-      {/* Top-Right Blender 4.x XYZ Axis Orientation Gizmo & Scene Stats */}
-      <div className="absolute top-2.5 right-2.5 z-10 flex flex-col items-end gap-1.5 pointer-events-auto">
-        <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/75 border border-white/10 text-[10px] font-mono font-extrabold">
-          <button type="button" onClick={(e) => { blurOnClick(e); setCameraView('right'); }} title="Right View (3)" className="w-5 h-5 rounded-full bg-red-500/85 hover:bg-red-400 text-white">X</button>
-          <button type="button" onClick={(e) => { blurOnClick(e); setCameraView('front'); }} title="Front View (1)" className="w-5 h-5 rounded-full bg-emerald-500/85 hover:bg-emerald-400 text-white">Y</button>
-          <button type="button" onClick={(e) => { blurOnClick(e); setCameraView('top'); }} title="Top View (7)" className="w-5 h-5 rounded-full bg-sky-500/85 hover:bg-sky-400 text-white">Z</button>
+      {snapEnabled && (
+        <span title="Snap is on: move 0.25 m, rotate 15°, scale 10%. Extrude snaps to 0.25 m and inset to 5%." className="model-chip ui-num absolute left-2.5 top-2.5 z-10 flex items-center gap-1.5">
+          <Grid2x2Check className="size-3.5 text-accent" aria-hidden />
+          <span className="sr-only">Snap increments</span>
+          0.25m · 15° · 10%
+        </span>
+      )}
+      <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
+        <div className="model-chip flex gap-1">
+          {([['X','right','Right view (3)','#ff8b95'],['Y','front','Front view (1)','#8bdc8f'],['Z','top','Top view (7)','#8bb8ff']] as const).map(([axis,view,title,color])=>
+            <button key={axis} type="button" title={title} className="ui-num size-6 rounded-md text-xs font-bold hover:bg-surface-3" style={{color}} onClick={(e) => { blurOnClick(e); setCameraView(view); }}>{axis}</button>)}
         </div>
-        <div className="px-2 py-0.5 rounded-lg bg-slate-950/65 text-[10px] font-mono text-slate-300 pointer-events-none">
-          Objs {scene.meshes.filter((m) => !m.hidden).length} · {scene.cameraPreset.toUpperCase()}
+        <div className="model-chip pointer-events-none tabular-nums">
+          {scene.meshes.filter((m) => !m.hidden).length} visible · {scene.cameraPreset}
         </div>
       </div>
       <FileNotice notice={files.notice} onDismiss={files.dismiss} />
       {files.dragging && <DropHint locked={isExercise} />}
-      {!modalTransform && <div className="model-hint pointer-events-none">
-        {scene.mode==='edit'?'Select a face · E Extrude · I Inset · Tab Exit':tool&&activeObject?
-        'Drag handle · Esc Select · Alt+G/R/S Clear · F Focus':'Click Select · G/R/S + Number · Alt+Z X-Ray · F Focus'}
+      {!modalTransform && <div className="model-hint model-chip">
+        {scene.mode==='edit'?'Select a face · E extrude · I inset · Tab exit':tool&&activeObject?
+        'Drag a handle · Esc select · Alt+G/R/S clear · F focus':'Click to select · G/R/S then a number · Alt+Z X-ray · F focus'}
       </div>}
       </div>
 

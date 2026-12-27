@@ -1,8 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
 import { PlayerModel } from '../PlayerModel';
+import { Button } from '@/components/ui/Button';
 import { Floor, GameFrame, Message, Stats, type GameProps } from '../GameFrame';
 
 const LOCKS = [7, 2, 9];
@@ -68,9 +68,9 @@ export default function VaultGame({ parts, effects, call, reducedMotion, onWin }
       <Stats items={[['Locks released', `${solved} of ${LOCKS.length}`], ['Checksum', open ? 'All clear' : LOCKS[solved]]]} />
       <Message>{message}</Message>
       {open ? (
-        <button
-          type="button"
-          className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm"
+        <Button
+          variant="primary"
+          className="min-h-10"
           onClick={() => {
             setSolved(0);
             setUsed([]);
@@ -78,10 +78,10 @@ export default function VaultGame({ parts, effects, call, reducedMotion, onWin }
           }}
         >
           Play again
-        </button>
+        </Button>
       ) : (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-          <label className="text-sm text-slate-200">
+          <label className="text-sm text-ink-2">
             Access code
             <input
               ref={input}
@@ -90,10 +90,10 @@ export default function VaultGame({ parts, effects, call, reducedMotion, onWin }
               maxLength={4}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-              className="block mt-1 w-32 rounded-lg border border-slate-500 bg-slate-950 px-3 py-2 font-mono text-lg text-white"
+              className="ui-input ui-num block mt-1 w-32"
             />
           </label>
-          <button type="submit" disabled={busy} className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm">{busy ? 'Checking…' : 'Try code'}</button>
+          <Button type="submit" disabled={busy} variant="primary" className="min-h-10">{busy ? 'Checking…' : 'Try code'}</Button>
         </form>
       )}
     </GameFrame>
@@ -101,17 +101,11 @@ export default function VaultGame({ parts, effects, call, reducedMotion, onWin }
 }
 
 function Door({ parts, shift, instant }: { parts: GameProps['parts']; shift: number; instant: boolean }) {
-  const [current, setCurrent] = useState(0);
-  useFrame((_, delta) => {
-    if (current === shift) return;
-    const next = instant ? shift : current + (shift - current) * Math.min(1, delta * 4);
-    setCurrent(Math.abs(next - shift) < 0.004 ? shift : next);
-  });
   return (
     <>
       <PlayerModel parts={parts.filter((p) => p.name !== 'Slab')} />
       {/* Both halves share one mirrored part, so one shift slides them apart. */}
-      <PlayerModel parts={parts.filter((p) => p.name === 'Slab')} shiftX={current} />
+      <PlayerModel parts={parts.filter((p) => p.name === 'Slab')} slide={{ x: shift, instant }} />
     </>
   );
 }

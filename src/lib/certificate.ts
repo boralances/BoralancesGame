@@ -33,7 +33,7 @@ const escapeXml = (text: string) =>
 
 export function certificateSvg(data: CertificateData): string {
   const { width, height } = CERTIFICATE_SIZE;
-  const [cx, cy, radius] = [1760, 830, 270];
+  const [cx, cy, radius] = [1725, 830, 270];
   const nameSize = Math.min(150, Math.floor(2150 / Math.max(8, [...data.name].length)));
   const stats: [string, string][] = [
     ['Total XP', data.xp.toLocaleString('en-US')],
@@ -43,31 +43,31 @@ export function certificateSvg(data: CertificateData): string {
     ['Practice accuracy', data.accuracy === null ? 'No attempts yet' : `${data.accuracy}%`],
   ];
   const rings = [0.2, 0.4, 0.6, 0.8, 1]
-    .map((f) => `<polygon points="${radarPolygon(SKILLS.map(() => radius * f), cx, cy)}" fill="none" stroke="#33506b" stroke-width="3"/>`)
+    .map((f) => `<polygon points="${radarPolygon(SKILLS.map(() => radius * f), cx, cy)}" fill="none" stroke="#2b3a55" stroke-width="3"/>`)
     .join('');
   const axes = SKILLS.map((skill, i) => {
     const [x, y] = radarPoint(i, radius, cx, cy);
     const [lx, ly] = radarPoint(i, radius + 70, cx, cy);
     const anchor = Math.abs(lx - cx) < 20 ? 'middle' : lx > cx ? 'start' : 'end';
     const labelX = anchor === 'middle' ? lx : lx + (lx > cx ? -45 : 45);
-    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#33506b" stroke-width="3"/><text x="${labelX}" y="${ly + 14}" text-anchor="${anchor}" font-size="40" fill="#d5e3f2">${escapeXml(skill)} ${data.scores[i]}</text>`;
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#2b3a55" stroke-width="3"/><text x="${labelX}" y="${ly + 14}" text-anchor="${anchor}" font-size="38" fill="#c5d0e2">${escapeXml(skill)} ${data.scores[i]}</text>`;
   }).join('');
   const shape = radarPolygon(data.scores.map((v) => (radius * Math.min(100, v)) / 100), cx, cy);
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="'Segoe UI', Helvetica, Arial, sans-serif">
-<rect width="${width}" height="${height}" fill="#0b1424"/>
-<rect x="50" y="50" width="${width - 100}" height="${height - 100}" rx="36" fill="none" stroke="#5eead4" stroke-width="5"/>
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="'Plus Jakarta Sans', sans-serif">
+<rect width="${width}" height="${height}" fill="#0a0f1b"/>
+<rect x="50" y="50" width="${width - 100}" height="${height - 100}" rx="36" fill="#111827" stroke="#38bdf8" stroke-width="5"/>
 <g transform="translate(160 150) scale(4.6)"><path d="M16 2 29 9v14l-13 7L3 23V9Z" fill="#0f766e"/><path d="M16 16 29 9v14l-13 7Z" fill="#134e4a"/><path d="M16 2 29 9l-13 7L3 9Z" fill="#5eead4"/><path d="M16 5 24 9l-8 4-8-4Z" fill="#ccfbf1"/></g>
-<text x="340" y="245" font-size="58" font-weight="700" fill="#ffffff">KeyCraft Studio</text>
-<text x="170" y="430" font-size="44" fill="#9fb3c8">This certificate records the studio work of</text>
-<text x="165" y="${450 + nameSize}" font-size="${nameSize}" font-weight="700" fill="#ffffff">${escapeXml(data.name)}</text>
-<text x="170" y="${540 + nameSize}" font-size="60" font-weight="600" fill="#fcd34d">${escapeXml(data.title)}</text>
-${stats.map(([label, value], i) => `<text x="170" y="${890 + i * 86}" font-size="44" fill="#9fb3c8">${label}</text><text x="1130" y="${890 + i * 86}" text-anchor="end" font-size="48" font-weight="700" fill="#ffffff">${value}</text>`).join('')}
+<text x="340" y="245" font-size="58" font-weight="700" fill="#f3f6fc">KeyCraft Studio</text>
+<text x="170" y="430" font-size="44" fill="#a0aec4">This certificate records the studio work of</text>
+<text x="165" y="${450 + nameSize}" font-size="${nameSize}" font-weight="700" fill="#f3f6fc">${escapeXml(data.name)}</text>
+<text x="170" y="${540 + nameSize}" font-size="60" font-weight="600" fill="#fbbf4d">${escapeXml(data.title)}</text>
+${stats.map(([label, value], i) => `<text x="170" y="${890 + i * 86}" font-size="44" fill="#a0aec4">${label}</text><text x="1130" y="${890 + i * 86}" text-anchor="end" font-size="48" font-weight="700" fill="#f3f6fc">${value}</text>`).join('')}
 ${rings}${axes}
-<polygon points="${shape}" fill="#5eead4" fill-opacity=".35" stroke="#5eead4" stroke-width="6" stroke-linejoin="round"/>
-<line x1="170" y1="1370" x2="2230" y2="1370" stroke="#33506b" stroke-width="3"/>
-<text x="170" y="1450" font-size="42" fill="#d5e3f2">Issued ${data.issued}</text>
-<text x="2230" y="1450" text-anchor="end" font-size="42" font-family="Consolas, Menlo, monospace" fill="#5eead4">${certificateCode(data)}</text>
+<polygon points="${shape}" fill="#38bdf8" fill-opacity=".3" stroke="#38bdf8" stroke-width="6" stroke-linejoin="round"/>
+<line x1="170" y1="1370" x2="2230" y2="1370" stroke="#2b3a55" stroke-width="3"/>
+<text x="170" y="1450" font-size="42" fill="#c5d0e2">Issued ${data.issued}</text>
+<text x="2230" y="1450" text-anchor="end" font-size="42" font-family="'JetBrains Mono', monospace" fill="#7dd3fc">${certificateCode(data)}</text>
 </svg>`;
 }
 

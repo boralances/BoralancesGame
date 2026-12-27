@@ -10,8 +10,6 @@ export interface HeroCharacterMeta {
   name: string;
   title: string;
   gradient: string;
-  ring: string;
-  glow: string;
 }
 
 export const HERO_CHARACTERS: HeroCharacterMeta[] = [
@@ -20,40 +18,30 @@ export const HERO_CHARACTERS: HeroCharacterMeta[] = [
     name: 'KeyOwl',
     title: 'Woodland Knight',
     gradient: 'from-[#58CC02] via-[#34d399] to-[#059669]',
-    ring: 'border-[#89e219]/70',
-    glow: 'shadow-[0_0_24px_rgba(88,204,2,0.45)]',
   },
   {
     id: '🤖',
     name: 'CyberBot X',
     title: 'Neon Mech',
     gradient: 'from-[#38bdf8] via-[#6366f1] to-[#1e1b4b]',
-    ring: 'border-cyan-300/70',
-    glow: 'shadow-[0_0_24px_rgba(56,189,248,0.5)]',
   },
   {
     id: '🐉',
     name: 'PolyDragon',
     title: 'Ember Drake',
     gradient: 'from-[#f97316] via-[#ef4444] to-[#7f1d1d]',
-    ring: 'border-amber-300/70',
-    glow: 'shadow-[0_0_24px_rgba(249,115,22,0.5)]',
   },
   {
     id: '🐱‍🚀',
     name: 'AstroCat',
     title: 'Star Voyager',
     gradient: 'from-[#f472b6] via-[#a855f7] to-[#312e81]',
-    ring: 'border-pink-300/70',
-    glow: 'shadow-[0_0_24px_rgba(236,72,153,0.48)]',
   },
   {
     id: '🧙‍♂️',
     name: 'Arcane Mage',
     title: 'Blueprint Sage',
     gradient: 'from-[#818cf8] via-[#7c3aed] to-[#1e1b4b]',
-    ring: 'border-violet-300/70',
-    glow: 'shadow-[0_0_24px_rgba(139,92,246,0.52)]',
   },
 ];
 
@@ -101,7 +89,7 @@ type Tone = keyof typeof TONES;
 interface StylizedMascotProps {
   mood?: MascotMood;
   skin?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   floating?: boolean;
 }
 
@@ -127,12 +115,7 @@ export function StylizedMascot({
     style?.setProperty('--sheen-y', `${(y * 100).toFixed(0)}%`);
   };
   const settle = () => ['--tilt-x', '--tilt-y', '--sheen-x', '--sheen-y'].forEach((name) => tile.current?.style.removeProperty(name));
-  const dim =
-    size === 'sm'
-      ? 'w-10 h-10 rounded-2xl'
-      : size === 'lg'
-      ? 'w-16 h-16 rounded-3xl'
-      : 'w-12 h-12 rounded-2xl';
+  const dim = { xs: 'size-9 rounded-control', sm: 'size-10 rounded-control', md: 'size-12 rounded-card', lg: 'size-16 rounded-card' }[size];
 
   return (
     <div
@@ -142,7 +125,7 @@ export function StylizedMascot({
       onPointerLeave={settle}
       className={`kc-mascot shrink-0 ${floating ? 'animate-float-slow' : ''}`}
     >
-    <div ref={tile} className={`kc-mascot-tile relative ${dim} bg-gradient-to-br ${meta.gradient} border-2 ${meta.ring} ${meta.glow} flex items-center justify-center overflow-hidden`}>
+    <div ref={tile} className={`kc-mascot-tile relative ${dim} bg-gradient-to-br ${meta.gradient} border border-line-strong flex items-center justify-center overflow-hidden`}>
       <svg width="0" height="0" className="absolute">
         <defs>
           {(Object.keys(TONES) as Tone[]).map((name) => (

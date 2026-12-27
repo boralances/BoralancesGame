@@ -24,7 +24,7 @@ const INPUT_LABELS: Record<string, string> = {
 
 const STYLE = String.raw`
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#0b1020;color:#e6edf7;font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+html,body{margin:0;height:100%;background:#0b1020;color:#e6edf7;font:15px/1.4 'Plus Jakarta Sans',system-ui,sans-serif}
 body{display:flex;flex-direction:column;overflow:hidden}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;background:#121a30;border-bottom:1px solid #2b3858}
 h1{font-size:17px;margin:0;flex:1 1 120px;min-width:0;overflow-wrap:anywhere}

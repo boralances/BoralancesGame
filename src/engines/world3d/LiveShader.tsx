@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import type { ThreeElements } from '@react-three/fiber';
-import type { IUniform, ShaderMaterial } from 'three';
+import { MathUtils, type IUniform, type ShaderMaterial } from 'three';
 
 type LiveShaderProps = Omit<ThreeElements['shaderMaterial'], 'uniforms' | 'ref'> & { uniforms: Record<string, IUniform> };
 
@@ -11,6 +11,9 @@ type LiveShaderProps = Omit<ThreeElements['shaderMaterial'], 'uniforms' | 'ref'>
  * <shaderMaterial> copies each entry, so values changed later in useFrame would never reach the screen.
  */
 export function LiveShader({ uniforms, ...props }: LiveShaderProps) {
+  // Three.js binds the uniform objects when it first builds a program, so new ones need a new material.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const id = useMemo(() => MathUtils.generateUUID(), [uniforms]);
   const share = useCallback(
     (material: ShaderMaterial | null) => {
       if (!material) return;
@@ -19,5 +22,5 @@ export function LiveShader({ uniforms, ...props }: LiveShaderProps) {
     },
     [uniforms]
   );
-  return <shaderMaterial ref={share} {...props} />;
+  return <shaderMaterial key={id} ref={share} {...props} />;
 }

@@ -43,7 +43,7 @@ interface GameFrameProps {
 
 export function GameFrame({ camera, lookAtY = 1, label, scene, children }: GameFrameProps) {
   return (
-    <div className="h-full min-h-[30rem] flex flex-col bg-[#0a1120]">
+    <div className="h-full min-h-[30rem] flex flex-col bg-canvas">
       <div className="relative flex-1 min-h-64" role="img" aria-label={label}>
         <Canvas shadows dpr={[1, 1.75]} camera={{ position: camera, fov: 42 }} onCreated={(state) => state.camera.lookAt(0, lookAtY, 0)}>
           <color attach="background" args={['#0a1120']} />
@@ -59,7 +59,7 @@ export function GameFrame({ camera, lookAtY = 1, label, scene, children }: GameF
           {scene}
         </Canvas>
       </div>
-      <div className="shrink-0 border-t border-white/10 bg-[#101a2c] p-4 space-y-3">{children}</div>
+      <div className="shrink-0 border-t border-line-subtle bg-surface-1 p-4 sm:px-5 space-y-3">{children}</div>
     </div>
   );
 }
@@ -78,8 +78,8 @@ export function Stats({ items }: { items: [label: string, value: ReactNode][] })
     <dl className="flex flex-wrap gap-x-6 gap-y-1">
       {items.map(([label, value]) => (
         <div key={label} className="flex items-baseline gap-2 text-sm">
-          <dt className="text-slate-300">{label}</dt>
-          <dd className="font-bold text-white tabular-nums">{value}</dd>
+          <dt className="text-ink-3">{label}</dt>
+          <dd className="ui-num font-semibold text-ink">{value}</dd>
         </div>
       ))}
     </dl>
@@ -87,5 +87,5 @@ export function Stats({ items }: { items: [label: string, value: ReactNode][] })
 }
 
 export function Message({ children }: { children: ReactNode }) {
-  return <p role="status" className="min-h-5 text-sm text-teal-200">{children}</p>;
+  return <p role="status" className="min-h-5 text-sm text-ink-2">{children}</p>;
 }

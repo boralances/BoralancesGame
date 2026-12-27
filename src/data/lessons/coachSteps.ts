@@ -18,7 +18,7 @@ export function lessonCues(c:LessonChallenge):Cue[]{
        const details=[p.finish,p.bevel?'Bevel':'',p.mirrorX?'Mirror X':'',p.insets?.length?'Inset top 0.2':'',p.extrusions.length?'Extrude top 0.3':''].filter(Boolean).join(' · ');
        return cue(p.name,'Add a '+p.type+'. Position XYZ ('+xyz(p.position)+'). Scale XYZ ('+xyz(p.scale)+'). '+details);
      });
-     return [cue('Let’s build '+scene.guide.length+' parts','The outline is your reference. Press Shift + A to add each shape, then type its position and scale in the inspector. Leave rotation at zero.'),...parts,cue('Check your build','Look for unchecked parts in the build checklist. Match the finish and modifiers, then remove any extra shapes.')];
+     return [cue('Let’s build '+(scene.guide.length===1?'1 part':scene.guide.length+' parts'),'The outline is your reference. Press Shift + A to add each shape, then type its position and scale in the inspector. Leave rotation at zero.'),...parts,cue('Check your build','Look for unchecked parts in the build checklist. Match the finish and modifiers, then remove any extra shapes.')];
    }
    if(!scene?.guide?.length)return [cue('Your task',task),cue('Try this',c.hint)];
    return [cue('Find your starting shape',scene?.meshes.length?'Select the object named in the brief from the scene list. Check its outline before you edit.':'Press Shift + A to choose a shape. Use the inspector to set exact values.'),...sentences(task).map((s,i)=>cue(i?'Refine the model':'Make the first change',s)),cue('Check the result',c.hint)];
@@ -58,9 +58,9 @@ export function lessonCues(c:LessonChallenge):Cue[]{
      return [cue('Start with the function',rest.length?'Type this first line in '+f.filename+'. The runner calls your function for you.\n'+signature:task),
       cue('Work out the rule',rest.join(' ')||task),cue('Build the body',c.hint),
       cue('Trace an example',test.label+' should return '+test.expected+'. Walk through each line with those inputs. Return the value without printing it.'),
-      cue('Run the checks','Select Run code. Compare the first mismatch with your calculation. Check zero and boundary values before running again.')];
+      cue('Run the checks','Select Run & Test. Compare the first mismatch with your calculation. Check zero and boundary values before running again.')];
    }
-   if(f.output!==undefined)return [cue('Your goal',task),cue('See how it works',f.guide||c.hint),cue('Write your version','Open How it works to study the example. Type a complete program in '+f.filename+' using the values from your task.'),cue('Check your output','Choose Run code. Match capitals, spaces and line breaks. The console should show\n'+f.output)];
+   if(f.output!==undefined)return [cue('Your goal',task),cue('See how it works',f.guide||c.hint),cue('Write your version','Open How it works to study the example. Type a complete program in '+f.filename+' using the values from your task.'),cue('Check your output','Choose Run & Test. Match capitals, spaces and line breaks. The console should show\n'+f.output)];
  }
  return [cue('Your task',task),cue('Try this',c.hint)];
 }

@@ -18,6 +18,12 @@ const formulas=[
  ['html','Action button','Set button padding to 12px and border-radius to 8px.','padding:12px;border-radius:8px'],
  ['html','Status panel','Set panel gap to 16px and padding to 24px.','gap:16px;padding:24px']
 ] as const;
+/** A pattern for the fixed text around the answer. Format may respace it, except in Python, where spaces carry meaning. */
+function loose(text:string,language:string){
+ const plain=(t:string)=>t.replace(/[^\w\s]/g,'\\$&');
+ if(language==='python')return plain(text);
+ return (text.match(/\w+|\s+|[^\w\s]/g)??[]).map((part,i,all)=>/^\s/.test(part)?(/^\w/.test(all[i-1]??'')&&/^(\w|$)/.test(all[i+1]??'')?'\\s+':''):plain(part)+(/^\w/.test(all[i+1]??'')&&/^\w/.test(part)?'':'\\s*')).join('').replace(/\\s\*\\s\+/g,'\\s+');
+}
 export function makeTicket([language,title,goal,answer]:[CodingInitialFile['language'],string,string,string],i:number){
  const html=language==='html',tag=i===10?'button':'aside';
  const [prefix,end,ext]={css:[],
@@ -28,8 +34,9 @@ export function makeTicket([language,title,goal,answer]:[CodingInitialFile['lang
  cpp:['int solve(int a,int b) {\n  return ',';\n}','cpp'],
  html:['<style>\n'+tag+' {display:flex; ','}\n</style>\n<'+tag+'>Play</'+tag+'>','html']
  }[language];
+ const wrapper=new RegExp('^'+loose(prefix,language)+'([^]*)'+loose(end,language)+'$');
  const test:NonNullable<CodingInitialFile['test']>=code=>{
- const s=code.replace(/\r/g,'').trimEnd(),body=s.startsWith(prefix)&&s.endsWith(end)?s.slice(prefix.length,s.length-end.length).trim():'';
+ const body=wrapper.exec(code.replace(/\r/g,'').trimEnd())?.[1].trim()??'';
  if(html){
  const rules=body.split(';').map(s=>s.trim()).filter(Boolean);
  const valid=rules.every(r=>/^(gap|padding|border-radius)\s*:\s*\d+px$/.test(r));

@@ -18,7 +18,7 @@ export function CommitGraph({ repo }: { repo: Repo | null }) {
     return graphRows(repo, [...repo.branches.values(), ...(head ? [head] : [])], repo.branches.get('main'));
   }, [repo]);
   if (!repo || !rows.length) {
-    return <p className="p-3 text-slate-300">{repo ? 'No commits yet. The graph grows with every commit.' : 'No repository yet. Type "git init" to start one.'}</p>;
+    return <p className="p-3 text-ink-2">{repo ? 'No commits yet. The graph grows with every commit.' : 'No repository yet. Type "git init" to start one.'}</p>;
   }
   const at = new Map(rows.map((row, i) => [row.commit.id, { lane: row.lane, y: i * ROW + ROW / 2 }]));
   const lanes = Math.max(...rows.flatMap((row) => [row.lane, ...row.links.map((link) => link.via)])) + 1;
@@ -63,15 +63,15 @@ export function CommitGraph({ repo }: { repo: Repo | null }) {
         )}
         {drawn.map((row) => (
           <g key={row.commit.id} data-commit={short(row.commit.id)}>
-            <circle cx={x(row.lane)} cy={row.y} r={row.commit.id === head ? 6 : 4.5} fill={row.commit.parents.length > 1 ? '#0b1020' : colorOf(row.lane)} stroke={row.commit.id === head ? '#ffffff' : colorOf(row.lane)} strokeWidth="2" />
-            <text x={textStart} y={row.y + 4} fill="#94a3b8">{short(row.commit.id)}</text>
+            <circle cx={x(row.lane)} cy={row.y} r={row.commit.id === head ? 6 : 4.5} fill={row.commit.parents.length > 1 ? 'var(--surface-well)' : colorOf(row.lane)} stroke={row.commit.id === head ? 'var(--ink)' : colorOf(row.lane)} strokeWidth="2" />
+            <text x={textStart} y={row.y + 4} fill="var(--ink-3)">{short(row.commit.id)}</text>
             {row.pills.map((pill) => (
               <g key={pill.text}>
-                <rect x={pill.left} y={row.y - 9} width={pill.width} height="18" rx="5" fill={pill.head ? '#66e2bd' : '#1e3a5f'} />
-                <text x={pill.left + 7} y={row.y + 4} fill={pill.head ? '#082520' : '#dbeafe'} fontWeight={pill.head ? 700 : 400}>{pill.text}</text>
+                <rect x={pill.left} y={row.y - 9} width={pill.width} height="18" rx="5" fill={pill.head ? 'var(--accent)' : 'var(--surface-3)'} />
+                <text x={pill.left + 7} y={row.y + 4} fill={pill.head ? 'var(--accent-ink)' : 'var(--ink)'} fontWeight={pill.head ? 700 : 400}>{pill.text}</text>
               </g>
             ))}
-            <text x={row.messageLeft} y={row.y + 4} fill="#e2e8f0">{row.message}</text>
+            <text x={row.messageLeft} y={row.y + 4} fill="var(--ink)">{row.message}</text>
           </g>
         ))}
       </svg>

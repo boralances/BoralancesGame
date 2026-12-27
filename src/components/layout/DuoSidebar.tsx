@@ -1,27 +1,22 @@
 'use client';
 
-import { COURSE_LABELS, isActivePath, studioNavigation } from '@/data/navigation';
-import { StudioText } from '@/components/icons/StudioIcons';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Box, Code2, Music, PenTool, Search, Workflow } from 'lucide-react';
-import { useGameStore, useHydrated, type TrackId } from '@/store/useGameStore';
-import { TRACKS } from '@/data/lessons';
-import { useLabels } from '@/lib/i18n';
+import { Music, Search } from 'lucide-react';
+import { StylizedMascot } from '@/components/brand/StylizedMascot';
+import { COURSE_COLORS, CourseIcon } from '@/components/icons/CourseIcon';
+import { StudioText } from '@/components/icons/StudioIcons';
+import { COURSE_LABELS, isActivePath, studioNavigation } from '@/data/navigation';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { playSecretUnlock, setAmbientSynthPlaying } from '@/lib/audio';
-import { StylizedMascot } from '@/components/brand/StylizedMascot';
+import { useLabels } from '@/lib/i18n';
+import { useGameStore, useHydrated, type TrackId } from '@/store/useGameStore';
 
-const TRACK_ICONS: Record<TrackId, React.ReactNode> = {
-  blender: <Box className="w-4 h-4 text-orange-400" />,
-  blueprints: <Workflow className="w-4 h-4 text-sky-400" />,
-  coding: <Code2 className="w-4 h-4 text-emerald-400" />,
-  writing: <PenTool className="w-4 h-4 text-pink-400" />,
-};
+const ALL_TRACKS: TrackId[] = ['blender', 'blueprints', 'coding', 'writing'];
 
 export function DuoSidebar() {
-  const { t } = useLabels();
+  const { t, language } = useLabels();
   const router = useRouter();
   const pathname = usePathname();
   const hydrated = useHydrated();
@@ -33,181 +28,122 @@ export function DuoSidebar() {
   const secretVaultUnlocked = useGameStore((s) => s.secretVaultUnlocked);
   const unlockSecretVault = useGameStore((s) => s.unlockSecretVault);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
+  const osMode = useGameStore((s) => s.osMode);
   const ambientSynthEnabled = useGameStore((s) => s.ambientSynthEnabled);
   const toggleAmbientSynth = useGameStore((s) => s.toggleAmbientSynth);
 
-  const [owlClicks, setOwlClicks] = useState(0);
-  const [owlToast, setOwlToast] = useState<string | null>(null);
+  const [mascotTaps, setMascotTaps] = useState(0);
+  const [mascotNote, setMascotNote] = useState<string | null>(null);
 
-  const safeTrack: TrackId = hydrated ? activeTrack : 'blender';
-  const safeMascot = hydrated ? mascotSkin || '🦉' : '🦉';
-  const safeAmbient = hydrated ? Boolean(ambientSynthEnabled) : false;
+  const track: TrackId = hydrated ? activeTrack : 'blender';
+  const skin = hydrated ? mascotSkin || '🦉' : '🦉';
+  const ambient = hydrated ? Boolean(ambientSynthEnabled) : false;
+  const order = hydrated && learningOrder?.length ? learningOrder : ALL_TRACKS;
+  const enabled = hydrated && enabledTracks?.length ? enabledTracks : ALL_TRACKS;
 
   useEffect(() => {
-    setAmbientSynthPlaying(safeAmbient);
-  }, [safeAmbient]);
+    setAmbientSynthPlaying(ambient);
+  }, [ambient]);
 
+  const say = (note: string, ms: number) => {
+    setMascotNote(note);
+    setTimeout(() => setMascotNote(null), ms);
+  };
   const handleMascotClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     blurOnClick(e);
-    if (secretVaultUnlocked) {
-      setOwlToast('Secret Vault is already open! 🗝️');
-      setTimeout(() => setOwlToast(null), 2200);
-      return;
-    }
-    const next = owlClicks + 1;
-    setOwlClicks(next);
-    if (next >= 5) {
-      unlockSecretVault();
-      playSecretUnlock(soundEnabled);
-      setOwlToast('🗝️ SECRET SHADOW VAULT UNLOCKED! Check Writing → Part 9!');
-      setTimeout(() => setOwlToast(null), 4000);
-    } else {
-      setOwlToast(`Hoot! (${next}/5 taps...)`);
-      setTimeout(() => setOwlToast(null), 1400);
-    }
+    if (secretVaultUnlocked) return say('The secret vault is already open. 🗝️', 2200);
+    const taps = mascotTaps + 1;
+    setMascotTaps(taps);
+    if (taps < 5) return say(`Hoot. ${taps} of 5 taps.`, 1400);
+    unlockSecretVault();
+    playSecretUnlock(soundEnabled);
+    say('🗝️ Secret vault unlocked. Look in Typing, part 9.', 4000);
   };
-  const safeOrder: TrackId[] =
-    hydrated && learningOrder?.length
-      ? learningOrder
-      : ['blender', 'blueprints', 'coding', 'writing'];
-  const safeEnabled: TrackId[] =
-    hydrated && enabledTracks?.length
-      ? enabledTracks
-      : ['blender', 'blueprints', 'coding', 'writing'];
-
-  const orderedTracks = safeOrder
-    .filter((id) => safeEnabled.includes(id))
-    .map((id) => TRACKS.find((t) => t.id === id))
-    .filter((t): t is (typeof TRACKS)[number] => Boolean(t));
 
   return (
-    <aside className="kc-rail hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-screen border-r border-white/[0.08] bg-[#090d18]/95 px-4 py-5 justify-between">
-      <div className="kc-rail-scroll">
-        {/* Iconic Duolingo-Style Brand + Secret 5x Mascot Click */}
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <button
-              type="button"
-              onClick={handleMascotClick}
-              title="Tap me 5 times for a secret..."
-              className="hover:scale-110 active:scale-95 transition-transform"
-            >
-              <StylizedMascot skin={safeMascot} size="sm" />
-            </button>
-            <Link href="/" className="group">
-              <div className="text-lg font-extrabold tracking-tight text-white leading-none group-hover:brightness-110">
-                KeyCraft
-              </div>
-              <div className="text-[11px] font-mono uppercase tracking-widest text-slate-300 mt-0.5">
-                {t('Studio')}
-              </div>
-            </Link>
-          </div>
-          {owlToast && (
-            <div className="mx-1 px-2.5 py-1.5 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/50 text-[10px] font-bold text-fuchsia-200">
-              <StudioText text={String(owlToast ?? "")}/>
-            </div>
-          )}
-        </div>
+    <aside lang={language} className="kc-rail hidden lg:flex">
+      <div className="flex h-15 flex-none items-center gap-3 border-b border-line-subtle px-4">
+        <button type="button" onClick={handleMascotClick} title="Tap me 5 times for a secret..." className="rounded-control">
+          <StylizedMascot skin={skin} size="xs" />
+        </button>
+        <Link href="/" className="rounded-md leading-tight">
+          <span className="block text-base font-extrabold tracking-tight text-ink">KeyCraft</span>
+          <span className="ui-eyebrow block">{t('Studio')}</span>
+        </Link>
+      </div>
 
-        {/* Quick Command Palette Trigger */}
+      <div className="kc-rail-scroll">
+        {mascotNote && (
+          <p role="status" className="ui-status mb-3" data-tone="info">
+            <span><StudioText text={mascotNote} /></span>
+          </p>
+        )}
         <button
           type="button"
           onClick={(e) => {
             blurOnClick(e);
             window.dispatchEvent(new Event('open-command-palette'));
           }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/10 text-xs font-semibold text-slate-300 hover:text-white transition"
+          className="ui-btn ui-btn-secondary mb-4 w-full justify-start px-2.5"
         >
-          <span className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-sky-400" />
-            {t('Quick jump')}
-          </span>
-          <kbd className="px-1.5 py-0.5 rounded bg-black/40 text-[10px] font-mono text-slate-400">
-            Ctrl+K
-          </kbd>
+          <Search className="text-ink-3" aria-hidden />
+          <span className="text-ink-2">{t('Quick jump')}</span>
+          <kbd className="ui-kbd ml-auto">{hydrated && osMode === 'mac' ? '⌘K' : 'Ctrl+K'}</kbd>
         </button>
 
-        {/* Ordered Courses Switcher */}
-        <div className="kc-courses">
-          <div className="px-2 text-[11px] font-mono font-extrabold uppercase tracking-wider text-slate-300">
-            {t('Courses')}
-          </div>
-          <div className="space-y-1">
-            {orderedTracks.map(({ id }) => {
-              const active = safeTrack === id;
-              return (
-                <button
-                  key={id} aria-pressed={active}
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    setActiveTrack(id);
-                    if (pathname !== '/') router.push('/');
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-semibold border transition ${
-                    active
-                      ? 'bg-white/[0.09] border-white/15 text-white'
-                      : 'border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    {TRACK_ICONS[id]}
-                    <span>{t(COURSE_LABELS[id])}</span>
-                  </span>
-                  {active&&<span className="kc-dot"/>}
-                </button>
-              );
-            })}
-          </div>
+        <div role="group" aria-label={t('Courses')} className="mb-3 space-y-0.5 border-b border-line-subtle pb-3">
+          <p className="ui-eyebrow px-2.5 pb-1.5">{t('Courses')}</p>
+          {order.filter((id) => enabled.includes(id)).map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={track === id}
+              onClick={(e) => {
+                blurOnClick(e);
+                setActiveTrack(id);
+                if (pathname !== '/') router.push('/');
+              }}
+              className="kc-nav-link"
+              style={{ '--accent': COURSE_COLORS[id] } as React.CSSProperties}
+            >
+              <CourseIcon track={id} />
+              {t(COURSE_LABELS[id])}
+              {track === id && <span className="ml-auto size-1.5 rounded-full bg-accent" />}
+            </button>
+          ))}
         </div>
-        <nav aria-label={t('Studio navigation')}>
-          {studioNavigation(safeTrack).map(({ group, items }, i) => (
-            <details key={group} open={i < 2 || items.some((item) => isActivePath(item.id, pathname))}>
-              <summary>{t(group)}</summary>
-              {items.map((item) => {
-                const active = isActivePath(item.id, pathname);
-                return (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    aria-current={active ? 'page' : undefined}
-                    className="flex items-center gap-3 border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white transition"
-                  >
+
+        <nav aria-label={t('Studio navigation')} className="space-y-2">
+          {studioNavigation(track).map(({ group, items }, i) => (
+            <details key={group} className="kc-nav-group" open={i < 2 || items.some((item) => isActivePath(item.id, pathname))}>
+              <summary className="ui-eyebrow">{t(group)}</summary>
+              <div className="space-y-0.5 pt-0.5">
+                {items.map((item) => (
+                  <Link key={item.id} href={item.href} aria-current={isActivePath(item.id, pathname) ? 'page' : undefined} className="kc-nav-link">
                     {item.icon}
-                    <span>{t(item.label)}</span>
+                    {t(item.label)}
                   </Link>
-                );
-              })}
+                ))}
+              </div>
             </details>
           ))}
         </nav>
-
-
       </div>
 
-      <div className="space-y-2 pt-2 border-t border-white/10">
+      <div className="flex-none border-t border-line-subtle p-3">
         <button
           type="button"
+          aria-pressed={ambient}
           onClick={(e) => {
             blurOnClick(e);
             toggleAmbientSynth();
           }}
-          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition ${
-            safeAmbient
-              ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
-              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-          }`}
+          className="ui-btn ui-btn-ghost w-full justify-start px-2.5"
         >
-          <span className="flex items-center gap-2">
-            <Music className="w-4 h-4 text-violet-300" />
-            {t('Focus audio')}
-          </span>
-          <span className="text-[10px] font-mono uppercase">
-            {t(safeAmbient ? 'ON' : 'OFF')}
-          </span>
+          <Music aria-hidden />
+          {t('Focus audio')}
+          <span className="ui-num ml-auto text-xs">{t(ambient ? 'On' : 'Off')}</span>
         </button>
-
       </div>
     </aside>
   );

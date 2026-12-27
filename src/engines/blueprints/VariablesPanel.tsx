@@ -2,6 +2,9 @@
 
 import React, { useId, useState } from 'react';
 import { Bug, Plus, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
+import { IconButton } from '@/components/ui/IconButton';
 import type { VariableType } from './wiring';
 
 const NAME_PATTERN = /^[A-Za-z]\w{0,30}$/;
@@ -29,17 +32,15 @@ export function VariablesPanel({ variables, busy, onAdd, onPlace, onDebug, onClo
     <section
       id="blueprint-variables"
       aria-label="Variables and graph"
-      className="absolute bottom-16 left-14 z-30 max-h-[60%] w-72 max-w-[calc(100%-4.5rem)] space-y-2 overflow-y-auto rounded-xl border border-slate-600 bg-slate-950 p-3 text-xs text-slate-100 shadow-xl"
+      className="work-panel bottom-16 left-14 max-h-[60%] w-72 max-w-[calc(100%-4.5rem)] space-y-2.5"
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === 'Escape') onClose();
       }}
     >
-      <header className="flex items-center justify-between font-bold">
+      <header className="work-panel-head">
         Variables
-        <button type="button" aria-label="Close variables" onClick={onClose}>
-          <X className="size-4" />
-        </button>
+        <IconButton label="Close variables" side="left" onClick={onClose}><X aria-hidden /></IconButton>
       </header>
       <form
         className="space-y-1.5"
@@ -63,55 +64,48 @@ export function VariablesPanel({ variables, busy, onAdd, onPlace, onDebug, onClo
               setName(event.target.value);
               setError(null);
             }}
-            className="min-w-0 flex-1 rounded-lg border border-slate-600 bg-slate-900 px-2 py-1.5 placeholder:text-slate-400"
+            className="ui-input min-h-[34px] min-w-0 flex-1 px-2.5 text-[13px]"
           />
-          <select
-            aria-label="Variable type"
-            className="rounded-lg border border-slate-600 bg-slate-800 px-1.5"
+          <Select
+            label="Variable type"
+            size="sm"
+            className="w-26"
             value={type}
             onChange={(event) => setType(event.target.value as VariableType)}
           >
             <option value="float">Float</option>
             <option value="bool">Boolean</option>
             <option value="string">String</option>
-          </select>
+          </Select>
         </div>
         {error && (
-          <p id={errorId} role="alert" className="text-rose-200">
+          <p id={errorId} role="alert" className="text-bad">
             {error}
           </p>
         )}
-        <button type="submit" className="studio-tool flex items-center gap-1">
-          <Plus className="size-3.5" /> Variable
-        </button>
+        <Button type="submit" size="sm" icon={<Plus aria-hidden />}>Variable</Button>
       </form>
       {Object.entries(variables).map(([key, kind]) => (
         <div key={key} className="flex items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate">
-            {key} · {kind}
+          <span className="min-w-0 flex-1 truncate text-ink">
+            {key} · <span className="text-ink-3">{kind}</span>
           </span>
           {[false, true].map((setter) => (
-            <button
+            <Button
               key={String(setter)}
-              type="button"
+              size="sm"
               data-guide={setter ? 'set_var' : 'get_var'}
               aria-label={`Add ${setter ? 'Set' : 'Get'} ${key} node`}
-              className="studio-tool !py-1"
               onClick={() => onPlace(key, kind, setter)}
             >
               {setter ? 'Set' : 'Get'}
-            </button>
+            </Button>
           ))}
         </div>
       ))}
-      <button
-        type="button"
-        disabled={busy}
-        className="studio-tool flex items-center gap-1.5 disabled:opacity-50"
-        onClick={onDebug}
-      >
-        <Bug className="size-3.5" /> Debug step by step
-      </button>
+      <div className="border-t border-line-subtle pt-2.5">
+        <Button size="sm" icon={<Bug aria-hidden />} disabled={busy} onClick={onDebug}>Debug step by step</Button>
+      </div>
     </section>
   );
 }

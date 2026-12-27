@@ -27,22 +27,26 @@ const starters={
  html:'HTML builds the page. CSS selects elements to style them. JavaScript listens for events and changes the page. Use Preview to try your controls before checking.',
  css:'A selector chooses elements. Inside braces each property changes one part of their appearance.'
 };
+const Title=({children}:{children:React.ReactNode})=><b className="mr-1.5 font-semibold text-ink">{children}</b>;
+/** The page behind the "How it works" tab. */
 export default function Coach({file,code}:{file:CodingInitialFile;code:string}){
  const tests=file.runCases;
  const example=file.example||code;
  const sample=tests?.find(t=>t.expected!==0)??tests?.[0];
- return <details className="kc-coach">
-  <summary>How it works <span>{file.language} · {tests?'Function lab':file.site!==undefined?'Website':'Full program'}</span></summary>
-  <div>
-   <p>{starters[file.language]}</p>
-   {tests&&<p><b>1 · Define the function</b> Use the signature from the task. Studio calls your function with different inputs and supplies the entry point. Leave out main and printing.</p>}
-   {file.guide&&<p><b>{tests?'2 · Reason through the rule':'What to try'}</b> {file.guide}</p>}
-   {sample&&<p><b>3 · Trace one call</b> For <code>{sample.label}</code> the return value should be <code>{sample.expected}</code>. Run code to compare all {tests?.length} results.</p>}
-   {file.output!==undefined&&<p><b>Target output</b> Print the following text, matching capitalization and line breaks.</p>}
-   {file.output!==undefined&&<pre>{file.output}</pre>}
-   {example&&<><b>{file.example?'Worked example · different inputs':'Your code · line by line'}</b>
-    {example.split('\n').slice(0,50).map((line,i)=>line.trim()&&<div className="kc-line" key={i}><code>{line}</code>
-       <span>{explanations.find(([re])=>re.test(line.trim()))?.[1]}</span></div>)}</>}
-  </div>
- </details>
+ return <div className="ui-body max-w-[90ch] space-y-3 p-3">
+  <p>{starters[file.language]}</p>
+  {tests&&<p><Title>1. Define the function</Title>Use the signature from the task. Studio calls your function with different inputs and supplies the entry point. Leave out main and printing.</p>}
+  {file.guide&&<p><Title>{tests?'2. Reason through the rule':'What to try'}</Title>{file.guide}</p>}
+  {sample&&<p><Title>3. Trace one call</Title>For <code className="text-ink">{sample.label}</code> the return value should be <code className="text-ink">{sample.expected}</code>. Run code to compare all {tests?.length} results.</p>}
+  {file.output!==undefined&&<><p><Title>Target output</Title>Print the following text, matching capitalization and line breaks.</p><pre className="ui-well px-2.5 py-1.5 text-[13px] break-words whitespace-pre-wrap text-ink">{file.output}</pre></>}
+  {example&&<div>
+   <Title>{file.example?'Worked example with different inputs':'Your code, line by line'}</Title>
+   <ul className="mt-1.5 divide-y divide-line-subtle border-y border-line-subtle">
+    {example.split('\n').slice(0,50).map((line,i)=>line.trim()&&<li className="grid items-center gap-x-4 gap-y-1 py-1.5 @xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" key={i}>
+     <code className="text-[13px] break-words whitespace-pre-wrap text-ink">{line}</code>
+     <span className="text-[13px]">{explanations.find(([re])=>re.test(line.trim()))?.[1]}</span>
+    </li>)}
+   </ul>
+  </div>}
+ </div>
 }
