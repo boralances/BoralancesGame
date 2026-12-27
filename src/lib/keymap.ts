@@ -52,6 +52,7 @@ const TOKEN_TO_CODE: Record<string, string> = {
   Up: 'ArrowUp',
   Down: 'ArrowDown',
   '/': 'Slash',
+  Space: 'Space',
   Numpad1: 'Digit1',
   Numpad3: 'Digit3',
   Numpad7: 'Digit7',
@@ -81,6 +82,8 @@ export function getHighlightKeyCodes(
       targetCodes.push(TOKEN_TO_CODE[token]);
     } else if (/^[A-Z]$/.test(token)) {
       targetCodes.push(`Key${token}`);
+    } else if (/^F\d+$/.test(token)) {
+      targetCodes.push(token);
     } else if (/^[0-9]$/.test(token)) {
       targetCodes.push(`Digit${token}`);
     }

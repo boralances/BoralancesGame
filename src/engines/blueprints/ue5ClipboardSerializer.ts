@@ -36,11 +36,17 @@ const SYSTEM = '/Script/Engine.KismetSystemLibrary';
 const MATH = '/Script/Engine.KismetMathLibrary';
 const PRIMITIVE = '/Script/Engine.PrimitiveComponent';
 
+const TIMELINE = '/Script/BlueprintGraph.K2Node_Timeline';
+const SPAWN = '/Script/BlueprintGraph.K2Node_SpawnActorFromClass';
+
 const ACTION_MARK = 'KeyCraft action: ';
+const TIMELINE_MARK = 'KeyCraft Timeline Lerp, seconds: ';
 
-type UePin = 'exec' | 'bool' | 'double' | 'float' | 'int' | 'string' | 'vector' | 'primitive' | 'componentClass';
+type UePin =
+  | 'exec' | 'bool' | 'double' | 'float' | 'int' | 'string' | 'vector' | 'primitive' | 'componentClass'
+  | 'actor' | 'actorClass' | 'name' | 'names' | 'transform';
 
-const PIN_TYPE: Record<UePin, [category: string, sub: string, object: string]> = {
+const PIN_TYPE: Record<UePin, [category: string, sub: string, object: string, container?: 'Array']> = {
   exec: ['exec', '', ''],
   bool: ['bool', '', ''],
   double: ['real', 'double', ''],
@@ -50,6 +56,11 @@ const PIN_TYPE: Record<UePin, [category: string, sub: string, object: string]> =
   vector: ['struct', '', "/Script/CoreUObject.ScriptStruct'/Script/CoreUObject.Vector'"],
   primitive: ['object', '', `/Script/CoreUObject.Class'${PRIMITIVE}'`],
   componentClass: ['class', '', "/Script/CoreUObject.Class'/Script/Engine.ActorComponent'"],
+  actor: ['object', '', `/Script/CoreUObject.Class'${ACTOR}'`],
+  actorClass: ['class', '', `/Script/CoreUObject.Class'${ACTOR}'`],
+  name: ['name', '', ''],
+  names: ['name', '', '', 'Array'],
+  transform: ['struct', '', "/Script/CoreUObject.ScriptStruct'/Script/CoreUObject.Transform'"],
 };
 
 /* ---------- Writing ---------- */
@@ -165,6 +176,62 @@ export function toT3D(doc: BlueprintDocument): { text: string; warnings: string[
         ]);
         execOut(node);
         if (tick) map('out:float:delta', node, pin(node, true, 'float', 'DeltaSeconds'));
+        return;
+      }
+      case 'event_begin_overlap': {
+        const node = make(EVENT, [
+          `EventReference=(MemberParent="/Script/CoreUObject.Class'${ACTOR}'",MemberName="ReceiveActorBeginOverlap")`,
+          'bOverrideFunction=True',
+        ]);
+        execOut(node);
+        const other = pin(node, true, 'actor', 'OtherActor');
+        if (!doc.edges.some((edge) => edge.source === source.id && edge.sourceHandle === 'out:string:otherTag')) return;
+        // Unreal passes the other actor. Its first tag is what KeyCraft calls Other Tag.
+        const tags = add('/Script/BlueprintGraph.K2Node_VariableGet', `${source.id} tags`, x + 40, y + 130, [
+          `VariableReference=(MemberParent="/Script/CoreUObject.Class'${ACTOR}'",MemberName="Tags")`,
+          'SelfContextInfo=NotSelfContext',
+        ]);
+        link({ node, pin: other }, { node: tags, pin: pin(tags, false, 'actor', 'self') });
+        const first = add('/Script/BlueprintGraph.K2Node_GetArrayItem', `${source.id} first`, x + 200, y + 130, ['bReturnByRefDesired=False']);
+        link({ node: tags, pin: pin(tags, true, 'names', 'Tags') }, { node: first, pin: pin(first, false, 'names', 'Array') });
+        pin(first, false, 'int', 'Dimension 1', '0');
+        const text = add(CALL, `${source.id} text`, x + 330, y + 130, ['bIsPureFunc=True', functionRef('/Script/Engine.KismetStringLibrary', 'Conv_NameToString')]);
+        link({ node: first, pin: pin(first, true, 'name', 'Output') }, { node: text, pin: pin(text, false, 'name', 'InName') });
+        map('out:string:otherTag', text, pin(text, true, 'string', 'ReturnValue'));
+        return;
+      }
+      case 'timeline_lerp': {
+        // Pasting this makes Unreal create an empty timeline. Its track cannot travel in the text, but
+        // the Alpha pin keeps its wire until a track with that name exists.
+        const node = make(TIMELINE, [
+          `TimelineName="TimelineLerp_${counts.get('K2Node_Timeline') ?? 0}"`,
+          `TimelineGuid=${hexId(`timeline ${source.id}`)}`,
+          `NodeComment=${quote(TIMELINE_MARK + (Number(values.duration) || 0))}`,
+          'bCommentBubbleVisible=True',
+        ]);
+        map('in:exec:exec', node, pin(node, false, 'exec', 'PlayFromStart'));
+        map('out:exec:update', node, pin(node, true, 'exec', 'Update'));
+        map('out:exec:finished', node, pin(node, true, 'exec', 'Finished'));
+        map('out:float:alpha', node, pin(node, true, 'float', 'Alpha'));
+        return;
+      }
+      case 'spawn_energy_pulse': {
+        const node = make(SPAWN, [`NodeComment=${quote(ACTION_MARK + kind)}`, 'bCommentBubbleVisible=True']);
+        execIn(node);
+        execOut(node);
+        pin(node, false, 'actorClass', 'Class', '', ACTOR);
+        const where = pin(node, false, 'transform', 'SpawnTransform');
+        pin(node, true, 'actor', 'ReturnValue');
+        const find = add(CALL, `${source.id} transform`, x - 260, y + 90, ['bIsPureFunc=True', 'bIsConstFunc=True', selfFunctionRef('GetTransform')]);
+        link({ node: find, pin: pin(find, true, 'transform', 'ReturnValue') }, { node, pin: where });
+        return;
+      }
+      case 'vector_lerp': {
+        const node = make(CALL, ['bIsPureFunc=True', functionRef(MATH, 'VLerp')]);
+        map('in:vector:from', node, pin(node, false, 'vector', 'A', vectorText(String(values.from))));
+        map('in:vector:to', node, pin(node, false, 'vector', 'B', vectorText(String(values.to))));
+        map('in:float:alpha', node, pin(node, false, 'float', 'Alpha', numberText(values.alpha)));
+        map('out:vector:result', node, pin(node, true, 'vector', 'ReturnValue'));
         return;
       }
       case 'branch': {
@@ -334,12 +401,25 @@ export function toT3D(doc: BlueprintDocument): { text: string; warnings: string[
     warnings.push('Input keys only reach an Actor when its Auto Receive Input is set to Player 0.');
   if ([...kinds].some((kind) => kind.startsWith('runner_')))
     warnings.push('Course actions exist only in KeyCraft. They were exported as Print String nodes.');
+  const timelines = graph.ofKind('timeline_lerp');
+  if (timelines.length) {
+    const lengths = [...new Set(timelines.map((node) => Number(nodeData(node).values.duration) || 0))].join(', ');
+    warnings.push(
+      `Unreal cannot paste the curve of a Timeline. Open each pasted Timeline, set its length to the seconds in its comment (${lengths}), and add a float track named Alpha with a key of 0 at the start and 1 at the end. The Alpha wire reconnects then. Until you do, Unreal shows an error on the node.`
+    );
+    if (timelines.some((node) => graph.source(node, 'float', 'duration')))
+      warnings.push('A Timeline has no Duration pin in Unreal, so the wire on Duration was left out.');
+  }
+  if (kinds.has('spawn_energy_pulse'))
+    warnings.push('Spawn Energy Pulse became Spawn Actor from Class. Make a projectile Blueprint with a Projectile Movement component and choose it as the Class. It has to destroy your targets itself.');
+  if (kinds.has('event_begin_overlap'))
+    warnings.push('Event ActorBeginOverlap needs Generate Overlap Events on both actors and an Overlap response. Give each crystal, drone and goal an Actor Tag: Crystal, Hazard or Goal.');
   if (graph.ofKind('event_begin_play').length > 1)
     warnings.push('Unreal allows one Event BeginPlay. Only the first one runs here, so remove the others.');
 
   const pinId = (node: OutNode, target: OutPin) => hexId(`pin ${node.key} ${node.name} ${target.out ? 'out' : 'in'} ${target.name}`);
   const writePin = (node: OutNode, item: OutPin) => {
-    const [category, sub, object] = PIN_TYPE[item.type];
+    const [category, sub, object, container = 'None'] = PIN_TYPE[item.type];
     const parts = [
       `PinId=${pinId(node, item)}`,
       ...(item.name ? [`PinName=${quote(item.name)}`] : []),
@@ -349,7 +429,7 @@ export function toT3D(doc: BlueprintDocument): { text: string; warnings: string[
       `PinType.PinSubCategoryObject=${object ? quote(object) : 'None'}`,
       'PinType.PinSubCategoryMemberReference=()',
       'PinType.PinValueType=()',
-      'PinType.ContainerType=None',
+      `PinType.ContainerType=${container}`,
       'PinType.bIsReference=False',
       'PinType.bIsConst=False',
       'PinType.bIsWeakPointer=False',
@@ -498,10 +578,11 @@ const PASS_THROUGH: Record<string, [input: string, output: string]> = {
   FFloor: ['A', 'ReturnValue'],
   Conv_DoubleToFloat: ['InDouble', 'ReturnValue'],
   Conv_FloatToDouble: ['InFloat', 'ReturnValue'],
+  Conv_NameToString: ['InName', 'ReturnValue'],
 };
 
-/** Nodes that only find the target of Add Impulse. KeyCraft always uses the actor itself. */
-const TARGET_HELPERS = ['GetComponentByClass', 'K2_GetRootComponent'];
+/** Nodes that only find the target of Add Impulse or the place to spawn. KeyCraft always uses the actor itself. */
+const TARGET_HELPERS = ['GetComponentByClass', 'K2_GetRootComponent', 'GetTransform'];
 
 const VECTOR_FALLBACK = '(0, 0, 0)';
 
@@ -582,6 +663,11 @@ export function fromT3D(text: string): { doc: BlueprintDocument; warnings: strin
             ['out:exec:exec', 'then'],
             ['out:float:delta', 'DeltaSeconds'],
           ]);
+        if (event === 'ReceiveActorBeginOverlap')
+          return make('event_begin_overlap', {}, [
+            ['out:exec:exec', 'then'],
+            ['out:string:otherTag', 'OtherActor'],
+          ]);
         return skip(event ? `Event ${event.replace(/^Receive/, '')}` : 'Event');
       }
       case 'K2Node_InputAction':
@@ -638,10 +724,30 @@ export function fromT3D(text: string): { doc: BlueprintDocument; warnings: strin
           ['out:exec:completed', 'Completed'],
         ]);
       }
+      case 'K2Node_GetArrayItem':
+        return pass('Array', 'Output');
+      case 'K2Node_SpawnActorFromClass':
+        if (unquote(item.props.get('NodeComment') ?? '') !== `${ACTION_MARK}spawn_energy_pulse`) return skip('SpawnActorFromClass');
+        return make('spawn_energy_pulse', {}, execution);
+      case 'K2Node_Timeline': {
+        const comment = unquote(item.props.get('NodeComment') ?? '');
+        const ours = comment.startsWith(TIMELINE_MARK);
+        if (!ours) warnings.push('Unreal does not copy the length of a Timeline. Set the Duration of each Timeline Lerp.');
+        const track = pin('Alpha', true) ?? item.pins.find((entry) => entry.out && entry.category === 'real');
+        const start = pin('PlayFromStart')?.links.length ? 'PlayFromStart' : 'Play';
+        return make('timeline_lerp', { duration: ours ? Number(comment.slice(TIMELINE_MARK.length)) || 0 : 1 }, [
+          ['in:exec:exec', start],
+          ['out:exec:update', 'Update'],
+          ['out:exec:finished', 'Finished'],
+          ...(track ? ([['out:float:alpha', track.name]] as [string, string][]) : []),
+        ]);
+      }
       case 'K2Node_VariableGet':
       case 'K2Node_VariableSet': {
         const set = item.cls === 'K2Node_VariableSet';
         const original = memberName(item.props.get('VariableReference'));
+        // The Tags of the other actor in an overlap.
+        if (!set && original === 'Tags' && pin('self')?.links.length) return pass('self', 'Tags');
         const entry = pin(original, !set);
         const type = ({ real: 'float', float: 'float', double: 'float', int: 'float', string: 'string', bool: 'bool' } as const)[
           entry?.category ?? ''
@@ -687,6 +793,13 @@ export function fromT3D(text: string): { doc: BlueprintDocument; warnings: strin
             return make('set_actor_location', { location: vector('NewLocation') }, [
               ...execution,
               ['in:vector:location', 'NewLocation'],
+            ]);
+          case 'VLerp':
+            return make('vector_lerp', { from: vector('A'), to: vector('B'), alpha: real('Alpha', 0) }, [
+              ['in:vector:from', 'A'],
+              ['in:vector:to', 'B'],
+              ['in:float:alpha', 'Alpha'],
+              ['out:vector:result', 'ReturnValue'],
             ]);
           case 'K2_GetActorLocation':
             return make('get_actor_location', {}, [['out:vector:location', 'ReturnValue']]);

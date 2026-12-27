@@ -180,3 +180,5 @@ module.exports = async () => {
   assert.deepEqual(CAPSTONES.map((c) => c.title).sort(), ['Anti-Grav Launch Pad', 'Arcane Relic Chest', 'Autonomous Plasma Turret', 'Biometric Airlock Door', 'Orbital Solar Relay', 'Singularity Core Boss']);
   console.log('Sounds, starter kits, arena and capstone names passed');
 };
+
+if (require.main === module) require('./test-loader.cjs').run(module.exports);

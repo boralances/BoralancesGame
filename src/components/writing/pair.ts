@@ -1,28 +1,23 @@
 import type {Tip} from './fingers';
+import {wireChannel,type ChannelOptions} from './tipChannel';
 
-export function connectPhone(token:string,phone:boolean,ready:()=>void,status:(msg:string)=>void,receive?:(tips:Tip[])=>void){
+export function connectPhone(token:string,phone:boolean,ready:()=>void,status:(msg:string)=>void,options:ChannelOptions={}){
  const peer=new RTCPeerConnection({iceServers:[]});
  const controller=new AbortController();
  const signal=controller.signal;
- let channel:RTCDataChannel|undefined;
+ let channel:RTCDataChannel|undefined,unwire=()=>{};
  const exchange=async(op:string,sdp?:string)=>{
   const reply=await fetch('/api/finger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,op,sdp}),signal});
   if(!reply.ok)throw Error('Pairing expired');
   return (await reply.json()).sdp as string|undefined;
  };
- const close=()=>{controller.abort();peer.close();clearTimeout(timer)};
+ const close=()=>{unwire();controller.abort();peer.close();clearTimeout(timer)};
  const timer=setTimeout(()=>{status('Pairing timed out. Try again on the same Wi-Fi.');close()},125000);
  function attach(ch:RTCDataChannel){
    channel=ch;
    ch.onopen=()=>{clearTimeout(timer);status('Phone connected')};
-   ch.onclose=()=>{if(!signal.aborted)status('Disconnected. Pair again.')};
-   ch.onmessage=({data})=>{
-     if(!receive||typeof data!=='string'||data.length>3000)return;
-     try{
-       const tips=JSON.parse(data);
-       if(Array.isArray(tips)&&tips.length<=10&&tips.every(t=>Number.isFinite(t.x)&&Number.isFinite(t.y)&&/^(thumb|(left|right)-(index|middle|ring|pinky))$/.test(t.finger)))receive(tips);
-     }catch{}
-   };
+   ch.onclose=()=>{unwire();if(!signal.aborted)status('Disconnected. Pair again.')};
+   unwire=wireChannel(ch,options);
  }
  async function handshake(){
    if(phone){

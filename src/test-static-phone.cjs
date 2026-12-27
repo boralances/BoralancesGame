@@ -78,6 +78,7 @@ async function readQR(page){
  await phone.evaluate(()=>{
    const send=RTCDataChannel.prototype.send;
    RTCDataChannel.prototype.send=function(payload){
+     if(!payload.startsWith('['))return send.call(this,payload);
      return send.call(this,JSON.stringify(window.testTips??[{motion:.3,finger:'right-middle',x:.75,y:2}]));
    };
  });
@@ -87,6 +88,8 @@ async function readQR(page){
  await phone.getByText('Calibrate the keyboard below',{exact:true}).waitFor({timeout:40000});
  console.log('Hand model running with fake camera');
  await desktop.getByText('1 fingertips in view',{exact:true}).waitFor();
+ await desktop.getByTestId('latency').waitFor();
+ await phone.getByText(/^Connection delay: \d+ ms$/).waitFor();
  await desktop.waitForTimeout(420);
  await desktop.getByText('Live motion',{exact:true}).waitFor();
  await desktop.getByText('right middle',{exact:true}).waitFor();

@@ -462,7 +462,7 @@ export function World3DArena({ levelNumber }: { levelNumber: number }) {
   const victoryDialog = useDialogFocus<HTMLDivElement>(!!victory && victoryOpen, () => setVictoryOpen(false));
 
   return (
-    <div className="quest-room h-dvh w-screen flex flex-col overflow-hidden text-slate-100">
+    <div className="quest-room h-dvh w-full flex flex-col overflow-hidden text-slate-100">
       {/* Top Bar */}
       <header className="shrink-0 h-14 px-3 sm:px-4 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">

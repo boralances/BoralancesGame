@@ -390,5 +390,5 @@ async function checkGraph(c,edges){
  console.log('222 project entries, model assembly and interactive input graphs passed');
 }
 
-const SUITES=['studio','blender','blueprint-ui','ue5','diagnostics','quest','lesson-ux','foley'];
+const SUITES=['studio','blender','blueprint-ui','ue5','diagnostics','quest','lesson-ux','foley','v3','ide-tools'];
 (async()=>{for(const name of SUITES)await require('./'+name+'-tests.cjs')()})().catch(e=>{console.error(e);process.exitCode=1});

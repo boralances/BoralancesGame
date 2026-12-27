@@ -1,12 +1,17 @@
+import { KEYBOARD_LAYOUTS, keyLegend, type KeyboardLayoutId } from '@/lib/keyboardLayouts';
+
 export interface KeyDef {
   code: string;
   winLabel: string;
   macLabel?: string;
+  /** Second symbol, typed with Shift. Letters do not have one. */
+  shiftLabel?: string;
+  altGrLabel?: string;
   width?: number; // in u units (default 1)
   isModifier?: boolean;
 }
 
-export const KEYBOARD_ROWS_75: KeyDef[][] = [
+const KEYBOARD_ROWS_75: KeyDef[][] = [
   // Row 0: Function row (compact 75%)
   [
     { code: 'Escape', winLabel: 'Esc', width: 1.1 },
@@ -103,3 +108,22 @@ export const KEYBOARD_ROWS_75: KeyDef[][] = [
     { code: 'ArrowRight', winLabel: '→' },
   ],
 ];
+
+/** The 75% board drawn for a layout. ISO boards have a tall Enter and an extra key beside the left Shift. */
+export function keyboardRows(layout: KeyboardLayoutId): KeyDef[][] {
+  const { iso } = KEYBOARD_LAYOUTS[layout];
+  return KEYBOARD_ROWS_75.map((row) =>
+    row
+      .flatMap((key): KeyDef[] => {
+        if (!iso) return [key];
+        if (key.code === 'Backslash') return [{ code: 'Enter', winLabel: 'Enter', width: 1.3, isModifier: true }];
+        if (key.code === 'Enter') return [{ code: 'Backslash', winLabel: '' }, { ...key, winLabel: '↵', width: 1.05 }];
+        if (key.code === 'ShiftLeft') return [{ ...key, width: 1.1 }, { code: 'IntlBackslash', winLabel: '' }];
+        return [key];
+      })
+      .map((key) => {
+        const legend = keyLegend(key.code, layout);
+        return legend ? { ...key, winLabel: legend.main, shiftLabel: legend.shift, altGrLabel: legend.altGr } : key;
+      })
+  );
+}

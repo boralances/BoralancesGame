@@ -31,6 +31,8 @@ export class PieWorld {
   position: Vec3 = [0, 0, 0];
   velocity: Vec3 = [0, 0, 0];
   grounded = true;
+  /** Height of the surface under the actor. The arena raises it over a platform. */
+  floor = 0;
   /** Speed of the latest floor hit. The view reads it to squash the actor, then clears it. */
   impact = 0;
   private glide: { from: Vec3; to: Vec3; time: number } | null = null;
@@ -44,6 +46,16 @@ export class PieWorld {
   /** Where the graph believes the actor is: a move counts as done the moment it is ordered. */
   get location(): Vec3 {
     return this.glide ? [...this.glide.to] : [...this.position];
+  }
+
+  /** Puts the actor somewhere at rest, without a visible move. */
+  place(at: Vec3): void {
+    this.position = [...at];
+    this.velocity = [0, 0, 0];
+    this.floor = at[2];
+    this.grounded = true;
+    this.impact = 0;
+    this.glide = null;
   }
 
   addImpulse(x: number, y: number, z: number): void {
@@ -112,11 +124,11 @@ export class PieWorld {
     position[1] += velocity[1] * dt;
     position[2] += ((velocity[2] + fall) / 2) * dt;
     velocity[2] = fall;
-    if (position[2] > 0) {
+    if (position[2] > this.floor) {
       this.grounded = false;
       return;
     }
-    position[2] = 0;
+    position[2] = this.floor;
     if (!this.grounded) this.impact = Math.max(this.impact, -fall);
     if (-fall > MIN_BOUNCE_SPEED) {
       velocity[2] = -fall * BOUNCE;

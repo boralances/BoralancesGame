@@ -8,7 +8,7 @@ import {downloadBlob} from '@/lib/download';
 import {useReducedMotion} from '@/hooks/useReducedMotion';
 import {grouped,selection,selectMesh,finishes} from './groups';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed, Camera, Keyboard, Magnet, FolderOpen, Save, Download, X } from 'lucide-react';
+import { Move3D, Rotate3D, Scaling, Box, Eye, EyeOff, Layers, RotateCcw, Trash2, SquareDashed, Camera, Keyboard, Magnet, FolderOpen, Save, Download, Import, Film, X } from 'lucide-react';
 import { Box3 } from 'three';
 import { BlenderViewport, type HandleTool, type LightingPreset, type ViewRequest } from './BlenderViewport';
 import {
@@ -23,11 +23,14 @@ import {
   type ShadingMode,
 } from './types';
 import { axesOf, GUIDE_SCALE_RANGE, snapPosition, snapScale, type GuideSnap } from './guideSnap';
-import { GLTF_SCENE_KEY, sceneToFile } from './sceneFile';
+import { GLTF_SCENE_KEY, readScene, sceneToFile } from './sceneFile';
 import { DropHint, FileNotice, useSceneFiles } from './SceneFiles';
 import { SnapshotModal } from './SnapshotModal';
 import { ShortcutSheet } from './ShortcutSheet';
+import { TimelineBar, type TimelineHandle } from './TimelineBar';
+import { carryPath, clampFrame, deleteKeyframe, frameOf, hasUnkeyedChange, insertKeyframe, isAnimated, neighbourKey, sceneAtFrame } from './animation';
 import type { CaptureFn } from './snapshot';
+import { useWorkspaceAccess } from '@/lib/creations';
 import { useGameStore } from '@/store/useGameStore';
 import {
   playCameraShutter,
@@ -58,6 +61,14 @@ const PRIMITIVE_MENU: Array<{ type: MeshPrimitiveType; label: string; color: str
   { type: 'icosphere', label: 'Icosphere', color: '#f472b6' },
   { type: 'capsule', label: 'Capsule', color: '#facc15' },
 ];
+
+/** Shortcuts that change objects. They pause playback first, so they act on the pose that is shown. */
+const EDIT_KEYS = new Set(['g', 'r', 's', 'e', 'i', 'x', 'delete', 'd', 'a', 'h', 'tab']);
+
+/** A dialog of the page around the sandbox, such as Saved creations, keeps the keyboard to itself. */
+const dialogOpen = () => document.querySelector('[aria-modal="true"]') !== null;
+
+const IMPORTED_HINT = 'An imported model keeps its faces. Move, Rotate, Scale, materials, Mirror and Array work on it.';
 
 function GuideCue({ label }: { label: string }) {
   return (
@@ -97,18 +108,65 @@ export default function BlenderSandbox({
   const captureRef = useRef<CaptureFn | null>(null);
   const [snapshot, setSnapshot] = useState<{ image: HTMLCanvasElement | null } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Lessons, jobs and capstones listen to the scene; there, a file could replace the exercise.
+  const isExercise = Boolean(initialScene || onStateChange);
+  // Exercises judge single key presses, so the timeline and its keys belong to the free sandbox only.
+  const canAnimate = !isExercise;
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
+  const clockRef = useRef(1);
+  const timelineRef = useRef<TimelineHandle>(null);
+  const showFrame = useCallback((frame: number) => timelineRef.current?.show(frame), []);
+  /** Playback only moves the drawn objects. Here the scene catches up with the frame it stopped on. */
+  const pause = useCallback(() => {
+    if (!playingRef.current) return;
+    playingRef.current = false;
+    setPlaying(false);
+    const next = sceneAtFrame(sceneRef.current, Math.floor(clockRef.current));
+    sceneRef.current = next;
+    setScene(next);
+  }, []);
+  /** Like selecting, moving the playhead is not an undo step. */
+  const goToFrame = useCallback((frame: number) => {
+    if (modalRef.current) return;
+    pause();
+    const at = clampFrame(frame);
+    if (at === frameOf(sceneRef.current)) return;
+    const next = sceneAtFrame(sceneRef.current, at);
+    sceneRef.current = next;
+    setScene(next);
+  }, [pause]);
+  const stepFrame = useCallback((direction: 1 | -1) => {
+    pause();
+    goToFrame(frameOf(sceneRef.current) + direction);
+  }, [pause, goToFrame]);
+  const jumpToKey = useCallback((direction: 1 | -1) => {
+    pause();
+    const { meshes } = sceneRef.current;
+    const picked = meshes.filter((m) => selection(sceneRef.current).includes(m.id) && isAnimated(m));
+    const frame = neighbourKey(picked.length ? picked : meshes, frameOf(sceneRef.current), direction);
+    if (frame !== null) goToFrame(frame);
+  }, [pause, goToFrame]);
   const openRender = useCallback(() => {
     setAddMenuOpen(false);
     setDeleteMenuOpen(false);
     setShadingPieOpen(false);
     playCameraShutter(useGameStore.getState().soundEnabled);
     setSnapshot({ image: captureRef.current?.() ?? null });
-  }, []);
+    pause();
+  }, [pause]);
   const [exportStatus,setExportStatus] = useState('Export GLB');
   const exportModel = async () => {
     if (!modelRef.current) return;
     setExportStatus('Exporting...');
     try {
+      if (playingRef.current) {
+        pause();
+        // The drawn objects reach the paused pose with the next frames.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }
+      const scene = sceneRef.current;
       const {GLTFExporter} = await import('three/examples/jsm/exporters/GLTFExporter.js');
       const model = modelRef.current.clone();
       // Lets "Open…" bring the parts back editable instead of as a fixed mesh.
@@ -157,15 +215,17 @@ export default function BlenderSandbox({
   const history=useRef({past:[] as BlenderSceneState[],future:[] as BlenderSceneState[]});
   const beforeTransform=useRef<BlenderSceneState|null>(null);
   const beginTransform=useCallback((transform:ModalTransformState)=>{
+    pause();
     beforeTransform.current=sceneRef.current;
     setModalTransform(transform);
-  },[]);
+  },[pause]);
 
   const restore=useCallback((redo:boolean)=>{
     if(modalRef.current) return;
     const {past,future}=history.current;
     const previous=(redo?future:past).pop();
     if(!previous) return;
+    pause();
     (redo?past:future).push(sceneRef.current);
     const next={...previous,lastAction:redo?'redo':'undo'};
     sceneRef.current=next;
@@ -174,7 +234,7 @@ export default function BlenderSandbox({
     setAddMenuOpen(false);
     setShadingPieOpen(false);
     setDeleteMenuOpen(false);
-  },[onStateChange]);
+  },[onStateChange,pause]);
   const [inspector,setInspector] = useState(true);
   useReport('blender',c=>{
     const advice=modelAdvice(scene,inspector,addMenuOpen,activeObject?.id,c);
@@ -207,6 +267,8 @@ export default function BlenderSandbox({
     setQuery('');
     history.current={past:[],future:[]};
     beforeTransform.current=null;
+    playingRef.current=false;
+    setPlaying(false);
     setScene(next);
     setModalTransform(null);
     setAddMenuOpen(false);
@@ -219,8 +281,13 @@ export default function BlenderSandbox({
   const commitScene = useCallback(
     // `exact`: the updater already placed every object, so a selected group must not follow its primary.
     (updater: (prev: BlenderSceneState) => BlenderSceneState, exact = false) => {
+      let updated=updater(sceneRef.current);
+      // Changing objects during playback applies to the pose on screen. View changes let it run on.
+      if(playingRef.current&&updated.meshes!==sceneRef.current.meshes){
+        pause();
+        updated=updater(sceneRef.current);
+      }
       const previous=beforeTransform.current ?? sceneRef.current;
-      const updated=updater(sceneRef.current);
       const next=exact?updated:grouped(sceneRef.current,updated);
       beforeTransform.current=null;
       if(next===sceneRef.current) return;
@@ -231,7 +298,7 @@ export default function BlenderSandbox({
       setScene(next);
       if(onStateChange) queueMicrotask(()=>onStateChange(next));
     },
-    [onStateChange]
+    [onStateChange, pause]
   );
 
   const confirmModalTransform = useCallback(() => {
@@ -295,6 +362,9 @@ export default function BlenderSandbox({
     setModalTransform(null);
     commitScene((prev) => ({
       ...prev,
+      ...(wasDuplicate
+        ? { meshes: prev.meshes.map((m) => (selection(prev).includes(m.id) ? carryPath(m, frameOf(prev)) : m)) }
+        : {}),
       lastAction: actionTag,
     }));
   }, [commitScene, soundEnabled]);
@@ -312,8 +382,6 @@ export default function BlenderSandbox({
     beforeTransform.current=null;
   }, []);
 
-  // Lessons, jobs and capstones listen to the scene; there, a file could replace the exercise.
-  const isExercise = Boolean(initialScene || onStateChange);
   const openScene=useCallback((updater:(prev:BlenderSceneState)=>BlenderSceneState)=>{
     cancelModalTransform();
     setTool(null);
@@ -322,6 +390,7 @@ export default function BlenderSandbox({
     setDeleteMenuOpen(false);
     setShadingPieOpen(false);
     commitScene(updater,true);
+    if(sceneRef.current.meshes.some(isAnimated)) setTimelineOpen(true);
     setRequest({action:'all'});
   },[cancelModalTransform,commitScene]);
   const partsEdge=useCallback(()=>{
@@ -330,7 +399,48 @@ export default function BlenderSandbox({
     return bounds.isEmpty()?null:bounds.max.x;
   },[]);
   const files=useSceneFiles({locked:isExercise,sceneRef,openScene,partsEdge});
-  const {pruneModels}=files;
+  const {pruneModels,say,dismiss}=files;
+  useWorkspaceAccess('blender',isExercise?null:{
+    read:()=>{ pause(); return sceneToFile(sceneRef.current); },
+    open:data=>{ const saved=readScene(data); openScene(()=>saved); },
+  });
+  const playPause=useCallback(()=>{
+    if(modalRef.current) return;
+    if(playingRef.current){ pause(); return; }
+    setTimelineOpen(true);
+    if(!sceneRef.current.meshes.some(isAnimated)){
+      say('Nothing to play yet. Select an object and press I to add a keyframe.');
+      return;
+    }
+    clockRef.current=frameOf(sceneRef.current);
+    playingRef.current=true;
+    setPlaying(true);
+  },[pause,say]);
+  const addKeyframe=useCallback(()=>{
+    if(modalRef.current) return;
+    setTimelineOpen(true);
+    pause();
+    if(!sceneRef.current.selectedMeshId){
+      say('Select an object first, then press I.');
+      return;
+    }
+    playGridSnap(soundEnabled);
+    dismiss();
+    commitScene(insertKeyframe,true);
+  },[commitScene,dismiss,pause,say,soundEnabled]);
+  const removeKeyframe=useCallback(()=>{
+    if(modalRef.current) return;
+    pause();
+    const before=sceneRef.current;
+    commitScene(deleteKeyframe,true);
+    if(sceneRef.current!==before) playWireSnap(soundEnabled);
+  },[commitScene,pause,soundEnabled]);
+  /** Face editing has nothing to work on in an imported model, so selecting one leaves Edit Mode. */
+  const pickObject=useCallback((id:string,shift:boolean)=>setScene(prev=>{
+    const next=selectMesh(prev,id,shift);
+    const primary=next.meshes.find(m=>m.id===next.selectedMeshId);
+    return primary?.type==='imported'?{...next,mode:'object'}:next;
+  }),[]);
   useEffect(()=>{
     const {past,future}=history.current;
     pruneModels([scene,...past,...future]);
@@ -382,7 +492,12 @@ export default function BlenderSandbox({
   }, [commitScene, soundEnabled]);
 
   const toggleMode = useCallback(() => {
-        if (!sceneRef.current.selectedMeshId) return;
+        const primary = sceneRef.current.meshes.find((m) => m.id === sceneRef.current.selectedMeshId);
+        if (!primary) return;
+        if (primary.type === 'imported') {
+          say(`Edit Mode is not available for ${primary.name}. ${IMPORTED_HINT}`);
+          return;
+        }
         playToggleLatch(soundEnabled);
         commitScene((prev) => {
           const nextMode = prev.mode === 'object' ? 'edit' : 'object';
@@ -394,7 +509,7 @@ export default function BlenderSandbox({
           };
         });
 
-  }, [commitScene, soundEnabled]);
+  }, [commitScene, say, soundEnabled]);
 
   const applyShading = useCallback(
     (mode: ShadingMode) => {
@@ -558,7 +673,7 @@ export default function BlenderSandbox({
   // Blender Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (snapshot) return;
+      if (snapshot || (canAnimate && dialogOpen())) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
@@ -568,6 +683,7 @@ export default function BlenderSandbox({
           ? e.code.slice(3).toLowerCase()
           : e.key.toLowerCase();
       const activeModal = modalRef.current;
+      if (canAnimate && !activeModal && !e.ctrlKey && !e.metaKey && EDIT_KEYS.has(key)) pause();
       const curScene = sceneRef.current;
 
       if((e.ctrlKey || e.metaKey) && (key==='z'||key==='y')) {
@@ -577,6 +693,11 @@ export default function BlenderSandbox({
       }
 
       const isEditable = target?.isContentEditable || target?.tagName === 'SELECT';
+      if (canAnimate && e.key === 'F12' && e.shiftKey && !isEditable) {
+        e.preventDefault();
+        if (!activeModal && !e.repeat) setTimelineOpen((open) => !open);
+        return;
+      }
       if (e.key === 'F12' && !isEditable) {
         e.preventDefault();
         if (!activeModal && !e.repeat) openRender();
@@ -706,6 +827,30 @@ export default function BlenderSandbox({
       }
 
       const mod = e.ctrlKey || e.metaKey;
+
+      if (canAnimate && !mod && !e.shiftKey && !isEditable && !sheetOpen && !addMenuOpen && !shadingPieOpen) {
+        if (e.code === 'Space' && !e.altKey) {
+          // Buttons outside the sandbox keep their own Space.
+          const control = target?.closest('button,a,summary,[role=button]');
+          if (control && !containerRef.current?.contains(control)) return;
+          e.preventDefault();
+          if (!e.repeat) playPause();
+          return;
+        }
+        if (key === 'i' && curScene.mode === 'object') {
+          e.preventDefault();
+          if (e.repeat) return;
+          if (e.altKey) removeKeyframe();
+          else addKeyframe();
+          return;
+        }
+        if (timelineOpen && !e.altKey && /^Arrow/.test(e.key)) {
+          e.preventDefault();
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') stepFrame(e.key === 'ArrowRight' ? 1 : -1);
+          else jumpToKey(e.key === 'ArrowUp' ? 1 : -1);
+          return;
+        }
+      }
 
       // Shift + A -> Add Mesh Menu
       if (e.shiftKey && !mod && key === 'a') {
@@ -918,9 +1063,30 @@ export default function BlenderSandbox({
       }
     };
 
+    // Firefox presses a focused button on key-up even when key-down was handled.
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (!canAnimate || snapshot || dialogOpen() || e.code !== 'Space' || !(e.target instanceof HTMLButtonElement)) return;
+      if (sheetOpen || addMenuOpen || shadingPieOpen || deleteMenuOpen) return;
+      if (containerRef.current?.contains(e.target)) e.preventDefault();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
   }, [
+    canAnimate,
+    pause,
+    playPause,
+    addKeyframe,
+    removeKeyframe,
+    stepFrame,
+    jumpToKey,
+    timelineOpen,
+    addMenuOpen,
+    shadingPieOpen,
     restore,
     beginTransform,
     toggleMode,
@@ -982,6 +1148,17 @@ export default function BlenderSandbox({
             setAddMenuOpen(v => !v);
           }}>+ Mesh</button>
           <button className="studio-tool" data-guide="inspector" aria-pressed={inspector} onClick={()=>setInspector(v=>!v)}>Inspector</button>
+          {canAnimate && <button
+            type="button"
+            className="studio-tool flex items-center gap-1.5"
+            title="Animation timeline (Shift+F12)"
+            aria-pressed={timelineOpen}
+            aria-expanded={timelineOpen}
+            aria-controls={timelineOpen ? 'blender-timeline' : undefined}
+            onClick={(e) => { blurOnClick(e); setTimelineOpen((open) => !open); }}
+          >
+            <Film className="h-3.5 w-3.5" aria-hidden />Timeline
+          </button>}
           <button className="studio-tool" aria-pressed={showGrid} onClick={() => setShowGrid(v => !v)}>Grid</button>
           <button
             className="studio-tool"
@@ -1084,7 +1261,7 @@ export default function BlenderSandbox({
           ['grab','Move','G',Move3D],['rotate','Rotate','R',Rotate3D],
           ['scale','Scale','S',Scaling],['extrude','Extrude','E',Box],['inset','Inset','I',SquareDashed]
         ] as const).map(([kind,label,key,Icon])=>
-          <button data-guide={kind} key={kind} type="button" title={label+' ('+key+')'} aria-label={label}
+          <button data-guide={kind} key={kind} type="button" title={activeObject?.type==='imported'&&(kind==='extrude'||kind==='inset')?IMPORTED_HINT:label+' ('+key+')'} aria-label={label}
             aria-pressed={modalTransform ? modalTransform.kind===kind : scene.mode==='object' && tool===kind}
             disabled={!activeObject || !!modalTransform || ((kind==='extrude'||kind==='inset') && scene.mode!=='edit')}
             className="p-2 flex items-center gap-2 text-xs rounded-lg text-slate-200 hover:bg-white/10 aria-pressed:bg-orange-500/30 disabled:opacity-40"
@@ -1129,7 +1306,7 @@ export default function BlenderSandbox({
                   type="button"
                   onClick={(e) => {
                     blurOnClick(e);
-                    setScene(prev=>selectMesh(prev,m.id,e.shiftKey));
+                    pickObject(m.id,e.shiftKey);
                   }}
                   className={`flex-1 text-left px-2 py-1 rounded-md font-mono text-[11px] truncate transition ${
                     selection(scene).includes(m.id)
@@ -1168,12 +1345,15 @@ export default function BlenderSandbox({
             onClick={()=>commitScene(p=>({...p,reference:undefined}))}><X className="h-3 w-3"/></button>
         </div>}
         <div className="my-1 grid grid-cols-2 gap-1">
-          <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={isExercise||files.opening} onClick={files.pick}>
+          <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={isExercise||files.opening} onClick={()=>files.pick()}>
             <FolderOpen className="h-3.5 w-3.5" aria-hidden />{files.opening?'Opening…':'Open…'}
           </button>
           <button type="button" className="studio-tool flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={!scene.meshes.length||exportStatus==='Exporting...'} onClick={exportModel}>
             <Download className="h-3.5 w-3.5" aria-hidden />{exportStatus}
           </button>
+          {!isExercise&&<button type="button" className="studio-tool col-span-2 flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={files.opening} title="Add a model as one part you can move, scale and color" onClick={()=>files.pick(true)}>
+            <Import className="h-3.5 w-3.5" aria-hidden />Import model (.glb, .gltf)
+          </button>}
           <button type="button" className="studio-tool col-span-2 flex items-center justify-center gap-1.5 disabled:opacity-50" disabled={!scene.meshes.length} onClick={files.save}>
             <Save className="h-3.5 w-3.5" aria-hidden />Save scene (.kcscene.json)
           </button>
@@ -1339,7 +1519,8 @@ export default function BlenderSandbox({
           <div className="grid grid-cols-2 gap-1">{finishes.map(([finish,color,roughness,metalness])=><button data-guide={"finish-"+finish} key={finish} className="studio-tool text-xs" style={{borderLeft:'4px solid '+color}} onClick={()=>commitScene(p=>({...p,shading:'material',meshes:p.meshes.map(m=>selection(p).includes(m.id)?{...m,finish,color,roughness,metalness}:m)}))}>{finish}</button>)}</div>
           <div className="border-t border-white/10 pt-2 space-y-1.5">
             <div className="text-xs font-bold text-white">Modifier stack</div>
-            <div className="grid grid-cols-2 gap-1">{(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><button key={k} data-guide={k} aria-pressed={!!activeObject[k]} className="studio-tool capitalize aria-pressed:text-cyan-300" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</button>)}</div>
+            <div className="grid grid-cols-2 gap-1">{(['mirrorY','mirrorZ','bevel','subdivide'] as const).map(k=><button key={k} data-guide={k} aria-pressed={!!activeObject[k]} disabled={activeObject.type==='imported'&&!k.startsWith('mirror')} className="studio-tool capitalize aria-pressed:text-cyan-300 disabled:opacity-40" onClick={()=>commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,[k]:!m[k]}:m)}))}>{k.replace('mirror','Mirror ')}</button>)}</div>
+            {activeObject.geometry&&<p className="text-[11px] text-slate-300">Imported model, {activeObject.geometry.triangles.toLocaleString('en')} triangles. Edit Mode, Bevel and Subdivide only work on built-in shapes.</p>}
             <div className="flex gap-1">{[0,2,1].map((axis,i)=><label key={axis} className="min-w-0 text-xs">Δ{'XYZ'[i]}<input className="w-full bg-slate-800 rounded p-1" type="number" step=".1" key={activeObject.id+':'+activeObject.arrayOffset?.[axis]} defaultValue={(activeObject.arrayOffset??[1.35,0,0])[axis]} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const a:BlenderMesh['arrayOffset']=[...(activeObject.arrayOffset??[1.35,0,0])];if(!Number.isFinite(e.target.valueAsNumber))return;a[axis]=e.target.valueAsNumber;commitScene(p=>({...p,meshes:p.meshes.map(m=>m.id===activeObject.id?{...m,arrayOffset:a}:m)}))}}/></label>)}</div>
             <div className="flex items-center gap-1">
               <button
@@ -1543,6 +1724,7 @@ export default function BlenderSandbox({
       {/* 3D React Three Fiber Canvas */}
       <div className="model-canvas">
       <BlenderViewport
+        playing={playing} clockRef={clockRef} onPlayFrame={showFrame}
         tool={tool} request={request} snap={snapEnabled}
         snapTarget={guideActive?snapTarget:undefined} guideCue={guideCue} onGuideCue={showCue}
         reducedMotion={reducedMotion}
@@ -1561,7 +1743,7 @@ export default function BlenderSandbox({
         selectedFaceNormal={scene.selectedFaceNormal}
         cameraPreset={scene.cameraPreset}
         modalTransform={modalTransform}
-        selectedIds={selection(scene)} guide={guides?scene.guide:undefined} onSelectMesh={(id,shift) => setScene(prev=>selectMesh(prev,id,shift))}
+        selectedIds={selection(scene)} guide={guides?scene.guide:undefined} onSelectMesh={(id,shift) => pickObject(id,Boolean(shift))}
         onSelectFace={(normal: FaceNormalTuple) =>
           setScene((prev) => ({ ...prev, selectedFaceNormal: normal }))
         }
@@ -1588,6 +1770,24 @@ export default function BlenderSandbox({
         'Drag handle · Esc Select · Alt+G/R/S Clear · F Focus':'Click Select · G/R/S + Number · Alt+Z X-Ray · F Focus'}
       </div>}
       </div>
+
+      {canAnimate && timelineOpen && <TimelineBar
+        ref={timelineRef}
+        frame={frameOf(scene)}
+        playing={playing}
+        disabled={!!modalTransform}
+        meshes={scene.meshes}
+        selectedIds={selection(scene)}
+        unkeyed={scene.meshes.some(m=>selection(scene).includes(m.id)&&hasUnkeyedChange(m,frameOf(scene)))}
+        onFrame={goToFrame}
+        onStep={stepFrame}
+        onJump={jumpToKey}
+        onPlay={playPause}
+        onInsert={addKeyframe}
+        onDelete={removeKeyframe}
+        onSelect={pickObject}
+        onClose={()=>setTimelineOpen(false)}
+      />}
     </div>
   );
 }

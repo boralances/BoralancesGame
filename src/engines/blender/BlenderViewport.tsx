@@ -17,6 +17,8 @@ import type {
   ShadingMode,
 } from './types';
 import { snapPosition, snapScale, type GuideSnap } from './guideSnap';
+import { advancePlayhead, isAnimated, placeBody, poseAt, type Body } from './animation';
+import { decodeGeometry } from './importedGeometry';
 import { shadeReference } from './referenceModel';
 import { VIEWPORT_OVERLAY, type CaptureFn } from './snapshot';
 import { StudioEnvironment } from './StudioEnvironment';
@@ -48,6 +50,10 @@ interface BlenderViewportProps {
   /** The opened reference model, or null. */
   reference: THREE.Group | null;
   tool: HandleTool | null;
+  playing: boolean;
+  /** Playhead during playback, between whole frames too. React state only learns it when playback stops. */
+  clockRef: React.RefObject<number>;
+  onPlayFrame: (frame: number) => void;
   snap: boolean;
   request: ViewRequest;
   onTransform: (next:BlenderMesh, action:string)=>void;
@@ -178,6 +184,34 @@ function Reference({object,shading}:{object:THREE.Group;shading:ShadingMode}) {
   return <primitive object={object} dispose={null}/>;
 }
 
+/** Moves keyed objects without React, then hands them back to it when playback stops. */
+function Playback({ playing, clockRef, onPlayFrame, meshes, modelRef }: Pick<BlenderViewportProps, 'playing' | 'clockRef' | 'onPlayFrame' | 'meshes' | 'modelRef'>) {
+  const place = useCallback(
+    (frame: number | null) => {
+      const animated = new Map(
+        meshes.filter(isAnimated).map((mesh) => [mesh.id, { mesh, pose: frame === null ? mesh : poseAt(mesh.keyframes!, frame) }])
+      );
+      modelRef.current?.children.forEach((group) => {
+        const entry = animated.get(group.userData.owner);
+        if (entry) placeBody(group, group.userData.body as Body, entry.pose, entry.mesh.arrayOffset ?? ARRAY_OFFSET);
+      });
+    },
+    [meshes, modelRef]
+  );
+  // React skips props that did not change, so it would leave objects at the last played pose.
+  React.useLayoutEffect(() => {
+    if (!playing) place(null);
+  }, [playing, place]);
+  useFrame((_, delta) => {
+    if (!playing) return;
+    // A hidden tab stops the frames; do not jump ahead when it comes back.
+    clockRef.current = advancePlayhead(clockRef.current, Math.min(delta, 0.25));
+    place(clockRef.current);
+    onPlayFrame(clockRef.current);
+  });
+  return null;
+}
+
 /** Drawing and copying happen in one task, so the canvas does not need preserveDrawingBuffer. */
 function CaptureBridge({ captureRef }: { captureRef: BlenderViewportProps['captureRef'] }) {
   const get = useThree((state) => state.get);
@@ -227,6 +261,26 @@ function getPlaneRotationForNormal(normal: FaceNormalTuple): [number, number, nu
   if (nx === -1) return [0, -Math.PI / 2, 0];
   if (nz === -1) return [0, Math.PI, 0];
   return [0, 0, 0];
+}
+
+const ARRAY_OFFSET: [number, number, number] = [1.35, 0, 0];
+/** Outlining every edge of a detailed model would cost more than drawing it. */
+const MAX_OUTLINED_TRIANGLES = 8000;
+const ignoreClicks = () => {};
+
+/** Box outline for a detailed imported model. */
+function BoxOutline({ geometry }: { geometry: THREE.BufferGeometry }) {
+  const { size, center } = useMemo(() => {
+    const box = geometry.boundingBox ?? new THREE.Box3();
+    return { size: box.getSize(new THREE.Vector3()).toArray(), center: box.getCenter(new THREE.Vector3()) };
+  }, [geometry]);
+  return (
+    <mesh userData={VIEWPORT_OVERLAY} position={center} raycast={ignoreClicks}>
+      <boxGeometry args={size} />
+      <meshBasicMaterial visible={false} />
+      <Edges color="#ff8c24" lineWidth={1.65} scale={1.01} />
+    </mesh>
+  );
 }
 
 export function Rounded({sub}:{sub:boolean}) {
@@ -281,7 +335,10 @@ function MeshNode({
   onSelectMesh: (id: string,shift?:boolean) => void;
   onSelectFace: (normal: FaceNormalTuple) => void;
 }) {
-  const isEditSelected = isSelected && mode === 'edit';
+  const shape = useMemo(() => (mesh.geometry ? decodeGeometry(mesh.geometry) : null), [mesh.geometry]);
+  useEffect(() => () => shape?.dispose(), [shape]);
+  const outlined = !mesh.geometry || mesh.geometry.triangles <= MAX_OUTLINED_TRIANGLES;
+  const isEditSelected = isSelected && mode === 'edit' && !shape;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -359,7 +416,8 @@ function MeshNode({
     ? { emissive: mesh.color, emissiveIntensity: 1.6 }
     : {};
   // A new key swaps the material, because a changed onBeforeCompile alone does not recompile it.
-  const materialKey = isGlass && shading === 'material' ? 'glass' : 'standard';
+  const ownColors = Boolean(mesh.geometry?.colored) && shading === 'material';
+  const materialKey = (isGlass && shading === 'material' ? 'glass' : 'standard') + (ownColors ? '-colors' : '');
 
   const renderExtrusionBox = (
     normal: FaceNormalTuple,
@@ -422,22 +480,28 @@ function MeshNode({
   };
 
   const arrayCount = Math.max(1, Math.min(6, mesh.arrayCount ?? 1));
-  const arrayOffset = mesh.arrayOffset ?? [1.35, 0, 0];
+  const arrayOffset = mesh.arrayOffset ?? ARRAY_OFFSET;
 
   const renderCoreBody = (isModifierCopy = false) => (
     <>
-      <mesh userData={{owner:mesh.id}} castShadow receiveShadow onClick={isModifierCopy ? undefined : handleClick}>
-        {mesh.type==="cube"&&(mesh.bevel||mesh.subdivide)?<Rounded sub={!!mesh.subdivide}/>:renderGeometry(mesh.type,mesh.subdivide)}
-        <meshStandardMaterial key={materialKey} {...materialProps} {...finishProps} />
-        {!isModifierCopy && isSelected && shading !== 'wireframe' && (
+      <mesh userData={{owner:mesh.id}} castShadow receiveShadow onClick={isModifierCopy ? undefined : handleClick} {...(shape ? { geometry: shape } : {})}>
+        {shape ? null : mesh.type==="cube"&&(mesh.bevel||mesh.subdivide)?<Rounded sub={!!mesh.subdivide}/>:renderGeometry(mesh.type,mesh.subdivide)}
+        <meshStandardMaterial key={materialKey} {...materialProps} {...finishProps} {...(shape ? { side: THREE.DoubleSide, vertexColors: ownColors } : {})} />
+        {!isModifierCopy && isSelected && shading !== 'wireframe' && shape && !outlined && <BoxOutline geometry={shape} />}
+        {!isModifierCopy && isSelected && shading !== 'wireframe' && outlined && (
           <Edges
             userData={VIEWPORT_OVERLAY}
             color={isEditSelected ? '#ff9900' : '#ff8c24'}
             lineWidth={1.65} scale={1.01}
-            threshold={15}
+            threshold={shape ? 30 : 15}
           />
         )}
-        {mesh.wireOverlay && shading !== 'wireframe' && (
+        {mesh.wireOverlay && shading !== 'wireframe' && shape && (
+          <mesh geometry={shape} raycast={ignoreClicks}>
+            <meshBasicMaterial color="#38bdf8" wireframe transparent opacity={0.5} />
+          </mesh>
+        )}
+        {mesh.wireOverlay && shading !== 'wireframe' && !shape && (
           <Edges color="#38bdf8" scale={1.004} threshold={1} />
         )}
       </mesh>
@@ -449,7 +513,7 @@ function MeshNode({
 
   return (
     <>
-      <group userData={{owner:mesh.id}}
+      <group userData={{owner:mesh.id,body:'object'}}
         ref={objectRef}
         name={mesh.name}
         position={mesh.position}
@@ -506,7 +570,7 @@ function MeshNode({
       {arrayCount > 1 &&
         Array.from({ length: arrayCount - 1 }, (_, i) => (
           <group
-            userData={{owner:mesh.id}} visible={!mesh.hidden} key={`${mesh.id}-arr-${i + 1}`}
+            userData={{owner:mesh.id,body:i+1}} visible={!mesh.hidden} key={`${mesh.id}-arr-${i + 1}`}
             position={[
               mesh.position[0] + arrayOffset[0] * (i + 1),
               mesh.position[1] + arrayOffset[1] * (i + 1),
@@ -519,10 +583,10 @@ function MeshNode({
           </group>
         ))}
 
-      {[mesh.mirrorY,mesh.mirrorZ].map((enabled,i)=>enabled&&<group userData={{owner:mesh.id}} visible={!mesh.hidden} key={i} scale={i?[1,-1,1]:[1,1,-1]}><group position={mesh.position} rotation={mesh.rotation} scale={mesh.scale}>{renderCoreBody(true)}</group></group>)}
+      {[mesh.mirrorY,mesh.mirrorZ].map((enabled,i)=>enabled&&<group userData={{owner:mesh.id,body:'mirrored'}} visible={!mesh.hidden} key={i} scale={i?[1,-1,1]:[1,1,-1]}><group position={mesh.position} rotation={mesh.rotation} scale={mesh.scale}>{renderCoreBody(true)}</group></group>)}
       {mesh.mirrorX && (
         <group
-          userData={{owner:mesh.id}} visible={!mesh.hidden} key={`${mesh.id}-mirror-x`}
+          userData={{owner:mesh.id,body:'mirrorX'}} visible={!mesh.hidden} key={`${mesh.id}-mirror-x`}
           position={[-mesh.position[0], mesh.position[1], mesh.position[2]]}
           rotation={[mesh.rotation[0], -mesh.rotation[1], -mesh.rotation[2]]}
           scale={[-mesh.scale[0], mesh.scale[1], mesh.scale[2]]}
@@ -582,6 +646,7 @@ function AxisGuideline({
 
 export function BlenderViewport({
   tool, snap, request, onTransform,
+  playing, clockRef, onPlayFrame,
   snapTarget, guideCue, onGuideCue,
   reducedMotion, reference,
   modelRef,
@@ -603,6 +668,11 @@ export function BlenderViewport({
   const selected = useRef<THREE.Group>(null);
   const [selectedObj, setSelectedObj] = useState<THREE.Group | null>(null);
   const [gizmoDragging, setGizmoDragging] = useState(false);
+
+  // Playback removes the handles, so a drag in progress never sees its mouse-up.
+  useEffect(() => {
+    if (playing) setGizmoDragging(false);
+  }, [playing]);
 
   const setSelectedRef = useCallback((node: THREE.Group | null) => {
     selected.current = node;
@@ -728,6 +798,7 @@ export function BlenderViewport({
       ))}
       {reference && <Reference object={reference} shading={shading} />}
       </group>
+      <Playback playing={playing} clockRef={clockRef} onPlayFrame={onPlayFrame} meshes={meshes} modelRef={modelRef} />
       {/* Active Transform / Extrude Axis Guideline */}
       {selectedMesh && modalTransform && (
         <AxisGuideline
@@ -739,7 +810,7 @@ export function BlenderViewport({
 
       <CaptureBridge captureRef={captureRef} />
       <CameraRig preset={cameraPreset} request={request} selected={selected} modelRef={modelRef} transforming={!!modalTransform} gizmoDragging={gizmoDragging} reducedMotion={reducedMotion} />
-      {selectedMesh && selectedObj && !selectedMesh.hidden && tool && !modalTransform && mode==='object' && (
+      {selectedMesh && selectedObj && !selectedMesh.hidden && !playing && tool && !modalTransform && mode==='object' && (
         <TransformControls key={selectedMesh.id}
           object={selectedObj}
           mode={tool==='grab'?'translate':tool} size={0.85}

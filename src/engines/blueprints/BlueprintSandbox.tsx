@@ -104,6 +104,9 @@ import { copyText, CppDialog, ManualCopyDialog, NoticeDialog, PasteGraphDialog }
 import { BlueprintFileMenu, type FileAction } from './BlueprintFileMenu';
 import { VariablesPanel } from './VariablesPanel';
 import type { PieDock } from './BlueprintPieViewport';
+import { arenaExample } from './arenaExamples';
+import { ARENAS, arenaPreset, type ArenaId } from './pieArena';
+import { useWorkspaceAccess } from '@/lib/creations';
 
 const BlueprintPieViewport = dynamic(() => import('./BlueprintPieViewport'), {
   ssr: false,
@@ -182,6 +185,7 @@ function BlueprintCanvasInner({
   const [dropping, setDropping] = useState(false);
   const [pie, setPie] = useState<{ dock: PieDock; expanded: boolean } | null>(null);
   const [pieStart, setPieStart] = useState(0);
+  const [arena, setArena] = useState<ArenaId>('free');
   const [filter,setFilter]=useState('');
   const { screenToFlowPosition, fitView } = useReactFlow();
   const flowStore = useStoreApi();
@@ -868,6 +872,25 @@ function BlueprintCanvasInner({
     frameSoon();
   };
 
+  useWorkspaceAccess('blueprints', graded || game || map ? null : {
+    read: () => ({ graph: serializeBlueprint(getDocument()), arena }),
+    open: (data) => {
+      const saved = data as { graph?: unknown; arena?: unknown };
+      const { doc } = parseBlueprintFile(String(saved.graph ?? ''));
+      openDocument(doc);
+      setArena(arenaPreset(String(saved.arena)).id);
+    },
+  });
+
+  /** Opens the small graph that comes with an arena and picks that arena. */
+  const openExample = (id: ArenaId) => {
+    const doc = arenaExample(id);
+    if (!doc) return;
+    openDocument(doc);
+    setArena(id);
+    showToast(`Loaded the ${arenaPreset(id).label} example`);
+  };
+
   /** Opens graph text. Returns the reason when it cannot. */
   const openText = (text: string): string | null => {
     try {
@@ -939,8 +962,8 @@ function BlueprintCanvasInner({
         break;
       }
       case 'export-game':
-        downloadBlob(new Blob([exportGameHtml(getDocument(), GAME_TITLE)], { type: 'text/html;charset=utf-8' }), 'keycraft-game.html');
-        showToast('Exported. Open the file in any browser to play.');
+        downloadBlob(new Blob([exportGameHtml(getDocument(), GAME_TITLE, arena)], { type: 'text/html;charset=utf-8' }), 'keycraft-game.html');
+        showToast(`Exported with the ${arenaPreset(arena).label}. Open the file in any browser to play.`);
         break;
       case 'cpp':
         setDialog({ kind: 'cpp', doc: getDocument() });
@@ -1170,6 +1193,11 @@ function BlueprintCanvasInner({
                 const tpl = e.target.value;
                 e.target.value = '';
                 if (!tpl) return;
+                if (tpl.startsWith('arena-')) {
+                  setFileMenuOpen(false);
+                  openExample(tpl.slice(6) as ArenaId);
+                  return;
+                }
                 playWireSnap(soundEnabled);
                 let nextNodes: BlueprintFlowNode[] = [];
                 let nextEdges: Edge[] = [];
@@ -1218,6 +1246,7 @@ function BlueprintCanvasInner({
               {!testSpecs&&[1,12,17,25,33,44,51].map(i=><option key={i} value={"demo"+i}>{scenarios[i].lesson.unitTitle}</option>)}<option value="hello">Hello World</option>
               <option value="branch">Health Branch</option>
               <option value="jump">Jump &amp; Print</option>
+              {ARENAS.slice(1).map(({ id, label }) => <option key={id} value={'arena-' + id}>3D: {label}</option>)}
             </select>
           }
         />
@@ -1596,6 +1625,16 @@ function BlueprintCanvasInner({
           startSignal={pieStart}
           suspended={isPlaying}
           graded={graded}
+          arena={arena}
+          onArenaChange={setArena}
+          onLoadExample={
+            canOpen
+              ? () => {
+                  openExample(arena);
+                  setPieStart((count) => count + 1);
+                }
+              : undefined
+          }
           graphRef={containerRef}
           dock={pie.dock}
           expanded={pie.expanded}

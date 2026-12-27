@@ -1,10 +1,14 @@
+import { FRAME_COUNT } from './animation';
 import { finishes } from './groups';
+import { geometryChars, IMPORT_LIMITS, isValidGeometry } from './importedGeometry';
 import {
   createDefaultBlenderScene,
   type BlenderMesh,
   type BlenderSceneState,
   type CameraPreset,
   type FaceNormalTuple,
+  type ImportedGeometry,
+  type MeshKeyframe,
   type MeshPrimitiveType,
   type ShadingMode,
 } from './types';
@@ -18,7 +22,7 @@ export const SCENE_FILE_TYPES = '.json,.glb,.gltf,model/gltf-binary,model/gltf+j
 export const GLTF_SCENE_KEY = 'keycraftScene';
 
 export const FILE_LIMITS = {
-  sceneBytes: 512 * 1024,
+  sceneBytes: 8 * 1024 * 1024,
   modelBytes: 20 * 1024 * 1024,
   parts: 200,
   faceEdits: 64,
@@ -29,6 +33,8 @@ export const FILE_LIMITS = {
   accessorItems: 3_000_000,
   totalItems: 12_000_000,
   triangles: 1_000_000,
+  /** Triangles of all imported parts together, copies included. */
+  sceneTriangles: 2_000_000,
 };
 
 /** The message is written for the player and shown as it is. */
@@ -43,7 +49,7 @@ const MAX_ID = 200;
 type Json = Record<string, unknown>;
 
 const TYPES: readonly MeshPrimitiveType[] = [
-  'cube', 'sphere', 'cylinder', 'torus', 'cone', 'plane', 'icosphere', 'capsule',
+  'cube', 'sphere', 'cylinder', 'torus', 'cone', 'plane', 'icosphere', 'capsule', 'imported',
 ];
 const SHADINGS: readonly ShadingMode[] = ['solid', 'wireframe', 'material'];
 const CAMERAS: readonly CameraPreset[] = ['perspective', 'front', 'right', 'top'];
@@ -98,7 +104,41 @@ function normal(value: unknown, where: string): FaceNormalTuple {
   return cardinal ? n : fail(`${where} is not a cube face.`);
 }
 
-function readMesh(value: unknown, where: string): BlenderMesh {
+function readKeyframes(value: unknown, label: string): MeshKeyframe[] {
+  const keys = list(value, `${label} keyframes`, FRAME_COUNT).map((entry, i) => {
+    const at = `${label} keyframe ${i + 1}`;
+    const raw = object(entry, at);
+    const frame = number(raw.frame, `${at} frame`, 1, FRAME_COUNT);
+    if (!Number.isInteger(frame)) fail(`${at} frame is not a whole number.`);
+    return {
+      frame,
+      position: vector(raw.position, `${at} position`),
+      rotation: vector(raw.rotation, `${at} rotation`),
+      scale: vector(raw.scale, `${at} scale`, Number.MIN_VALUE),
+    };
+  });
+  if (new Set(keys.map((key) => key.frame)).size !== keys.length) fail(`${label} has two keyframes on one frame.`);
+  return keys.sort((a, b) => a.frame - b.frame);
+}
+
+function readGeometries(value: unknown): ImportedGeometry[] {
+  if (value === undefined) return [];
+  const geometries = list(value, 'Imported models', FILE_LIMITS.parts).map((entry, i) => {
+    const at = `Imported model ${i + 1}`;
+    const raw = object(entry, at);
+    const geometry = {
+      vertices: number(raw.vertices, `${at} vertex count`, 1, IMPORT_LIMITS.vertices),
+      triangles: number(raw.triangles, `${at} triangle count`, 1, IMPORT_LIMITS.triangles),
+      colored: flag(raw.colored, `${at} colors`),
+      data: text(raw.data, `${at} data`, IMPORT_LIMITS.sceneChars),
+    };
+    return isValidGeometry(geometry) ? geometry : fail(`${at} is damaged.`);
+  });
+  if (geometryChars(geometries) > IMPORT_LIMITS.sceneChars) fail('The imported models in this scene are too large.');
+  return geometries;
+}
+
+function readMesh(value: unknown, where: string, geometries: ImportedGeometry[]): BlenderMesh {
   const raw = object(value, where);
   const name = text(raw.name, `${where} name`, FILE_LIMITS.name);
   const label = `"${name}"`;
@@ -142,12 +182,24 @@ function readMesh(value: unknown, where: string): BlenderMesh {
   }
   if (raw.arrayOffset !== undefined) mesh.arrayOffset = vector(raw.arrayOffset, `${label} array offset`);
   for (const key of FLAGS) if (raw[key] !== undefined) mesh[key] = flag(raw[key], `${label} ${key}`);
+  if (raw.keyframes !== undefined) {
+    const keyframes = readKeyframes(raw.keyframes, label);
+    if (keyframes.length) mesh.keyframes = keyframes;
+  }
+  if (mesh.type === 'imported') {
+    mesh.geometry = (Number.isInteger(raw.geometry) && geometries[raw.geometry as number]) || fail(`${label} has no model data.`);
+    // Face edits only fit a cube.
+    mesh.extrusions = [];
+    delete mesh.insets;
+  }
   return mesh;
 }
 
-function readMeshes(value: unknown, where: string): BlenderMesh[] {
-  const meshes = list(value, where, FILE_LIMITS.parts).map((entry, i) => readMesh(entry, `${where} ${i + 1}`));
+function readMeshes(value: unknown, where: string, geometries: ImportedGeometry[] = []): BlenderMesh[] {
+  const meshes = list(value, where, FILE_LIMITS.parts).map((entry, i) => readMesh(entry, `${where} ${i + 1}`, geometries));
   if (new Set(meshes.map((m) => m.id)).size !== meshes.length) fail(`${where} repeats an object id.`);
+  const triangles = meshes.reduce((sum, m) => sum + (m.geometry?.triangles ?? 0), 0);
+  if (triangles > FILE_LIMITS.sceneTriangles) fail('This scene has too many copies of detailed models.');
   return meshes;
 }
 
@@ -158,10 +210,23 @@ export function sceneToFile(scene: BlenderSceneState): Json {
     if (id.length <= MAX_ID) return id;
     return `part-${scene.meshes.findIndex((m) => m.id === id)}-${id.slice(-MAX_ID / 2)}`;
   };
+  const geometries: ImportedGeometry[] = [];
+  const geometryIndex = (geometry: ImportedGeometry) => {
+    const known = geometries.findIndex((g) => g.data === geometry.data);
+    return known >= 0 ? known : geometries.push(geometry) - 1;
+  };
+  const meshes = scene.meshes.map(({ geometry, ...m }) => ({
+    ...m,
+    id: shortId(m.id),
+    name: m.name.slice(0, FILE_LIMITS.name),
+    ...(geometry ? { geometry: geometryIndex(geometry) } : {}),
+  }));
   return {
     format: SCENE_FORMAT,
     version: SCENE_VERSION,
-    meshes: scene.meshes.map((m) => ({ ...m, id: shortId(m.id), name: m.name.slice(0, FILE_LIMITS.name) })),
+    meshes,
+    ...(geometries.length ? { geometries } : {}),
+    ...(scene.frame && scene.frame !== 1 ? { frame: scene.frame } : {}),
     ...(scene.guide ? { guide: scene.guide } : {}),
     selectedMeshId: scene.selectedMeshId && shortId(scene.selectedMeshId),
     selectedIds: (scene.selectedIds ?? []).map(shortId),
@@ -185,8 +250,10 @@ export function readScene(value: unknown): BlenderSceneState {
         : 'The scene version is not supported.'
     );
   }
-  const meshes = readMeshes(raw.meshes, 'Object');
+  const meshes = readMeshes(raw.meshes, 'Object', readGeometries(raw.geometries));
   const ids = new Set(meshes.map((m) => m.id));
+  const frame = raw.frame === undefined ? 1 : number(raw.frame, 'Current frame', 1, FRAME_COUNT);
+  if (!Number.isInteger(frame)) fail('Current frame is not a whole number.');
   const primary = raw.selectedMeshId;
   const selected = typeof primary === 'string' && ids.has(primary) ? primary : null;
   const group = Array.isArray(raw.selectedIds)
@@ -195,6 +262,7 @@ export function readScene(value: unknown): BlenderSceneState {
   return {
     ...createDefaultBlenderScene(),
     meshes,
+    ...(frame === 1 ? {} : { frame }),
     ...(raw.guide === undefined ? {} : { guide: readMeshes(raw.guide, 'Guide part') }),
     selectedMeshId: selected,
     selectedIds: selected ? group : [],
@@ -214,7 +282,7 @@ function parseJson(source: string): unknown {
 }
 
 export function parseScene(source: string): BlenderSceneState {
-  if (source.length > FILE_LIMITS.sceneBytes) fail('The scene file is larger than 512 KB.');
+  if (source.length > FILE_LIMITS.sceneBytes) fail('The scene file is larger than 8 MB.');
   return readScene(parseJson(source));
 }
 
@@ -288,8 +356,11 @@ export type OpenedFile =
   | { kind: 'scene'; scene: BlenderSceneState }
   | { kind: 'model'; bytes: ArrayBuffer };
 
-/** Tells scenes and models apart by content, because file names can lie. */
-export function readSceneFile(bytes: ArrayBuffer): OpenedFile {
+/**
+ * Tells scenes and models apart by content, because file names can lie.
+ * `asModel` skips the editable scene inside our own GLB files, to add it to the open scene as one part.
+ */
+export function readSceneFile(bytes: ArrayBuffer, asModel = false): OpenedFile {
   if (bytes.byteLength > FILE_LIMITS.modelBytes) fail('The file is larger than 20 MB.');
   if (bytes.byteLength < 2) fail('The file is empty.');
   const isGlb = bytes.byteLength >= 4 && new DataView(bytes).getUint32(0, true) === 0x46546c67;
@@ -299,10 +370,10 @@ export function readSceneFile(bytes: ArrayBuffer): OpenedFile {
   }
   const json = object(parseJson(source.replace(/^\uFEFF/, '')), 'The file');
   if (!isGlb && json.asset === undefined) {
-    if (bytes.byteLength > FILE_LIMITS.sceneBytes) fail('The scene file is larger than 512 KB.');
+    if (bytes.byteLength > FILE_LIMITS.sceneBytes) fail('The scene file is larger than 8 MB.');
     return { kind: 'scene', scene: readScene(json) };
   }
-  const scene = embeddedScene(json);
+  const scene = asModel ? null : embeddedScene(json);
   if (scene) return { kind: 'scene', scene };
   checkGltf(json);
   return { kind: 'model', bytes };

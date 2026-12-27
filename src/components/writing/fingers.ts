@@ -1,4 +1,5 @@
 import type { FingerId } from '@/data/writingCurriculum';
+import { keyLegend, type KeyboardLayoutId } from '@/lib/keyboardLayouts';
 
 export type Point = {x:number;y:number};
 export type Tip = Point & {finger:FingerId;motion?:number;side?:string;depth?:number;curl?:number;dot?:number};
@@ -25,15 +26,48 @@ export function physicalKey(code:string):string|undefined{
  return symbols[code];
 }
 
+/** Where a place on the keyboard, in key widths, appears in the video. The inverse of `keyboard`. */
+export function surface([q,p,z,end]:Point[]):(at:Point)=>Point{
+ return ({x,y})=>{
+   const v=y/2,u=(x-.75*v)/9;
+   const at=(axis:'x'|'y')=>(1-v)*((1-u)*q[axis]+u*p[axis])+v*((1-u)*z[axis]+u*end[axis]);
+   return {x:at('x'),y:at('y')};
+ };
+}
+
+/** The outline of every key in the video, with the space bar. */
+export function keyOutlines(points:Point[]):{key:string;corners:Point[]}[]{
+ if(!keyboard(points))return [];
+ const toVideo=surface(points);
+ const box=(key:string,{x,y}:Point,w=.46)=>({key,corners:[[-w,-.44],[w,-.44],[w,.44],[-w,.44]].map(([dx,dy])=>toVideo({x:x+dx,y:y+dy}))});
+ return [...rows.flatMap(row=>Array.from(row).map(key=>box(key,keyPosition(key)!))),box(' ',keyPosition(' ')!,2.6)];
+}
+
+const ROW_CODES:Record<string,string>={' ':'Space','-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight',';':'Semicolon',"'":'Quote',',':'Comma','.':'Period','/':'Slash'};
+/** What a chosen layout prints on a tracked key. Tracking itself always uses the US name of the position. */
+export function printedKey(key:string,layout:KeyboardLayoutId):string{
+ const code=ROW_CODES[key]??(/\d/.test(key)?'Digit'+key:'Key'+key.toUpperCase());
+ return code==='Space'?'Space':keyLegend(code,layout)?.main??key;
+}
+
+export type Hover={key:string;tip:Tip};
+const MOVING=.105;
+/** The key under the finger that is moving. While hands rest, stays with the last finger so the readout does not jump. */
+export function hoverReading(tips:Tip[],previous?:Hover):Hover|undefined{
+ const over=tips.flatMap(tip=>{
+   const near=[...rows.join(''),' '].map(key=>{const at=keyPosition(key)!;return {key,d:Math.hypot(key===' '?Math.max(0,Math.abs(tip.x-at.x)-2.4):tip.x-at.x,tip.y-at.y)}}).sort((a,b)=>a.d-b.d)[0];
+   return near.d<=.6?[{key:near.key,tip}]:[];
+ });
+ const same=(h:Hover)=>h.tip.finger===previous?.tip.finger&&h.tip.side===previous.tip.side;
+ const moving=over.filter(h=>(h.tip.motion??0)>=MOVING).sort((a,b)=>b.tip.motion!-a.tip.motion!)[0];
+ return moving??over.find(same)??over.find(h=>h.tip.finger.endsWith('index'))??over[0];
+}
+export const fingerName=(tip:Tip)=>(tip.finger==='thumb'?(tip.side??'')+' thumb':tip.finger.replace('-',' ')).trim().replace(/\b[a-z]/g,c=>c.toUpperCase());
+
 export function keyGrid(points:Point[]){
  if(!keyboard(points))return [];
- const [q,p,z,end]=points;
- return rows.flatMap((row,i)=>Array.from(row).map(key=>{
-   const pos=keyPosition(key)!;
-   const v=(i-1)/2,u=(pos.x-.75*v)/9;
-   const at=(axis:'x'|'y')=>(1-v)*((1-u)*q[axis]+u*p[axis])+v*((1-u)*z[axis]+u*end[axis]);
-   return {key,x:at('x'),y:at('y')};
- }).filter(pt=>pt.x>0&&pt.x<1&&pt.y>0&&pt.y<1));
+ const toVideo=surface(points);
+ return rows.flatMap(row=>Array.from(row).map(key=>({key,...toVideo(keyPosition(key)!)})).filter(pt=>pt.x>0&&pt.x<1&&pt.y>0&&pt.y<1));
 }
 
 export function keyboard(points:Point[]){

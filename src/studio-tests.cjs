@@ -229,4 +229,5 @@ module.exports = async function studioTests() {
   blueprintEditor();
   await capstones();
 };
-if (require.main === module) throw new Error('Run node src/project-tests.cjs');
+
+if (require.main === module) require('./test-loader.cjs').run(module.exports);

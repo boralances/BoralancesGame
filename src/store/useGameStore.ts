@@ -5,6 +5,9 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { detectClientOs, type OsMode } from '@/lib/keymap';
+import type { KeyboardLayoutId } from '@/lib/keyboardLayouts';
+import type { UiLanguage } from '@/lib/i18n';
+import type { BlitzMode, BlitzRun } from '@/lib/blitz';
 import { DAILY_QUESTS, questStatus, type DailySnapshot } from '@/data/dailyQuests';
 import { MAX_SNAPSHOTS, MAX_SNAPSHOT_CHARS, STORE_VERSION, inspectProfile, migrateProfile, profileData, sanitizeProfile } from './persistence';
 
@@ -115,6 +118,15 @@ export interface GameState {
   capstoneStages: Record<string, number[]>;
   capstoneWork: Record<string, CapstoneWork>;
   cpuSymbols: boolean;
+  keyboardLayout: KeyboardLayoutId;
+  uiLanguage: UiLanguage;
+  /** Best Blitz run per mode, with its score second by second for the ghost bar. */
+  blitzRuns: Partial<Record<BlitzMode, BlitzRun>>;
+  /** Best results of small drills, such as aim hits per second. Higher is better. */
+  practiceRecords: Record<string, number>;
+  /** Total misses per character over all typing pages. */
+  typingMisses: Record<string, number>;
+  typingHits: Record<string, number>;
 
   ensureToday: () => void;
   claimDailyQuest: (id: string) => boolean;
@@ -124,6 +136,10 @@ export interface GameState {
   /** Keep what the player built in a stage, merged over earlier stages. */
   saveCapstoneWork: (projectId: string, work: CapstoneWork) => void;
   toggleCpuSymbols: () => void;
+  setKeyboardLayout: (layout: KeyboardLayoutId) => void;
+  setUiLanguage: (language: UiLanguage) => void;
+  recordPractice: (xp: number, gems: number, record?: { key: string; value: number }) => void;
+  recordTypingKeys: (hits: Record<string, number>, misses: Record<string, number>) => void;
 
   detectOsOnce: () => void;
   setOsMode: (os: OsMode) => void;
@@ -178,7 +194,7 @@ export interface GameState {
   ) => { ok: boolean; message: string };
   buyOrEquipSkin: (skin: string, cost: number) => { ok: boolean; message: string };
   claimAchievement: (id: string, gemReward: number) => boolean;
-  recordBlitzScore: (score: number, gemsEarned: number) => void;
+  recordBlitzScore: (score: number, gemsEarned: number, mode?: BlitzMode, run?: BlitzRun) => void;
   toggleAmbientSynth: () => void;
   tickHeartRegen: () => void;
   earnPracticeHeart: () => void;
@@ -297,6 +313,12 @@ function earn(
   };
 }
 
+function addCounts(total: Record<string, number>, more: Record<string, number>): Record<string, number> {
+  const next = { ...total };
+  for (const [key, count] of Object.entries(more)) next[key] = (next[key] ?? 0) + count;
+  return next;
+}
+
 export function getComboMultiplier(combo: number): 1 | 2 | 3 | 5 {
   if (combo >= 10) return 5;
   if (combo >= 6) return 3;
@@ -334,7 +356,7 @@ export const useGameStore = create<GameState>()(
       keyboardTheme: 'midnight',
       switchProfile: 'thock',
       avatarName: 'Creator',
-      avatarIcon: '⚡',
+      avatarIcon: 'bolt',
       zenMode: false,
       writingPageStars: {},
       writingBackspaceAllowed: false,
@@ -379,6 +401,12 @@ export const useGameStore = create<GameState>()(
       capstoneStages: {},
       capstoneWork: {},
       cpuSymbols: true,
+      keyboardLayout: 'ansi',
+      uiLanguage: 'en',
+      blitzRuns: {},
+      practiceRecords: {},
+      typingMisses: {},
+      typingHits: {},
 
       ensureToday: () => {
         const s = get();
@@ -434,6 +462,20 @@ export const useGameStore = create<GameState>()(
       },
 
       toggleCpuSymbols: () => set((s) => ({ cpuSymbols: !s.cpuSymbols })),
+
+      setKeyboardLayout: (keyboardLayout) => set({ keyboardLayout }),
+      setUiLanguage: (uiLanguage) => set({ uiLanguage }),
+
+      recordPractice: (xp, gems, record) =>
+        set((s) => ({
+          ...earn(s, xp, gems),
+          ...(record && {
+            practiceRecords: { ...s.practiceRecords, [record.key]: Math.max(record.value, s.practiceRecords[record.key] ?? 0) },
+          }),
+        })),
+
+      recordTypingKeys: (hits, misses) =>
+        set((s) => ({ typingHits: addCounts(s.typingHits, hits), typingMisses: addCounts(s.typingMisses, misses) })),
 
       detectOsOnce: () => {
         if (get().osInitialized) return;
@@ -719,10 +761,12 @@ export const useGameStore = create<GameState>()(
         return true;
       },
 
-      recordBlitzScore: (score, gemsEarned) =>
+      recordBlitzScore: (score, gemsEarned, mode = 'all', run) =>
         set((s) => ({
           ...earn(s, Math.round(score / 10), gemsEarned),
-          blitzHighScore: Math.max(s.blitzHighScore ?? 0, score),
+          // The high score and its trophy are for 60 second runs. Survival has no clock.
+          blitzHighScore: mode === 'survival' ? s.blitzHighScore : Math.max(s.blitzHighScore ?? 0, score),
+          ...(run && score > (s.blitzRuns[mode]?.score ?? 0) && { blitzRuns: { ...s.blitzRuns, [mode]: run } }),
         })),
 
       toggleAmbientSynth: () =>
@@ -852,6 +896,11 @@ export const useGameStore = create<GameState>()(
           claimedDailyQuestIds: [],
           portfolioSnapshots: [],
           capstoneStages: {},
+          blitzHighScore: 0,
+          blitzRuns: {},
+          practiceRecords: {},
+          typingMisses: {},
+          typingHits: {},
         }),
     }),
     {

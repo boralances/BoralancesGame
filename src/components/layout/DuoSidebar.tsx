@@ -8,6 +8,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { Box, Code2, Music, PenTool, Search, Workflow } from 'lucide-react';
 import { useGameStore, useHydrated, type TrackId } from '@/store/useGameStore';
 import { TRACKS } from '@/data/lessons';
+import { useLabels } from '@/lib/i18n';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { playSecretUnlock, setAmbientSynthPlaying } from '@/lib/audio';
 import { StylizedMascot } from '@/components/brand/StylizedMascot';
@@ -20,6 +21,7 @@ const TRACK_ICONS: Record<TrackId, React.ReactNode> = {
 };
 
 export function DuoSidebar() {
+  const { t } = useLabels();
   const router = useRouter();
   const pathname = usePathname();
   const hydrated = useHydrated();
@@ -97,7 +99,7 @@ export function DuoSidebar() {
                 KeyCraft
               </div>
               <div className="text-[11px] font-mono uppercase tracking-widest text-slate-300 mt-0.5">
-                Studio
+                {t('Studio')}
               </div>
             </Link>
           </div>
@@ -119,7 +121,7 @@ export function DuoSidebar() {
         >
           <span className="flex items-center gap-2">
             <Search className="w-3.5 h-3.5 text-sky-400" />
-            Quick Jump
+            {t('Quick jump')}
           </span>
           <kbd className="px-1.5 py-0.5 rounded bg-black/40 text-[10px] font-mono text-slate-400">
             Ctrl+K
@@ -129,18 +131,18 @@ export function DuoSidebar() {
         {/* Ordered Courses Switcher */}
         <div className="kc-courses">
           <div className="px-2 text-[11px] font-mono font-extrabold uppercase tracking-wider text-slate-300">
-            Courses
+            {t('Courses')}
           </div>
           <div className="space-y-1">
-            {orderedTracks.map((t) => {
-              const active = safeTrack === t.id;
+            {orderedTracks.map(({ id }) => {
+              const active = safeTrack === id;
               return (
                 <button
-                  key={t.id} aria-pressed={active}
+                  key={id} aria-pressed={active}
                   type="button"
                   onClick={(e) => {
                     blurOnClick(e);
-                    setActiveTrack(t.id);
+                    setActiveTrack(id);
                     if (pathname !== '/') router.push('/');
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-semibold border transition ${
@@ -150,8 +152,8 @@ export function DuoSidebar() {
                   }`}
                 >
                   <span className="flex items-center gap-2">
-                    {TRACK_ICONS[t.id]}
-                    <span>{COURSE_LABELS[t.id]}</span>
+                    {TRACK_ICONS[id]}
+                    <span>{t(COURSE_LABELS[id])}</span>
                   </span>
                   {active&&<span className="kc-dot"/>}
                 </button>
@@ -159,10 +161,10 @@ export function DuoSidebar() {
             })}
           </div>
         </div>
-        <nav aria-label="Studio navigation">
+        <nav aria-label={t('Studio navigation')}>
           {studioNavigation(safeTrack).map(({ group, items }, i) => (
             <details key={group} open={i < 2 || items.some((item) => isActivePath(item.id, pathname))}>
-              <summary>{group}</summary>
+              <summary>{t(group)}</summary>
               {items.map((item) => {
                 const active = isActivePath(item.id, pathname);
                 return (
@@ -173,7 +175,7 @@ export function DuoSidebar() {
                     className="flex items-center gap-3 border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white transition"
                   >
                     {item.icon}
-                    <span>{item.label}</span>
+                    <span>{t(item.label)}</span>
                   </Link>
                 );
               })}
@@ -199,10 +201,10 @@ export function DuoSidebar() {
         >
           <span className="flex items-center gap-2">
             <Music className="w-4 h-4 text-violet-300" />
-            Focus audio
+            {t('Focus audio')}
           </span>
           <span className="text-[10px] font-mono uppercase">
-            {safeAmbient ? 'ON' : 'OFF'}
+            {t(safeAmbient ? 'ON' : 'OFF')}
           </span>
         </button>
 

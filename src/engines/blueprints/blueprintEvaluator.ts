@@ -1,3 +1,4 @@
+import { LERP_DEPTH, lerpVector } from './blueprintVm';
 import { playCourse } from './runner';
 import type { Edge } from '@xyflow/react';
 import {
@@ -54,7 +55,8 @@ function resolveDataInput(
   pinKey: string,
   pinType: 'bool' | 'float' | 'string' | 'vector',
   nodes: BlueprintFlowNode[],
-  edges: Edge[],vars:Record<string,string|number|boolean>
+  edges: Edge[],vars:Record<string,string|number|boolean>,
+  alphas:Map<string,number>, depth = 0
 ): string | number | boolean {
   const targetHandle = makeHandleId('in', pinType, pinKey);
   const incoming = edges.find(
@@ -77,12 +79,17 @@ function resolveDataInput(
     return Boolean(srcData.values.value);
   }
   if (srcData.kind === 'float_gt') {
-    const a = Number(resolveDataInput(srcNode.id, 'a', 'float', nodes, edges,vars));
-    const b = Number(resolveDataInput(srcNode.id, 'b', 'float', nodes, edges,vars));
+    const a = Number(resolveDataInput(srcNode.id, 'a', 'float', nodes, edges,vars,alphas));
+    const b = Number(resolveDataInput(srcNode.id, 'b', 'float', nodes, edges,vars,alphas));
     return a > b;
   }
   if (srcData.kind === 'get_actor_location') {
     return String(srcData.values.location ?? '(0, 0, 120)');
+  }
+  if (srcData.kind === 'timeline_lerp') return alphas.get(srcNode.id) ?? 0;
+  if (srcData.kind === 'vector_lerp' && depth < LERP_DEPTH) {
+    const read = (pin: string, type: 'vector' | 'float') => resolveDataInput(srcNode.id, pin, type, nodes, edges, vars, alphas, depth + 1);
+    return lerpVector(String(read('from', 'vector')), String(read('to', 'vector')), Number(read('alpha', 'float')) || 0);
   }
 
   return fallback ?? '';
@@ -122,6 +129,9 @@ export async function executeBlueprintGraph(
   pushLog('info', '[PIE] Starting Blueprint execution from Event BeginPlay...');
 
   const vars:Record<string,string|boolean|number>=Object.create(null), stack:string[]=[],flips=new Set<string>();
+  const alphas = new Map<string, number>();
+  /** Timelines that were started and have not played yet. */
+  const started = new Set<string>();
   let steps = 0;
   const MAX_STEPS = 40;
 
@@ -147,7 +157,7 @@ export async function executeBlueprintGraph(
     pushLog('exec','Visit '+data.kind);
     switch (data.kind) {
       case 'set_var':
-        vars[String(data.values.name)]=resolveDataInput(node.id,'value',data.values.type as 'string'|'bool'|'float',nodes,edges,vars);
+        vars[String(data.values.name)]=resolveDataInput(node.id,'value',data.values.type as 'string'|'bool'|'float',nodes,edges,vars,alphas);
         await runNode(findNextByHandle(node.id,'exec'));break;
       case 'runner_step':
       case 'runner_jump':
@@ -160,7 +170,7 @@ export async function executeBlueprintGraph(
         break;
       }
       case 'branch': {
-        const cond = Boolean(resolveDataInput(node.id, 'condition', 'bool', nodes, edges,vars));
+        const cond = Boolean(resolveDataInput(node.id, 'condition', 'bool', nodes, edges,vars,alphas));
         pushLog('exec', `Branch evaluated Condition = ${cond ? 'TRUE' : 'FALSE'}`);
         await runNode(findNextByHandle(node.id, cond ? 'true' : 'false'));
         break;
@@ -173,7 +183,7 @@ export async function executeBlueprintGraph(
         break;
       }
       case 'delay': {
-        const rawDur = Number(resolveDataInput(node.id, 'duration', 'float', nodes, edges,vars)) || 0.4;
+        const rawDur = Number(resolveDataInput(node.id, 'duration', 'float', nodes, edges,vars,alphas)) || 0.4;
         const ms = Math.max(200, Math.min(1000, Math.round(rawDur * 1000)));
         pushLog('exec', `Delay (${rawDur}s)...`);
         if(!callbacks.fast)await new Promise((r) => setTimeout(r, ms));
@@ -181,21 +191,32 @@ export async function executeBlueprintGraph(
         break;
       }
       case 'print_string': {
-        const msg = String(resolveDataInput(node.id, 'message', 'string', nodes, edges,vars) || 'Hello UE5!');
+        const msg = String(resolveDataInput(node.id, 'message', 'string', nodes, edges,vars,alphas) || 'Hello UE5!');
         pushLog('print', `LogBlueprintUserMessages: ${msg}`);
         await runNode(findNextByHandle(node.id, 'exec'));
         break;
       }
       case 'add_impulse': {
-        const imp = String(resolveDataInput(node.id, 'impulse', 'vector', nodes, edges,vars) || '(0, 0, 500)');
+        const imp = String(resolveDataInput(node.id, 'impulse', 'vector', nodes, edges,vars,alphas) || '(0, 0, 500)');
         pushLog('print', `Applied Physics Impulse ${imp}`);
         await runNode(findNextByHandle(node.id, 'exec'));
         break;
       }
       case 'set_actor_location': {
-        const loc = String(resolveDataInput(node.id, 'location', 'vector', nodes, edges,vars) || '(100, 0, 250)');
+        const loc = String(resolveDataInput(node.id, 'location', 'vector', nodes, edges,vars,alphas) || '(100, 0, 250)');
         pushLog('print', `Actor moved to ${loc}`);
         await runNode(findNextByHandle(node.id, 'exec'));
+        break;
+      }
+      case 'spawn_energy_pulse':
+        pushLog('print', 'Spawned an Energy Pulse');
+        await runNode(findNextByHandle(node.id, 'exec'));
+        break;
+      case 'timeline_lerp': {
+        const seconds = Math.max(0, Number(resolveDataInput(node.id, 'duration', 'float', nodes, edges, vars, alphas)) || 0);
+        pushLog('exec', `Timeline Lerp 0 -> 1 over ${seconds}s`);
+        started.add(node.id);
+        alphas.set(node.id, 0);
         break;
       }
       case 'flip_flop': {
@@ -203,7 +224,7 @@ export async function executeBlueprintGraph(
         break;
       }
       case 'for_loop': {
-        const count = Math.min(5, Math.max(0, Math.round(Number(resolveDataInput(node.id,'lastIndex','float',nodes,edges,vars)))));
+        const count = Math.min(5, Math.max(0, Math.round(Number(resolveDataInput(node.id,'lastIndex','float',nodes,edges,vars,alphas)))));
         for (let i = 0; i <= count; i++) {
           if (callbacks.shouldStop()) break;
           pushLog('exec', `ForLoop Iteration ${i}`);
@@ -219,6 +240,19 @@ export async function executeBlueprintGraph(
   };
 
   await runNode(beginNode);
+  // A timeline plays after the nodes that started it. This run shows only its last Update, at Alpha 1.
+  while (started.size && steps < MAX_STEPS && !callbacks.shouldStop()) {
+    const playing = nodes.filter((node) => started.has(node.id));
+    playing.forEach((node) => started.delete(node.id));
+    for (const node of playing) {
+      // Restarted by a timeline before it in this round.
+      if (started.has(node.id) || callbacks.shouldStop()) continue;
+      alphas.set(node.id, 1);
+      callbacks.onActiveNode(node.id);
+      await runNode(findNextByHandle(node.id, 'update'));
+      if (!started.has(node.id)) await runNode(findNextByHandle(node.id, 'finished'));
+    }
+  }
   callbacks.onActiveNode(null);
   pushLog('info', '[PIE] Execution finished.');
   return logs;

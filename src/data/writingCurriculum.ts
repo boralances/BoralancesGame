@@ -1,3 +1,6 @@
+import { CODE_COURSES } from './codeTyping';
+import { keyForChar, type KeyboardLayoutId } from '@/lib/keyboardLayouts';
+
 export type FingerId =
   | 'left-pinky'
   | 'left-ring'
@@ -14,6 +17,7 @@ export interface FingerMapping {
   label: string;
   keyCode: string;
   needsShift: boolean;
+  needsAltGr: boolean;
 }
 
 const FINGER_LABELS: Record<FingerId, string> = {
@@ -28,98 +32,29 @@ const FINGER_LABELS: Record<FingerId, string> = {
   'right-pinky': 'Right Pinky',
 };
 
-const CHAR_MAP: Record<string, { finger: FingerId; keyCode: string; shift?: boolean }> = {
-  ' ': { finger: 'thumb', keyCode: 'Space' },
-  // Home Row
-  a: { finger: 'left-pinky', keyCode: 'KeyA' },
-  s: { finger: 'left-ring', keyCode: 'KeyS' },
-  d: { finger: 'left-middle', keyCode: 'KeyD' },
-  f: { finger: 'left-index', keyCode: 'KeyF' },
-  g: { finger: 'left-index', keyCode: 'KeyG' },
-  h: { finger: 'right-index', keyCode: 'KeyH' },
-  j: { finger: 'right-index', keyCode: 'KeyJ' },
-  k: { finger: 'right-middle', keyCode: 'KeyK' },
-  l: { finger: 'right-ring', keyCode: 'KeyL' },
-  ';': { finger: 'right-pinky', keyCode: 'Semicolon' },
-  ':': { finger: 'right-pinky', keyCode: 'Semicolon', shift: true },
-  "'": { finger: 'right-pinky', keyCode: 'Quote' },
-  '"': { finger: 'right-pinky', keyCode: 'Quote', shift: true },
-  // Top Row
-  q: { finger: 'left-pinky', keyCode: 'KeyQ' },
-  w: { finger: 'left-ring', keyCode: 'KeyW' },
-  e: { finger: 'left-middle', keyCode: 'KeyE' },
-  r: { finger: 'left-index', keyCode: 'KeyR' },
-  t: { finger: 'left-index', keyCode: 'KeyT' },
-  y: { finger: 'right-index', keyCode: 'KeyY' },
-  u: { finger: 'right-index', keyCode: 'KeyU' },
-  i: { finger: 'right-middle', keyCode: 'KeyI' },
-  o: { finger: 'right-ring', keyCode: 'KeyO' },
-  p: { finger: 'right-pinky', keyCode: 'KeyP' },
-  '[': { finger: 'right-pinky', keyCode: 'BracketLeft' },
-  '{': { finger: 'right-pinky', keyCode: 'BracketLeft', shift: true },
-  ']': { finger: 'right-pinky', keyCode: 'BracketRight' },
-  '}': { finger: 'right-pinky', keyCode: 'BracketRight', shift: true },
-  // Bottom Row
-  z: { finger: 'left-pinky', keyCode: 'KeyZ' },
-  x: { finger: 'left-ring', keyCode: 'KeyX' },
-  c: { finger: 'left-middle', keyCode: 'KeyC' },
-  v: { finger: 'left-index', keyCode: 'KeyV' },
-  b: { finger: 'left-index', keyCode: 'KeyB' },
-  n: { finger: 'right-index', keyCode: 'KeyN' },
-  m: { finger: 'right-index', keyCode: 'KeyM' },
-  ',': { finger: 'right-middle', keyCode: 'Comma' },
-  '<': { finger: 'right-middle', keyCode: 'Comma', shift: true },
-  '.': { finger: 'right-ring', keyCode: 'Period' },
-  '>': { finger: 'right-ring', keyCode: 'Period', shift: true },
-  '/': { finger: 'right-pinky', keyCode: 'Slash' },
-  '?': { finger: 'right-pinky', keyCode: 'Slash', shift: true },
-  // Numbers & Symbols
-  '`': { finger: 'left-pinky', keyCode: 'Backquote' },
-  '1': { finger: 'left-pinky', keyCode: 'Digit1' },
-  '!': { finger: 'left-pinky', keyCode: 'Digit1', shift: true },
-  '2': { finger: 'left-ring', keyCode: 'Digit2' },
-  '@': { finger: 'left-ring', keyCode: 'Digit2', shift: true },
-  '3': { finger: 'left-middle', keyCode: 'Digit3' },
-  '#': { finger: 'left-middle', keyCode: 'Digit3', shift: true },
-  '4': { finger: 'left-index', keyCode: 'Digit4' },
-  $: { finger: 'left-index', keyCode: 'Digit4', shift: true },
-  '5': { finger: 'left-index', keyCode: 'Digit5' },
-  '%': { finger: 'left-index', keyCode: 'Digit5', shift: true },
-  '6': { finger: 'right-index', keyCode: 'Digit6' },
-  '^': { finger: 'right-index', keyCode: 'Digit6', shift: true },
-  '7': { finger: 'right-index', keyCode: 'Digit7' },
-  '&': { finger: 'right-index', keyCode: 'Digit7', shift: true },
-  '8': { finger: 'right-middle', keyCode: 'Digit8' },
-  '*': { finger: 'right-middle', keyCode: 'Digit8', shift: true },
-  '9': { finger: 'right-ring', keyCode: 'Digit9' },
-  '(': { finger: 'right-ring', keyCode: 'Digit9', shift: true },
-  '0': { finger: 'right-pinky', keyCode: 'Digit0' },
-  ')': { finger: 'right-pinky', keyCode: 'Digit0', shift: true },
-  '-': { finger: 'right-pinky', keyCode: 'Minus' },
-  _: { finger: 'right-pinky', keyCode: 'Minus', shift: true },
-  '=': { finger: 'right-pinky', keyCode: 'Equal' },
-  '+': { finger: 'right-pinky', keyCode: 'Equal', shift: true },
+const FINGER_KEYS: Record<FingerId, string> = {
+  'left-pinky': 'Backquote Digit1 KeyQ KeyA KeyZ IntlBackslash',
+  'left-ring': 'Digit2 KeyW KeyS KeyX',
+  'left-middle': 'Digit3 KeyE KeyD KeyC',
+  'left-index': 'Digit4 Digit5 KeyR KeyT KeyF KeyG KeyV KeyB',
+  thumb: 'Space',
+  'right-index': 'Digit6 Digit7 KeyY KeyU KeyH KeyJ KeyN KeyM',
+  'right-middle': 'Digit8 KeyI KeyK Comma',
+  'right-ring': 'Digit9 KeyO KeyL Period',
+  'right-pinky': 'Digit0 Minus Equal KeyP BracketLeft BracketRight Backslash Semicolon Quote Slash Enter',
 };
+const FINGER_BY_CODE = new Map(
+  Object.entries(FINGER_KEYS).flatMap(([finger, codes]) => codes.split(' ').map((code) => [code, finger as FingerId] as const))
+);
 
-export function getFingerForChar(char: string): FingerMapping {
-  const isUpper = /^[A-Z]$/.test(char);
-  const lower = char.toLowerCase();
-  const entry = CHAR_MAP[char] ?? CHAR_MAP[lower];
-  if (!entry) {
-    return {
-      finger: 'right-index',
-      label: FINGER_LABELS['right-index'],
-      keyCode: 'Space',
-      needsShift: false,
-    };
+export function getFingerForChar(char: string, layout: KeyboardLayoutId = 'ansi'): FingerMapping {
+  const key = keyForChar(char, layout);
+  const finger = key && FINGER_BY_CODE.get(key.code);
+  if (!key || !finger) {
+    return { finger: 'right-index', label: FINGER_LABELS['right-index'], keyCode: 'Space', needsShift: false, needsAltGr: false };
   }
-  const needsShift = Boolean(isUpper || entry.shift);
-  return {
-    finger: entry.finger,
-    label: needsShift ? `${FINGER_LABELS[entry.finger]} + Shift` : FINGER_LABELS[entry.finger],
-    keyCode: entry.keyCode,
-    needsShift,
-  };
+  const extra = key.shift ? ' + Shift' : key.altGr ? ' + AltGr' : '';
+  return { finger, label: FINGER_LABELS[finger] + extra, keyCode: key.code, needsShift: key.shift, needsAltGr: key.altGr };
 }
 
 export interface WritingPage {
@@ -147,6 +82,8 @@ export interface WritingPart {
   subtitle: string;
   badge: string;
   isSecret?: boolean;
+  /** Pages are source code: Enter starts a new line and indentation is filled in. */
+  isCode?: boolean;
   chapters: WritingChapterMeta[];
 }
 
@@ -387,6 +324,24 @@ export const WRITING_PARTS: WritingPart[] = PART_SEEDS.map((part, pIdx) => ({
   }),
 }));
 
+/** The code pages. Kept apart from WRITING_PARTS, which make up the typing path. */
+export const CODE_FLOW: WritingPart = {
+  partNumber: 10,
+  title: 'Developer Code Flow',
+  subtitle: 'Type real programs, from one line to a whole function.',
+  badge: 'Code typing',
+  isCode: true,
+  chapters: CODE_COURSES.map((course, i) => ({
+    id: course.id,
+    partNumber: 10,
+    chapterNumber: i + 1,
+    title: course.language,
+    focusKeys: course.focusKeys,
+    targetWpm: course.targetWpm,
+    pageCount: course.pages.length,
+  })),
+};
+
 export const ALL_WRITING_CHAPTERS: WritingChapterMeta[] = WRITING_PARTS.flatMap(
   (p) => p.chapters
 );
@@ -430,6 +385,15 @@ export function getWritingChapter(chapterId: string): {
   chapter: WritingChapterMeta;
   pages: WritingPage[];
 } | null {
+  const course = CODE_COURSES.find((c) => c.id === chapterId);
+  if (course) {
+    return {
+      part: CODE_FLOW,
+      chapter: CODE_FLOW.chapters.find((c) => c.id === chapterId)!,
+      pages: course.pages.map(([title, text], i) => ({ pageNumber: i + 1, title, text, targetWpm: course.targetWpm + i * 2 })),
+    };
+  }
+
   const found = CHAPTER_LOOKUP.get(chapterId);
   if (!found) return null;
 

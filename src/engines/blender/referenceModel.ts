@@ -4,6 +4,13 @@ import { FILE_LIMITS, SceneFileError } from './sceneFile';
 /** Longest side of an opened model in metres, so a millimetre CAD part and a city both fit the grid. */
 const FIT_SIZE = 3;
 
+/** A loaded file before it becomes an editable part or a reference. */
+export interface LoadedModel {
+  root: THREE.Object3D;
+  triangles: number;
+  dispose: () => void;
+}
+
 export interface ReferenceModel {
   object: THREE.Group;
   triangles: number;
@@ -20,7 +27,7 @@ function disposeTree(root: THREE.Object3D) {
     mesh.geometry.dispose();
     for (const material of materialsOf(mesh)) {
       for (const value of Object.values(material)) {
-        if (!(value instanceof THREE.Texture)) continue;
+        if (!value?.isTexture) continue;
         // GLTFLoader decodes images to ImageBitmaps, which hold memory until closed.
         const image = value.image as { close?: () => void } | null;
         image?.close?.();
@@ -33,12 +40,12 @@ function disposeTree(root: THREE.Object3D) {
 
 function trianglesIn(mesh: THREE.Mesh): number {
   const { index, attributes } = mesh.geometry;
-  const instances = mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+  const instances = 'isInstancedMesh' in mesh ? (mesh as THREE.InstancedMesh).count : 1;
   return ((index?.count ?? attributes.position?.count ?? 0) / 3) * instances;
 }
 
 /** Loads a checked glTF as still geometry: no lights, cameras, animation or network requests. */
-export async function loadReferenceModel(bytes: ArrayBuffer): Promise<ReferenceModel> {
+export async function loadModel(bytes: ArrayBuffer): Promise<LoadedModel> {
   const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((url) => {
@@ -59,9 +66,10 @@ export async function loadReferenceModel(bytes: ArrayBuffer): Promise<ReferenceM
   let triangles = 0;
   root.updateMatrixWorld(true);
   root.traverse((node) => {
-    if (node instanceof THREE.Light || node instanceof THREE.Camera) extras.push(node);
-    if (node instanceof THREE.Mesh) {
-      triangles += trianglesIn(node);
+    // Flags instead of instanceof: in Node the loader has its own copy of three.js.
+    if ('isLight' in node || 'isCamera' in node) extras.push(node);
+    if ('isMesh' in node) {
+      triangles += trianglesIn(node as THREE.Mesh);
       node.castShadow = true;
       node.receiveShadow = true;
     }
@@ -69,11 +77,7 @@ export async function loadReferenceModel(bytes: ArrayBuffer): Promise<ReferenceM
     node.raycast = () => {};
   });
   extras.forEach((node) => node.removeFromParent());
-
-  const bounds = new THREE.Box3().setFromObject(root);
-  const size = bounds.getSize(new THREE.Vector3());
-  const longest = Math.max(size.x, size.y, size.z);
-  if (!triangles || triangles > FILE_LIMITS.triangles || !Number.isFinite(longest) || longest <= 0) {
+  if (!triangles || triangles > FILE_LIMITS.triangles) {
     disposeTree(root);
     throw new SceneFileError(
       triangles > FILE_LIMITS.triangles
@@ -81,13 +85,22 @@ export async function loadReferenceModel(bytes: ArrayBuffer): Promise<ReferenceM
         : 'This file has no visible geometry.'
     );
   }
+  return { root, triangles: Math.round(triangles), dispose: () => disposeTree(root) };
+}
+
+/** Shows a model that is too detailed to edit, fitted to the grid. */
+export function toReference({ root, triangles, dispose }: LoadedModel): ReferenceModel {
+  const bounds = new THREE.Box3().setFromObject(root);
+  const size = bounds.getSize(new THREE.Vector3());
+  const longest = Math.max(size.x, size.y, size.z);
+  if (!Number.isFinite(longest) || longest <= 0) throw new SceneFileError('This file has no visible geometry.');
   const scale = FIT_SIZE / longest;
   const center = bounds.getCenter(new THREE.Vector3());
   const object = new THREE.Group();
   object.scale.setScalar(scale);
   object.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
   object.add(root);
-  return { object, triangles: Math.round(triangles), width: size.x * scale, dispose: () => disposeTree(root) };
+  return { object, triangles, width: size.x * scale, dispose };
 }
 
 /** Shows the model in the viewport's shading mode. Returns a function that puts its materials back. */

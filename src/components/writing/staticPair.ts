@@ -1,5 +1,6 @@
 import {compactSDP,expandSDP} from './compactSDP';
 import type {Tip} from './fingers';
+import {wireChannel,type ChannelOptions} from './tipChannel';
 
 // The URL fragment stays in the browser. It contains the offer, never camera frames.
 export async function packSDP(sdp:string){
@@ -19,12 +20,13 @@ export async function unpackSDP(code:string){
  return sdp;
 }
 
-export function staticPair(offer:string|null,share:(code:string)=>void,status:(s:string)=>void,receive?:(tips:Tip[])=>void){
+export function staticPair(offer:string|null,share:(code:string)=>void,status:(s:string)=>void,options:ChannelOptions={}){
  const peer=new RTCPeerConnection({iceServers:[]});
- let channel:RTCDataChannel|undefined,closed=false;
+ let channel:RTCDataChannel|undefined,closed=false,unwire=()=>{};
  const timer=setTimeout(()=>fail('Pairing expired. Start again on the same Wi-Fi.'),180000);
  function close(){
    closed=true;
+   unwire();
    clearTimeout(timer);
    channel?.close();
    peer.close();
@@ -37,13 +39,7 @@ export function staticPair(offer:string|null,share:(code:string)=>void,status:(s
    channel=ch;
    ch.onopen=()=>{clearTimeout(timer);share('');status('Connected')};
    ch.onclose=()=>fail('Disconnected. Pair again.');
-   ch.onmessage=({data})=>{
-     if(!receive||typeof data!=='string'||data.length>3000)return;
-     try{
-       const tips=JSON.parse(data);
-       if(Array.isArray(tips)&&tips.length<=10&&tips.every(t=>Number.isFinite(t.x)&&Number.isFinite(t.y)&&/^(thumb|(left|right)-(index|middle|ring|pinky))$/.test(t.finger)))receive(tips);
-     }catch{}
-   };
+   unwire=wireChannel(ch,options);
  }
  peer.onconnectionstatechange=()=>{
    if(peer.connectionState==='failed')fail('Connection failed. Use the same Wi-Fi without client isolation.');

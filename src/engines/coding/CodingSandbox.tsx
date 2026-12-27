@@ -3,14 +3,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react';
 import type * as MonacoTypes from 'monaco-editor';
-import { Code2, GitCompare, RotateCcw } from 'lucide-react';
+import { Bug, Code2, GitCompare, RotateCcw } from 'lucide-react';
 import type { CodingEditorState, CodingInitialFile } from './types';
 import {LanguageLogo} from '@/components/icons/LanguageLogo';
 import RunLab, { type RunLabHandle } from './RunLab';
 import { jumpTo, setRunMarkers } from '@/components/ide/markers';
 import type { Diagnostic } from '@/lib/diagnostics';
 import { CompareEditor } from '@/components/ide/CompareEditor';
+import { DebugPanel, DebugStyles } from '@/components/ide/DebugPanel';
+import { useDebugger } from '@/components/ide/useDebugger';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
+import { useWorkspaceAccess } from '@/lib/creations';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 
 loader.config({paths:{vs:'/monaco'}});
@@ -52,6 +55,7 @@ export default function CodingSandbox({
   const startCode = file.startCode ?? file.code;
   const [buffer,setBuffer] = useState(startCode);
   const [comparing, setComparing] = useState(false);
+  const [mounted, setMounted] = useState(false);
   // Keyed on the content, so a parent that rebuilds an equal file object keeps the user's code.
   useEffect(() => {
     setBuffer(startCode);
@@ -66,6 +70,8 @@ export default function CodingSandbox({
     const model = editorRef.current?.getModel();
     if (monacoRef.current && model) setRunMarkers(monacoRef.current, model, items);
   }, []);
+  // Lessons keep their own run and check flow, so only the free sandbox has the debugger.
+  const debug = useDebugger({ id: file.filename, language: initialFile ? '' : file.language, code: buffer, stdin: file.stdin });
   const [cursorInfo, setCursorInfo] = useState({ line: file.initialCursorLine, col: 1, selections: 1 });
   const [lastKeyBadge, setLastKeyBadge] = useState<string | null>(null);
   const onStateChangeRef = useRef(onStateChange);
@@ -132,6 +138,8 @@ export default function CodingSandbox({
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
+    setMounted(true);
+    debug.attach(editor, monaco);
     editor.onDidDispose(() => {
       if (editorRef.current === editor) editorRef.current = null;
     });
@@ -182,6 +190,17 @@ export default function CodingSandbox({
     editor.focus();
   }, [file.filename, startCode, file.initialCursorLine, file.initialCursorColumn, resetSignal]);
 
+  useWorkspaceAccess('coding', initialFile || !mounted ? null : {
+    read: () => editorRef.current?.getValue() ?? buffer,
+    open: (data) => {
+      const model = editorRef.current?.getModel();
+      if (typeof data !== 'string' || !model) throw new Error('This creation is not code.');
+      setComparing(false);
+      // An edit, not setValue, so Ctrl+Z brings the previous code back.
+      model.pushEditOperations([], [{ range: model.getFullModelRange(), text: data }], () => null);
+    },
+  });
+
   const toggleCompare = () => {
     if (comparing) requestAnimationFrame(() => editorRef.current?.focus());
     setComparing(!comparing);
@@ -211,11 +230,14 @@ export default function CodingSandbox({
 
   /** Capture phase, so Monaco does not also insert a line. F5 still reloads when focus is elsewhere. */
   const handleRunKeys = (e: React.KeyboardEvent) => {
+    if (debug.handleKey(e, cursorInfo.line)) return;
     const wanted = e.key === 'F5' ? !e.ctrlKey && !e.metaKey && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
     if (!wanted || !lab.current) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!e.repeat) lab.current.run();
+    if (e.repeat) return;
+    debug.stop();
+    lab.current.run();
   };
 
   return (
@@ -245,6 +267,27 @@ export default function CodingSandbox({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          {debug.available && (
+            <button
+              type="button"
+              aria-pressed={debug.active}
+              title="Run line by line and watch the variables. F9 sets a breakpoint."
+              onClick={(e) => {
+                blurOnClick(e);
+                setComparing(false);
+                if (debug.active) debug.stop();
+                else void debug.start();
+              }}
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono border transition ${
+                debug.active
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+              }`}
+            >
+              <Bug className="w-3 h-3" aria-hidden="true" />
+              {debug.active ? 'Stop Debug' : 'Step Debug'}
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={comparing}
@@ -336,7 +379,10 @@ export default function CodingSandbox({
         </div>
       </div>
 
-      {live&&<RunLab key={file.filename+'\n'+startCode} file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")} ref={lab} onDiagnostics={showDiagnostics} onJump={handleJump}/>}
+      {/* A phone has no room for the run bar next to the debugger. */}
+      {live&&<div className={debug.active?'hidden lg:contents':'contents'}>
+        <RunLab key={file.filename+'\n'+startCode} file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")} ref={lab} onDiagnostics={showDiagnostics} onJump={handleJump}/>
+      </div>}
       {results && <div className="border-b border-white/10 bg-slate-900 p-3">
         <div className="text-xs font-bold text-cyan-200 mb-2">Function tests · {results.filter(r=>r.value===r.expected).length} / {results.length} passed</div>
         <div className="flex flex-wrap gap-2">
@@ -346,8 +392,10 @@ export default function CodingSandbox({
           </span>)}
         </div>
       </div>}
+      {debug.notice && <p role="status" className="shrink-0 px-3 py-1 bg-amber-950 border-b border-amber-400/30 text-[11px] text-amber-100">{debug.notice}</p>}
        {/* Real Monaco Editor */}
-      <div data-guide="editor" className="flex-1 min-h-0 relative">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+      <div data-guide="editor" className="flex-1 min-h-0 min-w-0 relative">
         {/* The editor stays mounted under the diff: validation, cursor and undo all live in it. */}
         {comparing && (
           <div className="absolute inset-0 z-10">
@@ -382,11 +430,25 @@ export default function CodingSandbox({
             smoothScrolling: true,
             tabSize: file.language==='python'?4:2,
             detectIndentation:false,
+            ...(debug.available && { glyphMargin: true }),
           }}
         />
         </div>
       </div>
+      {debug.active && (
+        <div className="flex-[2] min-h-0 lg:flex-none lg:w-[400px] border-t lg:border-t-0 lg:border-l border-white/10">
+          <DebugPanel
+            debug={debug}
+            language={file.language}
+            code={buffer}
+            cursorLine={cursorInfo.line}
+            onJump={(line) => handleJump({ line, column: 1, message: '', hint: '' })}
+          />
+        </div>
+      )}
+      </div>
 
+      {debug.available && <DebugStyles />}
       {/* VS Code Bottom Status Bar */}
       <div className="flex items-center justify-between px-3 py-1 bg-emerald-950/50 border-t border-emerald-400/20 text-[11px] font-mono text-emerald-200 select-none">
         <div className="flex items-center gap-4">

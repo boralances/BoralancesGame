@@ -9,15 +9,17 @@ import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { StylizedMascot } from '@/components/brand/StylizedMascot';
 import { COURSE_LABELS, isActivePath, studioNavigation } from '@/data/navigation';
+import { useLabels } from '@/lib/i18n';
 import { getStudioRank } from '@/data/ranks';
 
 const OPEN_EVENT = 'open-studio-nav';
 
 export function MobileNavTrigger() {
+  const { t } = useLabels();
   return (
     <button
       type="button"
-      aria-label="Open studio navigation"
+      aria-label={t('Open studio navigation')}
       aria-haspopup="dialog"
       onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
       className="lg:hidden shrink-0 size-10 rounded-xl bg-cyan-300 text-slate-950 flex items-center justify-center"
@@ -59,6 +61,7 @@ export function MobileNavDrawer() {
 
 function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }) {
   const router = useRouter();
+  const { t } = useLabels();
   const hydrated = useHydrated();
   const s = useGameStore();
   const ref = useDialogFocus<HTMLDivElement>(true, onClose);
@@ -73,7 +76,7 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-label="Studio navigation"
+        aria-label={t('Studio navigation')}
         className="kc-drawer absolute inset-y-0 left-0 w-[min(88vw,340px)] overflow-y-auto overscroll-contain bg-[#0f1625] border-r border-white/15 p-4 space-y-5"
       >
         <div className="flex items-center gap-3">
@@ -82,7 +85,7 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
             <div className="font-extrabold text-white truncate">{s.avatarName}</div>
             <div className="text-xs text-slate-300">{rank.title}</div>
           </div>
-          <button type="button" aria-label="Close navigation" onClick={onClose} className="studio-tool size-10 flex items-center justify-center">
+          <button type="button" aria-label={t('Close navigation')} onClick={onClose} className="studio-tool size-10 flex items-center justify-center">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -100,7 +103,7 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
           {hydrated && <HeartsPill compact />}
         </div>
 
-        <section aria-label="Courses" className="grid grid-cols-2 gap-2">
+        <section aria-label={t('Courses')} className="grid grid-cols-2 gap-2">
           {order.map((track) => (
             <button
               key={track}
@@ -113,15 +116,15 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
               }}
               className="flex items-center gap-2 min-h-11 px-3 rounded-xl border border-white/10 text-[13px] font-semibold text-slate-200 aria-pressed:bg-[#223247] aria-pressed:border-cyan-300/40"
             >
-              {TRACK_ICONS[track]} {COURSE_LABELS[track]}
+              {TRACK_ICONS[track]} {t(COURSE_LABELS[track])}
             </button>
           ))}
         </section>
 
-        <nav aria-label="Studio navigation" className="space-y-4">
+        <nav aria-label={t('Studio navigation')} className="space-y-4">
           {studioNavigation(s.activeTrack).map(({ group, items }) => (
             <div key={group}>
-              <h2 className="px-1 pb-1 text-xs font-bold text-slate-400">{group}</h2>
+              <h2 className="px-1 pb-1 text-xs font-bold text-slate-400">{t(group)}</h2>
               {items.map((item) => {
                 const active = isActivePath(item.id, pathname);
                 return (
@@ -132,7 +135,7 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
                     onClick={onClose}
                     className="flex items-center gap-3 min-h-11 px-3 rounded-xl text-sm font-semibold text-slate-200 aria-[current=page]:bg-[#173337] aria-[current=page]:text-[#9df3d9]"
                   >
-                    {item.icon} {item.label}
+                    {item.icon} {t(item.label)}
                   </Link>
                 );
               })}
@@ -140,15 +143,15 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
           ))}
         </nav>
 
-        <section aria-label="Preferences" className="grid grid-cols-3 gap-2 pt-4 border-t border-white/10 text-xs font-semibold">
+        <section aria-label={t('Preferences')} className="grid grid-cols-3 gap-2 pt-4 border-t border-white/10 text-xs font-semibold">
           <button type="button" className="studio-tool min-h-11" onClick={() => s.setOsMode(mac ? 'windows' : 'mac')}>
-            Keys: {mac ? '⌘' : 'Ctrl'}
+            {t('Keys')}: {mac ? '⌘' : 'Ctrl'}
           </button>
           <button type="button" className="studio-tool min-h-11 flex items-center justify-center gap-1.5" aria-pressed={s.soundEnabled} onClick={s.toggleSound}>
-            {s.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />} Sound
+            {s.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />} {t('Sound')}
           </button>
           <button type="button" className="studio-tool min-h-11 flex items-center justify-center gap-1.5" aria-pressed={s.ambientSynthEnabled} onClick={s.toggleAmbientSynth}>
-            <Music className="w-4 h-4" /> Focus
+            <Music className="w-4 h-4" /> {t('Focus')}
           </button>
         </section>
       </div>

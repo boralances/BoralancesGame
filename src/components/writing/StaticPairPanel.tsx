@@ -3,8 +3,10 @@ import {QRCodeSVG} from 'qrcode.react';
 import jsQR from 'jsqr';
 import {staticPair} from './staticPair';
 import type {Tip} from './fingers';
+import type {LinkInfo} from './tipChannel';
+import type {KeyboardLayoutId} from '@/lib/keyboardLayouts';
 
-export function StaticPairPanel({receive}:{receive:(tips:Tip[])=>void}){
+export function StaticPairPanel({receive,layout,onInfo}:{receive:(tips:Tip[])=>void;layout:KeyboardLayoutId;onInfo:(info:LinkInfo)=>void}){
  const [offer,setOffer]=useState('');
  const [attempt,retry]=useState(0);
  const [copied,copy]=useState(false);
@@ -24,16 +26,18 @@ export function StaticPairPanel({receive}:{receive:(tips:Tip[])=>void}){
  const video=useRef<HTMLVideoElement>(null);
  const emit=useRef(receive);
  emit.current=receive;
+ const tell=useRef(onInfo);
+ tell.current=onInfo;
  useEffect(()=>{
    scan(false);copy(false);setOffer('');status('Preparing a new code...');
    const pair=staticPair(null,code=>{
      setOffer(code);
      if(code)status('1. Scan this code with your phone on the same Wi-Fi. Keep both pages open.');
      else scan(false);
-   },msg=>{status(msg);if(msg!=='Connected')emit.current([])},tips=>emit.current(tips));
+   },msg=>{status(msg);if(msg!=='Connected')emit.current([])},{receive:tips=>emit.current(tips),layout,onInfo:info=>tell.current(info)});
    link.current=pair;
    return pair.close;
- },[attempt]);
+ },[attempt,layout]);
  async function answer(value:string){
    scan(false);
    try{

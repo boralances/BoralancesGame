@@ -1,7 +1,9 @@
 'use client';
 
 import React from 'react';
-import { KEYBOARD_ROWS_75 } from '@/components/keyboard/keyboardLayout';
+import { keyboardRows } from '@/components/keyboard/keyboardLayout';
+import type { KeyboardLayoutId } from '@/lib/keyboardLayouts';
+import { useLabels } from '@/lib/i18n';
 import type { FingerId, FingerMapping } from '@/data/writingCurriculum';
 
 interface FingerHandsGuideProps {
@@ -9,6 +11,7 @@ interface FingerHandsGuideProps {
   mapping: FingerMapping | null;
   pressedCode: string | null;
   errorCode: string | null;
+  layout: KeyboardLayoutId;
 }
 
 function HandSvg({
@@ -117,11 +120,14 @@ export function FingerHandsGuide({
   mapping,
   pressedCode,
   errorCode,
+  layout,
 }: FingerHandsGuideProps) {
+  const { t } = useLabels();
   // Show rows 1..5 (number row through spacebar) for clean touch-typing focus
-  const rows = KEYBOARD_ROWS_75.slice(1);
+  const rows = keyboardRows(layout).slice(1);
   const targetCode = mapping?.keyCode ?? null;
   const needsShift = Boolean(mapping?.needsShift);
+  const needsAltGr = Boolean(mapping?.needsAltGr);
 
   return (
     <div className="liquid-glass rounded-3xl p-3 sm:p-4 space-y-2.5">
@@ -138,7 +144,8 @@ export function FingerHandsGuide({
               {row.map((key) => {
                 const isTarget = key.code === targetCode;
                 const isShiftTarget =
-                  needsShift && (key.code === 'ShiftLeft' || key.code === 'ShiftRight');
+                  (needsShift && (key.code === 'ShiftLeft' || key.code === 'ShiftRight')) ||
+                  (needsAltGr && key.code === 'AltRight');
                 const isPressed = key.code === pressedCode;
                 const isErr = key.code === errorCode;
                 const isHomeAnchor = key.code === 'KeyF' || key.code === 'KeyJ';
@@ -162,7 +169,9 @@ export function FingerHandsGuide({
                     style={{ flex: key.width ?? 1 }}
                     className={`relative h-8 sm:h-9 rounded-lg border border-b-[3px] flex items-center justify-center font-mono text-[11px] sm:text-xs transition-colors ${cls}`}
                   >
-                    <span className="truncate px-0.5">{key.winLabel}</span>
+                    <span className="truncate px-0.5">{key.code === 'AltRight' && layout === 'turkish-q' ? 'AltGr' : key.winLabel}</span>
+                    {key.shiftLabel && <span className="hidden sm:block absolute top-0.5 left-1 text-[8px] leading-none opacity-70">{key.shiftLabel}</span>}
+                    {key.altGrLabel && <span className="hidden sm:block absolute bottom-0.5 right-1 text-[8px] leading-none opacity-70">{key.altGrLabel}</span>}
                     {isHomeAnchor && (
                       <span className="absolute bottom-1 w-2.5 h-[2px] rounded-full bg-current opacity-70" />
                     )}
@@ -184,12 +193,12 @@ export function FingerHandsGuide({
         {nextChar && mapping ? (
           <span>
             <kbd className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-100 mr-2">
-              {nextChar === ' ' ? 'Space' : nextChar}
+              {nextChar === ' ' ? t('Space') : nextChar === '\n' ? 'Enter' : nextChar}
             </kbd>
-            → {mapping.label}
+            → {t(mapping.label)}
           </span>
         ) : (
-          <span className="text-emerald-300">Page Complete! Press Enter or click Next Page →</span>
+          <span className="text-emerald-300">{t('Page complete. Press Enter for the next page.')}</span>
         )}
       </div>
     </div>

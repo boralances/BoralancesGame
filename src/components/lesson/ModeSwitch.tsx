@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useLabels } from '@/lib/i18n';
 
 export type LessonMode = 'guided' | 'studio';
 
@@ -15,12 +16,13 @@ export function ModeSwitch({ mode, onChange, detailed, className = '' }: {
   detailed?: boolean;
   className?: string;
 }) {
+  const { t } = useLabels();
   return (
     <div role="group" aria-label="Lesson mode" className={`mode-switch ${className}`} data-detailed={detailed}>
       {MODES.map(({ id, label, note }) => (
         <button key={id} type="button" aria-pressed={mode === id} onClick={() => mode !== id && onChange(id)}>
-          <strong>{label}</strong>
-          {detailed && <span>{note}</span>}
+          <strong>{t(label)}</strong>
+          {detailed && <span>{t(note)}</span>}
         </button>
       ))}
     </div>

@@ -23,6 +23,10 @@ const art:Record<string,[string,string,string,string]>={
  portal:['#c084fc','M12 1a9 11 0 1 0 .01 0Z','M12 5a5 7 0 1 0 .01 0Z','M12 9v6'],
  freeze:['#7dd3fc','M12 1l9 5.5v11L12 23l-9-5.5v-11Z','M12 4l5 3-5 3-5-3Z','M12 8v10M8 10.5l8 5M16 10.5l-8 5'],
  sword:['#cbd5e1','M21 2l-1 6-9 9-4-4 9-9Z','M19.5 3.500l-1 3-7.500 7.500-1-1Z','M5 12l7 7M8 16l-5 5'],
+ rocket:['#f472b6','M12 1q6 5 5 12l3 4-1 4-4-2H9l-4 2-1-4 3-4Q6 6 12 1Z','M12 4q3 4 2 9h-4Q9 8 12 4Z','M12 8v.1M10 22h4'],
+ pad:['#818cf8','M6 6h12q5 1 5 9 0 5-3 5-2 0-4-4H8q-2 4-4 4-3 0-3-5 0-8 5-9Z','M5 8h14l1 5H4Z','M8 8.500v4M6 10.500h4M15 9.500v.1M18 11.500v.1'],
+ palette:['#f59e0b','M12 2a10 10 0 1 0 1 20q3-1 1-4-1-3 3-3h3q2 0 2-4Q21 2 12 2Z','M12 4Q5 4 4 11q8-1 12-5Z','M7 12v.1M9 7.500v.1M14 6.500v.1M18 10v.1'],
+ quill:['#2dd4bf','M21 2Q7 3 6 16l-4 6 6-4Q20 17 21 2Z','M18 5Q10 7 9 14q7-1 9-9Z','M4 20L15 9'],
  switch:['#34d399','M7 5h10a7 7 0 0 1 0 14H7A7 7 0 0 1 7 5Z','M16 8a4 4 0 1 0 .01 0Z','']
 };
 const alias:Record<string,string>={ '🌀':'portal','🔘':'switch','🔍':'scan','🌃':'neon','🌆':'neon','🌌':'neon','🦉':'owl','🤖':'bot','🐉':'dragon','🐱‍🚀':'cat','🧙‍♂️':'mage','💎':'gem','❤':'heart','❤️':'heart','🔥':'fire','⚡':'bolt','🏆':'trophy','💀':'skull','☀️':'sun','🌅':'sunset','🌙':'moon','🦘':'jump','🧊':'freeze','💥':'fire','💔':'heart','🧙':'mage','🦊':'cat','🚀':'jump','🎮':'bot','🎨':'portal','✍️':'job','🛡️':'heart','⚔️':'sword','👻':'mage','💡':'sun','♾️':'switch','🗝️':'job','⚑':'job'};

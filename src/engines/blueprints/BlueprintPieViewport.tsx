@@ -5,9 +5,12 @@ import { Canvas } from '@react-three/fiber';
 import { Maximize2, Minimize2, PanelBottom, PanelRight, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
 import { useGameStore } from '@/store/useGameStore';
 import type { BlueprintDocument } from './blueprintFile';
+import type { BlueprintNodeKind } from './types';
 import { createBlueprintVm, type BlueprintVm } from './blueprintVm';
-import { playGemCollect, playHeroJump, playHeroLand } from '@/lib/audio';
-import { CRYSTALS, reachCrystals } from './pieArena';
+import { playError, playGemCollect, playHeroJump, playHeroLand, playLessonComplete, playPieWhoosh, playToggleLatch } from '@/lib/audio';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { GraphIndex, inputLabel } from './documentParts';
+import { ARENAS, PieArena, arenaPreset, type ArenaEvents, type ArenaId } from './pieArena';
 import { PieScene } from './PieScene';
 import { PieWorld } from './pieWorld';
 
@@ -23,6 +26,10 @@ interface BlueprintPieViewportProps {
   suspended: boolean;
   /** True in lessons, which this view never checks. */
   graded: boolean;
+  arena: ArenaId;
+  onArenaChange: (arena: ArenaId) => void;
+  /** Replaces the graph with the arena's example and plays it. Missing in lessons. */
+  onLoadExample?: () => void;
   /** The element holding the graph whose wires light up. */
   graphRef: React.RefObject<HTMLElement | null>;
   dock: PieDock;
@@ -35,7 +42,7 @@ interface BlueprintPieViewportProps {
 type Status = 'stopped' | 'playing' | 'paused' | 'error';
 
 interface InputBinding {
-  kind: string;
+  kind: BlueprintNodeKind;
   label: string;
   hint: string;
   codes: string[];
@@ -58,6 +65,9 @@ const PULSE_SECONDS = 0.3;
 /** Floor hits slower than this, in cm/s, make no sound. */
 const SOFT_LANDING = 160;
 const READOUT_SECONDS = 0.1;
+/** A graph that fires on every Tick would otherwise buzz. */
+const SHOT_SOUND_SECONDS = 0.09;
+const SILENT: ArenaEvents = { overlap() {}, note() {} };
 
 const STATUS_TEXT: Record<Status, string> = {
   stopped: 'Stopped',
@@ -150,6 +160,9 @@ export default function BlueprintPieViewport({
   startSignal,
   suspended,
   graded,
+  arena: arenaId,
+  onArenaChange,
+  onLoadExample,
   graphRef,
   dock,
   expanded,
@@ -157,7 +170,8 @@ export default function BlueprintPieViewport({
   onExpandedChange,
   onClose,
 }: BlueprintPieViewportProps) {
-  const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const reducedMotion = useReducedMotion();
+  const preset = arenaPreset(arenaId);
   const [status, setStatus] = useState<Status>('stopped');
   const [error, setError] = useState('');
   const [playedKey, setPlayedKey] = useState('');
@@ -169,13 +183,21 @@ export default function BlueprintPieViewport({
   const variablesRef = useRef<HTMLDivElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
 
-  const world = useRef(new PieWorld());
+  const resultRef = useRef<HTMLDivElement>(null);
+  const resultTextRef = useRef<HTMLElement>(null);
+
+  const [firstGame] = useState(() => {
+    const actor = new PieWorld();
+    return { actor, arena: new PieArena(arenaId, actor, SILENT) };
+  });
+  const world = useRef(firstGame.actor);
+  const arena = useRef(firstGame.arena);
   const vm = useRef<BlueprintVm | null>(null);
   const statusRef = useRef<Status>('stopped');
   const held = useRef(new Set<string>());
   /** Keys let go during a pause. The graph hears about them when play goes on. */
   const lateReleases = useRef(new Set<string>());
-  const taken = useRef(new Set<number>());
+  const lastShot = useRef(-1);
   const readoutAge = useRef(0);
   const pausedByTab = useRef(false);
   const [pulses] = useState(() => new GraphPulses(() => graphRef.current));
@@ -189,7 +211,8 @@ export default function BlueprintPieViewport({
   const writeReadout = useCallback(() => {
     if (!readoutRef.current) return;
     const [x, y, z] = world.current.position.map((value) => Math.round(value) || 0);
-    readoutRef.current.textContent = `X ${x}  Y ${y}  Z ${z}  Crystals ${taken.current.size}/${CRYSTALS.length}`;
+    const { hud, preset: played } = arena.current;
+    readoutRef.current.textContent = `X ${x}  Y ${y}  Z ${z}${played.id === 'free' ? '  ' : '\n'}${hud}`;
   }, []);
 
   const halt = useCallback(
@@ -210,17 +233,36 @@ export default function BlueprintPieViewport({
     messages.clear();
     variablesRef.current?.replaceChildren();
     world.current = new PieWorld();
-    taken.current.clear();
+    arena.current = new PieArena(arenaId, world.current, SILENT);
+    lastShot.current = -1;
+    if (resultRef.current) resultRef.current.hidden = true;
     writeReadout();
     setSnapKey((key) => key + 1);
-  }, [halt, messages, writeReadout]);
+  }, [arenaId, halt, messages, writeReadout]);
 
   const start = useCallback(() => {
     stop();
-    const actor = new PieWorld(
-      reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    );
+    const actor = new PieWorld(reducedMotion);
     world.current = actor;
+    const game = new PieArena(arenaId, actor, {
+      overlap: (tag) => vm.current?.overlap(tag),
+      note: (note) => {
+        const sound = useGameStore.getState().soundEnabled;
+        if (note === 'crystal') playGemCollect(sound);
+        else if (note === 'target') playToggleLatch(sound);
+        else if (note === 'won') playLessonComplete(sound);
+        else playError(sound);
+        if (note === 'fell') messages.print('You fell. Back to the start.');
+        if (note === 'hit') messages.print('A drone hit you.');
+        // This runs inside the frame loop, so it writes to the page instead of setting state.
+        if ((note === 'won' || note === 'lost') && resultRef.current && resultTextRef.current) {
+          resultTextRef.current.textContent = note === 'won' ? 'You won!' : 'No lives left.';
+          resultRef.current.hidden = false;
+        }
+        writeReadout();
+      },
+    });
+    arena.current = game;
     const variableRows = new Map<string, HTMLElement>();
     const showVariable = (name: string, value: string | number | boolean) => {
       let row = variableRows.get(name);
@@ -245,6 +287,12 @@ export default function BlueprintPieViewport({
       onAction: (kind) => {
         if (!actor.runCourseAction(kind)) messages.print('Picked up a crystal');
       },
+      spawnPulse: () => {
+        game.spawnPulse();
+        if (lastShot.current >= 0 && game.time - lastShot.current < SHOT_SOUND_SECONDS) return;
+        lastShot.current = game.time;
+        playPieWhoosh(useGameStore.getState().soundEnabled);
+      },
       onError: (message) => {
         setError(message);
         halt('error');
@@ -255,7 +303,7 @@ export default function BlueprintPieViewport({
     changeStatus('playing');
     machine.beginPlay();
     viewRef.current?.focus({ preventScroll: true });
-  }, [changeStatus, getDocument, graphKey, halt, messages, pulses, reducedMotion, stop]);
+  }, [arenaId, changeStatus, getDocument, graphKey, halt, messages, pulses, reducedMotion, stop, writeReadout]);
 
   const setPaused = useCallback(
     (paused: boolean) => {
@@ -270,7 +318,7 @@ export default function BlueprintPieViewport({
   );
 
   const press = useCallback((kind: string) => {
-    if (statusRef.current !== 'playing' || held.current.has(kind)) return;
+    if (statusRef.current !== 'playing' || arena.current.outcome === 'lost' || held.current.has(kind)) return;
     held.current.add(kind);
     vm.current?.input(kind, 'pressed');
   }, []);
@@ -288,14 +336,8 @@ export default function BlueprintPieViewport({
     const dt = Math.min(delta, 0.05);
     pulses.advance(dt);
     messages.advance(dt);
-    vm.current?.tick(dt);
-    world.current.step(dt);
-    const sound = useGameStore.getState().soundEnabled;
-    if (world.current.impact > SOFT_LANDING) playHeroLand(sound);
-    if (reachCrystals(world.current.position, taken.current)) {
-      playGemCollect(sound);
-      writeReadout();
-    }
+    if (vm.current) arena.current.frame(vm.current, dt);
+    if (world.current.impact > SOFT_LANDING) playHeroLand(useGameStore.getState().soundEnabled);
     readoutAge.current += dt;
     if (readoutAge.current >= READOUT_SECONDS) {
       readoutAge.current = 0;
@@ -303,11 +345,20 @@ export default function BlueprintPieViewport({
     }
   };
 
-  const startRef = useRef(start);
-  startRef.current = start;
+  const latest = useRef({ start, stop });
+  latest.current = { start, stop };
+  const played = useRef({ startSignal: 0, arenaId });
   useEffect(() => {
-    if (startSignal) startRef.current();
-  }, [startSignal]);
+    const before = played.current;
+    played.current = { startSignal, arenaId };
+    const asked = startSignal !== before.startSignal;
+    if (!asked && arenaId === before.arenaId) return;
+    // Another arena goes on playing if this one was. Otherwise it only appears.
+    if (asked || statusRef.current === 'playing') latest.current.start();
+    else latest.current.stop();
+  }, [startSignal, arenaId]);
+  // Strict Mode unmounts and mounts once more, which ends the game that just began. It has to begin again.
+  useEffect(() => () => { played.current.startSignal = 0; }, []);
 
   useEffect(() => {
     if (suspended && statusRef.current !== 'stopped') stop();
@@ -379,8 +430,11 @@ export default function BlueprintPieViewport({
 
   const inputs = useMemo(() => {
     void graphKey;
-    const kinds = new Set(getDocument().nodes.map((node) => node.data.kind));
-    return INPUTS.filter((input) => kinds.has(input.kind as never));
+    const graph = new GraphIndex(getDocument());
+    return INPUTS.filter(({ kind }) => graph.ofKind(kind).length).map((input) => ({
+      ...input,
+      label: inputLabel(graph, input.kind, input.label),
+    }));
   }, [getDocument, graphKey]);
 
   const stale = active && playedKey !== graphKey;
@@ -392,7 +446,7 @@ export default function BlueprintPieViewport({
       aria-label="Play in 3D"
       className="flex h-full min-h-0 min-w-0 flex-col bg-[#0a0f1c] text-slate-100"
     >
-      <header className="flex shrink-0 items-center gap-1 border-b border-slate-700 bg-[#121a2b] px-2 py-1.5">
+      <header className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-700 bg-[#121a2b] px-2 py-1.5">
         <span className="mr-auto flex min-w-0 items-center gap-2 text-xs font-bold">
           <i
             aria-hidden="true"
@@ -404,6 +458,20 @@ export default function BlueprintPieViewport({
             {STATUS_TEXT[status]}
           </span>
         </span>
+        <select
+          aria-label="Arena"
+          title="Arena"
+          value={arenaId}
+          disabled={suspended}
+          className="studio-tool max-w-40 cursor-pointer bg-slate-900 !px-2 !py-1 text-slate-100 disabled:opacity-50"
+          onChange={(event) => onArenaChange(event.target.value as ArenaId)}
+        >
+          {ARENAS.map(({ id, label }) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
         {active ? (
           <>
             <button type="button" className={iconButton} aria-label="Stop" title="Stop (Esc)" onClick={stop}>
@@ -463,6 +531,27 @@ export default function BlueprintPieViewport({
         </button>
       </header>
 
+      {preset.goalText && (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-700 bg-[#0f1626] px-2.5 py-1.5 text-xs">
+          <p className="min-w-0 flex-1 basis-48 font-semibold text-amber-200">{preset.goalText}</p>
+          {onLoadExample && (
+            <button
+              type="button"
+              className="studio-tool !py-1"
+              title="Replaces the graph. Undo brings it back."
+              disabled={suspended}
+              onClick={onLoadExample}
+            >
+              Load example graph
+            </button>
+          )}
+          <details className="basis-full text-slate-300">
+            <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-cyan-300">Which nodes help here?</summary>
+            <p className="pt-1">{preset.hint}</p>
+          </details>
+        </div>
+      )}
+
       <div
         ref={viewRef}
         tabIndex={0}
@@ -478,7 +567,7 @@ export default function BlueprintPieViewport({
           frameloop={status === 'playing' ? 'always' : 'demand'}
           camera={{ position: [2.9, 2.5, 5.4], fov: 42, near: 0.05, far: 200 }}
         >
-          <PieScene world={world} taken={taken} onFrame={onFrame} snapKey={snapKey} trail={!reducedMotion} />
+          <PieScene world={world} arena={arena} preset={preset} onFrame={onFrame} snapKey={snapKey} moving={!reducedMotion} />
         </Canvas>
         <div
           ref={messagesRef}
@@ -495,6 +584,17 @@ export default function BlueprintPieViewport({
         >
           X 0  Y 0  Z 0
         </span>
+        <div
+          ref={resultRef}
+          hidden
+          role="status"
+          className="absolute left-1/2 top-[18%] w-56 max-w-[80%] -translate-x-1/2 space-y-2 rounded-xl border border-amber-300 bg-slate-950/95 p-3 text-center text-sm"
+        >
+          <strong ref={resultTextRef} className="block text-base" />
+          <button type="button" className="studio-tool" onClick={start}>
+            Play again
+          </button>
+        </div>
         {active && !focused && (
           <span className="pointer-events-none pointer-coarse:hidden absolute bottom-2 right-2.5 rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200">
             Click here for all keys
