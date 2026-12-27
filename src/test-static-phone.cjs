@@ -36,6 +36,14 @@ async function readQR(page){
  }
  try{
  await desktop.goto('https://keycraft.test/class/Duo.html#/writing/writing-p1-c1');
+ const options=desktop.getByRole('button',{name:'Camera options'});
+ await options.waitFor();
+ assert.equal(await desktop.getByText('Pair phone',{exact:true}).count(),0);
+ await desktop.keyboard.press('f');
+ await desktop.keyboard.press('j');
+ assert(Number(await desktop.locator('progress[aria-label="Page progress"]').getAttribute('value'))>0);
+ await desktop.reload();
+ await options.click();
  await desktop.getByText('Pair phone',{exact:true}).click();
  await desktop.getByText('Scan phone reply',{exact:true}).waitFor();
  const url=await readQR(desktop);
@@ -116,6 +124,7 @@ async function readQR(page){
  await phone.getByText('Stop camera',{exact:true}).click();
  await desktop.getByText('Disconnect',{exact:true}).click();
  if(!process.argv.includes('--paste')){
+   await options.click();
    await desktop.getByText('Use this camera',{exact:true}).click();
    const local=desktop.frameLocator('iframe[title="Local keyboard camera"]');
    await local.getByText('Calibrate the keyboard below',{exact:true}).waitFor({timeout:40000});

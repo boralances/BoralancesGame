@@ -29,16 +29,19 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
  },[mode]);
  const [tracked,track]=useState(false);
  const [practice,setPractice]=useState(false);
+ const [options,showOptions]=useState(false);
+ const [ready,setReady]=useState(false);
  const [compact,fold]=useState(false);
  const frames=useRef<Frame[]>([]);
  const receive=(tips:Tip[])=>{
+   if(tips.length)setReady(true);
    frames.current=[...frames.current.slice(-5),{at:performance.now(),tips}];
    const strongest=tips.slice().sort((a,b)=>(b.motion??0)-(a.motion??0))[0];
    setMoving((strongest?.motion??0)>=.105?strongest.finger==='thumb'?strongest.side+' thumb':strongest.finger.replace('-',' '):'');
    lastTracked.current=performance.now();countHands(tips.length);track(tips.length>0);
  };
  useEffect(()=>{
-   if(mode==='off')return;
+   if(mode==='off'||!ready)return;
    check.current=(key,code,target,review)=>{
      const physical=physicalKey(code);
      const mapping=getFingerForChar(physical??key);
@@ -60,7 +63,7 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
      return cost?'penalty':mismatch?'wrong':retry?'retry':'pass';
    };
    return ()=>{check.current=null};
- },[check,mode,practice,zen]);
+ },[check,mode,ready,practice,zen]);
  useEffect(()=>{
    frames.current=[];show('');store([]);track(false);fold(false);
    if(standalone&&mode==='local'){
@@ -86,19 +89,26 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
    if(standalone&&(!window.CompressionStream||!window.DecompressionStream))return status('Use a browser with gzip support.');
    status('');setMode(next);
  }
+ const keyboardOnly=()=>{check.current=null;setReady(false);setMode('off');status('');showOptions(false)};
  const btn='studio-tool';
+ if(mode==='off'&&!options)return <section className="finger-panel flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+   <span><strong>Keyboard only</strong> &middot; Start typing. No camera needed.</span>
+   <button className={btn} onClick={e=>{e.currentTarget.blur();showOptions(true)}}>Camera options</button>
+ </section>;
  return <section className="finger-panel rounded-xl bg-slate-900 border border-slate-700 p-3 space-y-2 text-sm">
   <div className="flex flex-wrap items-center gap-3">
    <strong>Finger coach · Beta</strong>
    {mode==='off'?<>
+     <button className={btn} onClick={keyboardOnly}>Keyboard only</button>
      <button className={btn} onClick={e=>{e.currentTarget.blur();begin('phone')}}>Pair phone</button>
      <button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>Use this camera</button>
    </>:<>
      <span>{tracked?count+' fingertips in view':'Waiting for hands'}</span>
      <button className={btn} onClick={e=>{e.currentTarget.blur();fold(!compact)}}>{compact?'Show setup':'Hide setup'}</button>
-     <button className={btn} onClick={e=>{e.currentTarget.blur();setMode('off');status('')}}>Disconnect</button>
+     <button className={btn} onClick={e=>{e.currentTarget.blur();keyboardOnly()}}>Disconnect</button>
    </>}
   </div>
+  {!ready&&<p>Keep typing normally during setup. Finger checks start when tracking begins.</p>}
   {!compact&&<p className="text-slate-300">Use a physical keyboard. Pair a phone over Wi-Fi or use a camera on this device. A clear wrong-finger estimate costs one heart. Unclear readings require a retry without losing a heart. Video stays on the camera device.</p>}
   {!zen&&!compact&&<label className="inline-flex gap-2 items-center"><input type="checkbox" checked={practice} onChange={e=>{e.target.blur();setPractice(e.target.checked)}}/>Practice without finger penalties</label>}
   <div hidden={compact} className="space-y-2">
