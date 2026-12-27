@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { DiffEditor, type DiffOnMount, type Monaco } from '@monaco-editor/react';
+import { DiffEditor, type DiffOnMount } from '@monaco-editor/react';
+import { defineStudioTheme, STUDIO_EDITOR_OPTIONS, STUDIO_THEME } from './monacoTheme';
 
 interface CompareEditorProps {
   original: string;
@@ -7,7 +8,6 @@ interface CompareEditorProps {
   language: string;
   fontSize: number;
   wordWrap: boolean;
-  beforeMount: (monaco: Monaco) => void;
 }
 
 /**
@@ -27,7 +27,6 @@ export function CompareEditor({
   language,
   fontSize,
   wordWrap,
-  beforeMount,
 }: CompareEditorProps) {
   const [changes, setChanges] = useState<number | null>(null);
   const disposeModels = useRef<() => void>(undefined);
@@ -55,18 +54,18 @@ export function CompareEditor({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#0b1020]" data-compare="starter">
-      <div className="shrink-0 flex flex-wrap items-center gap-2 px-3 py-1.5 bg-slate-900 border-b border-white/10 text-[11px] font-mono">
-        <span className="text-rose-300">− Starter</span>
-        <span className="text-emerald-200">+ Your code</span>
-        <span className="text-slate-300" role="status">
+    <div className="flex h-full flex-col bg-well" data-compare="starter">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line-subtle bg-surface-1 px-3 py-1.5 text-[13px]">
+        <span className="font-medium text-bad">− Starter</span>
+        <span className="font-medium text-ok">+ Your code</span>
+        <span className="text-ink-2 tabular-nums" role="status">
           {changes === null
             ? 'Comparing…'
             : changes === 0
             ? 'No changes from the starter'
             : `${changes} changed ${changes === 1 ? 'section' : 'sections'}`}
         </span>
-        <span className="text-slate-400">Read-only</span>
+        <span className="ml-auto text-ink-3">Read-only</span>
       </div>
       <div className="flex-1 min-h-0">
         <DiffEditor
@@ -74,23 +73,23 @@ export function CompareEditor({
           original={original}
           modified={modified}
           language={DIFF_LANGUAGE[language] ?? language}
-          theme="keycraft-studio-dark"
+          theme={STUDIO_THEME}
           keepCurrentOriginalModel
           keepCurrentModifiedModel
-          beforeMount={beforeMount}
+          beforeMount={defineStudioTheme}
           onMount={handleMount}
           options={{
+            ...STUDIO_EDITOR_OPTIONS,
             readOnly: true,
             originalEditable: false,
-            automaticLayout: true,
-            scrollBeyondLastLine: false,
             minimap: { enabled: false },
             // The two sides declare the same names, which a language worker reports as duplicates.
             renderValidationDecorations: 'off',
             // The revert menu is useless here, and it throws if the diff closes right after opening.
             renderGutterMenu: false,
             fontSize,
-            fontFamily: 'var(--font-mono), JetBrains Mono, monospace',
+            lineHeight: Math.round(fontSize * 1.6),
+            renderOverviewRuler: false,
             wordWrap: wordWrap ? 'on' : 'off',
             diffWordWrap: wordWrap ? 'on' : 'off',
           }}

@@ -1,8 +1,9 @@
 'use client';
 
-import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { KeyRound, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { useGameStore } from '@/store/useGameStore';
 import { playSecretUnlock } from '@/lib/audio';
 
@@ -63,42 +64,23 @@ export function SecretUnlockListener() {
   if (!banner) return null;
 
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92vw]">
-      <div className="duo-card p-4 border-fuchsia-400 bg-gradient-to-r from-fuchsia-950/95 via-purple-950/95 to-indigo-950/95 shadow-[0_0_40px_rgba(217,70,239,0.5)] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-fuchsia-500/30 border border-fuchsia-400/50 flex items-center justify-center text-xl">
-            <StudioIcon name="🗝️"/>
-          </div>
-          <div>
-            <div className="text-xs font-extrabold text-fuchsia-300 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              SECRET SHADOW VAULT UNLOCKED!
-            </div>
-            <div className="text-[11px] text-slate-200 mt-0.5">
-              Part 9 (100 Hidden Shadow Pages) is now open in Writing!
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTrack('writing');
-              setBanner(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-white text-xs font-extrabold"
-          >
-            Open
-          </button>
-          <button
-            type="button"
-            onClick={() => setBanner(false)}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    <div role="status" className="ui-floating fixed inset-x-4 bottom-20 z-[60] mx-auto flex max-w-md items-center gap-3 p-4 lg:bottom-6">
+      <KeyRound className="size-5 shrink-0 text-accent-text" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold text-ink">Secret vault unlocked</p>
+        <p className="text-[13px] leading-snug text-ink-2">Part 9, with 100 hidden pages, is now open in Typing.</p>
       </div>
+      <Button
+        onClick={() => {
+          setActiveTrack('writing');
+          setBanner(false);
+        }}
+      >
+        Open
+      </Button>
+      <IconButton label="Close" side="top" onClick={() => setBanner(false)}>
+        <X />
+      </IconButton>
     </div>
   );
 }

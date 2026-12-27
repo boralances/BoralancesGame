@@ -2,23 +2,16 @@
 
 import Sprout from '@/components/icons/Sprout';
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ArrowRight,
-  BookOpen,
-  CheckCircle2,
-  Lightbulb,
-  Play,
-  Skull,
-  Sparkles,
-  Square,
-  Swords,
-  Target,
-} from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lightbulb, Play, Skull, Square } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { StatusCard } from '@/components/ui/Status';
 import type { Lesson } from '@/data/lessons/types';
 import { getLessonBriefing } from '@/data/lessons/briefingHelper';
 import { getTrackMeta } from '@/data/lessons';
 import { formatShortcutTokens, type OsMode } from '@/lib/keymap';
 import { playError, playWireSnap } from '@/lib/audio';
+import { KeyCombo } from './KeyCombo';
 import { ModeSwitch, type LessonMode } from './ModeSwitch';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
 
@@ -78,235 +71,147 @@ export function ConceptBriefing({
   }, [autoPlaying, briefing.stepsSummary.length]);
 
   const isQuizCorrect = selectedOption === briefing.quiz.correctIndex;
+  const begin = () => {
+    playWireSnap(soundEnabled);
+    onStartPractice();
+  };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-6 bg-[#070b16]">
-      <div className="max-w-4xl mx-auto space-y-5 pb-8">
-        {/* Boss Encounter Dramatic Banner */}
-        {lesson.isBoss && lesson.bossMeta && (
-          <div className="rounded-3xl p-5 bg-gradient-to-r from-rose-600/35 via-fuchsia-600/30 to-purple-700/35 border-2 border-rose-400/60 shadow-[0_0_40px_rgba(244,63,94,0.3)] flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-b from-rose-500 to-purple-700 border-b-4 border-rose-950 flex items-center justify-center text-white shadow-lg">
-                <Skull className="w-8 h-8" />
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-5xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="ui-card ui-modal p-5 sm:p-7">
+          {lesson.isBoss && lesson.bossMeta && (
+            <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line-subtle pb-5">
+              <span className="grid size-11 shrink-0 place-items-center rounded-control bg-bad-soft text-bad">
+                <Skull className="size-6" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="ui-eyebrow">Boss encounter · {lesson.bossMeta.title}</div>
+                <div className="ui-title">{lesson.bossMeta.name}</div>
+                <p className="ui-body italic">&ldquo;{lesson.bossMeta.taunt}&rdquo;</p>
               </div>
-              <div>
-                <div className="text-xs font-mono font-extrabold uppercase tracking-wider text-rose-200 flex items-center gap-1.5">
-                  <Swords className="w-3.5 h-3.5" />
-                  BOSS ENCOUNTER • {lesson.bossMeta.title}
-                </div>
-                <div className="text-xl font-extrabold text-white">{lesson.bossMeta.name}</div>
-                <div className="text-xs text-rose-100/90 italic mt-0.5">
-                  &ldquo;{lesson.bossMeta.taunt}&rdquo;
-                </div>
-              </div>
+              <Badge tone="warn">+{lesson.bossMeta.bonusXp} bonus XP</Badge>
             </div>
-            <div className="px-3.5 py-2 rounded-2xl bg-black/40 border border-amber-400/50 text-xs font-mono font-extrabold text-amber-300">
-              +{lesson.bossMeta.bonusXp} BONUS BOSS XP
+          )}
+
+          <div className="flex items-start gap-5">
+            <span className="hidden shrink-0 pt-1 sm:block"><Sprout size={64} /></span>
+            <div className="min-w-0">
+              <div className="ui-eyebrow">
+                <span className="text-accent-text">{track.shortName}</span> · {lesson.tier ?? 'Foundations'} · Before you start
+              </div>
+              <h1 className="ui-display mt-2">{briefing.headline}</h1>
+              <p className="ui-body mt-2 max-w-[70ch]">{briefing.whyItMatters}</p>
             </div>
           </div>
-        )}
-
-        {/* Briefing Header Card */}
-        <div className="welcome-brief liquid-glass-strong rounded-3xl p-6 border-white/15 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${track.badgeClass}`}
-            >
-              {track.shortName}
-            </span>
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-white/8 border border-white/12 text-slate-200">
-              {lesson.tier ?? 'Foundations'}
-            </span>
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 flex items-center gap-1">
-              <BookOpen className="w-3 h-3" />
-              Before you start
-            </span>
-          </div>
-
-          <div className="welcome-note"><Sprout size={58}/><div><h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            {briefing.headline}
-          </h1>
-          <p className="text-sm text-slate-300 leading-relaxed">{briefing.whyItMatters}</p></div></div>
-          {mode && <ModeSwitch mode={mode} onChange={onMode} detailed />}
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                playWireSnap(soundEnabled);
-                onStartPractice();
-              }}
-              className={`duo-btn ${track.btnClass} px-6 py-3 text-sm`}
-            >
+          {mode && <ModeSwitch mode={mode} onChange={onMode} detailed className="mt-6" />}
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <Button variant="primary" size="lg" className="w-full sm:w-auto" onClick={begin}>
               {startLabel}
-              <ArrowRight className="w-4 h-4" aria-hidden />
-            </button>
-            <span className="hidden text-xs text-slate-300 sm:inline">or press <kbd className="rounded border border-white/25 px-1.5 py-0.5 font-mono">Enter</kbd></span>
-          </div>
-
-          <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100">
-            <Lightbulb className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-extrabold text-amber-200 mr-1.5">Studio Pro Tip:</span>
-              {briefing.proTip}
-            </div>
+              <ArrowRight aria-hidden />
+            </Button>
+            <span className="hidden text-[13px] text-ink-3 sm:inline">or press <kbd className="ui-kbd">Enter</kbd></span>
           </div>
         </div>
 
-        {/* Core Techniques + Hands-On Mission Plan */}
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-          <div className="lg:col-span-3 liquid-glass rounded-3xl p-5 space-y-3">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              Core Techniques You&apos;ll Use
-            </div>
-            <div className="space-y-2.5">
-              {briefing.concepts.map((c, idx) => {
-                const badges = c.shortcutTokens
-                  ? formatShortcutTokens(c.shortcutTokens, osMode)
-                  : [];
-                return (
-                  <div
-                    key={idx}
-                    className="rounded-2xl bg-white/5 border border-white/10 p-3.5 space-y-1.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-white">{c.label}</span>
-                      {badges.length > 0 && (
-                        <div className="flex items-center gap-1">
-                          {badges.map((b, i) => (
-                            <React.Fragment key={`${b}-${i}`}>
-                              {i > 0 && (
-                                <span className="text-slate-500 text-[10px] font-bold">+</span>
-                              )}
-                              <kbd className="px-2 py-0.5 rounded-md bg-black/50 border border-cyan-400/40 text-cyan-200 font-mono text-[11px] font-bold">
-                                {b}
-                              </kbd>
-                            </React.Fragment>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{c.explanation}</p>
+        <p className="ui-body flex items-start gap-3 px-1 sm:px-7">
+          <Lightbulb className="mt-0.5 size-[18px] shrink-0 text-warn" aria-hidden />
+          <span className="max-w-[80ch]"><strong className="font-semibold text-ink">Tip.</strong> {briefing.proTip}</span>
+        </p>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+          <section className="ui-card p-5 lg:col-span-3">
+            <h2 className="ui-title">Techniques you will use</h2>
+            <ul className="mt-2 divide-y divide-line-subtle">
+              {briefing.concepts.map((c, idx) => (
+                <li key={idx} className="py-3.5 last:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                    <h3 className="text-sm font-semibold text-ink">{c.label}</h3>
+                    {c.shortcutTokens && <KeyCombo keys={formatShortcutTokens(c.shortcutTokens, osMode)} />}
                   </div>
-                );
-              })}
+                  <p className="ui-body mt-1">{c.explanation}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="ui-card p-5 lg:col-span-2">
+            <h2 className="ui-title">Your plan · <span className="tabular-nums">{briefing.stepsSummary.length} steps</span></h2>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                icon={autoPlaying ? <Square aria-hidden /> : <Play aria-hidden />}
+                onClick={(e) => {
+                  blurOnClick(e);
+                  if (!autoPlaying) setDemoStepIdx(0);
+                  setAutoPlaying((v) => !v);
+                }}
+              >
+                {autoPlaying ? 'Stop' : 'Walk through the plan'}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(e) => {
+                  blurOnClick(e);
+                  setAutoPlaying(false);
+                  setDemoStepIdx((prev) => (prev + 1) % briefing.stepsSummary.length);
+                }}
+              >
+                Next step
+              </Button>
             </div>
-          </div>
-
-          {/* Hands-On Mission Plan with Interactive Step-by-Step Walkthrough */}
-          <div className="lg:col-span-2 liquid-glass rounded-3xl p-5 flex flex-col justify-between gap-4">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-                  <Target className="w-3.5 h-3.5" />
-                  Your plan · {briefing.stepsSummary.length} steps
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    if (!autoPlaying) setDemoStepIdx(0);
-                    setAutoPlaying((v) => !v);
-                  }}
-                  className="duo-btn duo-btn-orange px-3 py-1.5 text-[11px] rounded-xl"
-                >
-                  {autoPlaying ? (
-                    <>
-                      <Square className="w-3 h-3 fill-current" /> Stop Demo
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-3 h-3 fill-current" /> Watch Step-by-Step
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    blurOnClick(e);
-                    setAutoPlaying(false);
-                    setDemoStepIdx((prev) => (prev + 1) % briefing.stepsSummary.length);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-slate-200 transition"
-                >
-                  Next Step →
-                </button>
-              </div>
-
-              <ol className="space-y-2">
-                {briefing.stepsSummary.map((step, idx) => {
-                  const active = idx === demoStepIdx;
-                  return (
-                    <li
-                      key={idx}
+            <ol className="mt-3 space-y-0.5">
+              {briefing.stepsSummary.map((step, idx) => {
+                const active = idx === demoStepIdx;
+                return (
+                  <li key={idx}>
+                    <button
+                      type="button"
+                      aria-current={active ? 'step' : undefined}
                       onClick={() => {
                         setAutoPlaying(false);
                         setDemoStepIdx(idx);
                       }}
-                      className={`cursor-pointer flex items-start gap-2.5 text-xs rounded-xl px-3 py-2 border transition ${
-                        active
-                          ? 'bg-cyan-500/20 border-cyan-400/60 text-white shadow-[0_0_14px_rgba(34,211,238,0.22)]'
-                          : 'bg-white/5 border-white/8 text-slate-300 hover:bg-white/10'
-                      }`}
+                      className={`flex w-full items-start gap-3 rounded-control px-2.5 py-2 text-left text-sm transition-colors ${active ? 'bg-accent-soft font-semibold text-ink' : 'text-ink-2 hover:bg-surface-2'}`}
                     >
-                      <span
-                        className={`w-5 h-5 rounded-full font-mono text-[10px] font-extrabold flex items-center justify-center shrink-0 ${
-                          active
-                            ? 'bg-cyan-400 text-slate-950'
-                            : 'bg-cyan-500/20 border border-cyan-400/40 text-cyan-200'
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span className="leading-snug">{step}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          </div>
+                      <span className={`ui-num w-5 shrink-0 text-right text-xs leading-5 ${active ? 'text-accent-text' : 'text-ink-3'}`}>{idx + 1}</span>
+                      <span className="min-w-0">{step}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
         </div>
 
-        {/* Interactive 1-Question Knowledge Check */}
-        <div className="liquid-glass-strong rounded-3xl p-5 border-white/15 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-              Want to try a warm-up?
-            </span>
-            {isQuizCorrect && (
-              <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
-                <CheckCircle2 className="w-4 h-4" /> Ready to Practice!
-              </span>
-            )}
+        <section className="ui-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="ui-title">Quick warm-up</h2>
+            {isQuizCorrect && <Badge tone="ok" icon={<CheckCircle2 aria-hidden />}>Ready to practice</Badge>}
           </div>
-          <p className="text-sm font-bold text-white">{briefing.quiz.question}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <p className="mt-2 text-sm font-medium text-ink">{briefing.quiz.question}</p>
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             {briefing.quiz.options.map((opt, idx) => {
               const isSelected = selectedOption === idx;
               const isCorrect = idx === briefing.quiz.correctIndex;
-              let cls = 'bg-white/5 border-white/12 text-slate-200 hover:bg-white/10';
-              if (isSelected && isCorrect) {
-                cls = 'bg-emerald-500/25 border-emerald-400 text-emerald-100';
-              } else if (isSelected && !isCorrect) {
-                cls = 'bg-amber-500/20 border-amber-400 text-amber-100';
-              }
+              const look = !isSelected
+                ? 'border-line bg-surface-2 text-ink hover:border-line-strong'
+                : isCorrect
+                  ? 'border-ok bg-ok-soft text-ink'
+                  : 'border-warn bg-warn-soft text-ink';
               return (
                 <button
                   key={idx}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={(e) => {
                     blurOnClick(e);
                     setSelectedOption(idx);
-                    if (isCorrect) {
-                      playWireSnap(soundEnabled);
-                    } else {
-                      playError(soundEnabled);
-                    }
+                    if (isCorrect) playWireSnap(soundEnabled);
+                    else playError(soundEnabled);
                   }}
-                  className={`p-3 rounded-2xl border text-left text-xs font-semibold transition ${cls}`}
+                  className={`min-h-11 rounded-control border px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${look}`}
                 >
                   {opt}
                 </button>
@@ -314,34 +219,24 @@ export function ConceptBriefing({
             })}
           </div>
           {selectedOption !== null && (
-            <div
-              className={`text-xs rounded-xl px-3.5 py-2 border ${
-                isQuizCorrect
-                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                  : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-              }`}
-            >
-              {isQuizCorrect
-                ? briefing.quiz.explanation
-                : 'Not quite. Try another option, or go straight to practice.'}
-            </div>
+            <StatusCard role="status" tone={isQuizCorrect ? 'ok' : 'warn'} className="mt-3">
+              {isQuizCorrect ? briefing.quiz.explanation : 'Not quite. Try another option, or go straight to practice.'}
+            </StatusCard>
           )}
-        </div>
+        </section>
 
-        {/* Primary CTA to Enter Phase 2: Hands-On Practice */}
         <div className="flex justify-end">
-          <button
-            type="button"
+          <Button
+            size="lg"
+            className="w-full sm:w-auto"
             onClick={(e) => {
               blurOnClick(e);
-              playWireSnap(soundEnabled);
-              onStartPractice();
+              begin();
             }}
-            className={`duo-btn ${track.btnClass} px-7 py-3.5 text-sm`}
           >
             {startLabel}
-            <ArrowRight className="w-4 h-4" />
-          </button>
+            <ArrowRight aria-hidden />
+          </Button>
         </div>
       </div>
     </div>

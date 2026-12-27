@@ -5,6 +5,9 @@ import {getFingerForChar} from '@/data/writingCurriculum';
 import type {KeyboardLayoutId} from '@/lib/keyboardLayouts';
 import {physicalKey,assessPress,hoverReading,fingerName,printedKey,type Frame,type Hover,type Tip} from './fingers';
 import type {LinkInfo} from './tipChannel';
+import {Badge} from '@/components/ui/Badge';
+import {Button} from '@/components/ui/Button';
+import {StatusCard} from '@/components/ui/Status';
 import {useLabels} from '@/lib/i18n';
 import {HandCamera} from './HandCamera';
 import {StaticPairPanel} from './StaticPairPanel';
@@ -14,22 +17,20 @@ export type FingerCheck=(key:string,code:string,target:string,review?:boolean)=>
 
 /** Shown on localhost, where a phone cannot reach the page. */
 export function PhoneNeedsSite(){
- return <div className="rounded-xl border border-slate-600 bg-slate-950/60 p-3 space-y-2">
-   <strong>A phone cannot open this address</strong>
+ return <StatusCard tone="info">
+   <strong className="text-ink">A phone cannot open this address</strong>
    <p>This page runs only on this computer. To pair a phone, use one of these:</p>
-   <ol className="list-decimal pl-5 space-y-1">
+   <ol className="mt-1 list-decimal space-y-1 pl-5">
      <li>Open the published site (https://) on this computer, then choose Pair phone again.</li>
      <li>Put Duo.html and DuoW.html on any HTTPS host and open Duo.html there.</li>
      <li>Skip the phone and use a webcam that looks down at the keys.</li>
    </ol>
- </div>;
+ </StatusCard>;
 }
 
 export function LatencyBadge({ms}:{ms:number}){
  const quality=ms<40?'Fast':ms<100?'Fine':'Slow';
- return <span data-testid="latency" className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-semibold">
-   <i aria-hidden className="w-2 h-2 rounded-full" style={{background:ms<40?'#34d399':ms<100?'#fbbf24':'#fb7185'}}/>{Math.round(ms)} ms · {quality}
- </span>;
+ return <Badge data-testid="latency" icon={<i aria-hidden className={`size-2 rounded-full ${ms<40?'bg-ok':ms<100?'bg-warn':'bg-bad'}`}/>}>{Math.round(ms)} ms · {quality}</Badge>;
 }
 
 export function FingerCoach({check,zen,page,layout:printed}:{layout:KeyboardLayoutId;page:string;check:React.MutableRefObject<FingerCheck|null>;zen:boolean}){
@@ -118,59 +119,58 @@ export function FingerCoach({check,zen,page,layout:printed}:{layout:KeyboardLayo
    status('');explainSite(false);setMode(next);
  }
  const keyboardOnly=()=>{check.current=null;setReady(false);setMode('off');status('');explainSite(false);showOptions(false)};
- const btn='studio-tool';
- if(mode==='off'&&!options)return <section className="finger-panel flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
-   <span><strong>{t('Keyboard only')}</strong> &middot; {t('Start typing. No camera needed.')}</span>
-   <button className={btn} onClick={e=>{e.currentTarget.blur();showOptions(true)}}>{t('Camera options')}</button>
+ if(mode==='off'&&!options)return <section className="finger-panel flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line-subtle pt-4 text-sm text-ink-2">
+   <span><strong className="text-ink">{t('Keyboard only')}</strong> &middot; {t('Start typing. No camera needed.')}</span>
+   <Button size="sm" className="max-sm:min-h-10" onClick={e=>{e.currentTarget.blur();showOptions(true)}}>{t('Camera options')}</Button>
  </section>;
- return <section className="finger-panel rounded-xl bg-slate-900 border border-slate-700 p-3 space-y-2 text-sm">
-  <div className="flex flex-wrap items-center gap-3">
-   <strong>Finger coach · Beta</strong>
+ return <section className="finger-panel ui-card space-y-3 p-4 text-sm text-ink-2">
+  <div className="flex flex-wrap items-center gap-2">
+   <strong className="mr-2 text-base text-ink">Finger coach · Beta</strong>
    {mode==='off'?<>
-     <button className={btn} onClick={keyboardOnly}>{t('Keyboard only')}</button>
-     <button className={btn} onClick={e=>{e.currentTarget.blur();begin('phone')}}>{t('Pair phone')}</button>
-     <button className={btn} onClick={e=>{e.currentTarget.blur();begin('local')}}>{t('Use this camera')}</button>
+     <Button size="sm" className="max-sm:min-h-10" onClick={keyboardOnly}>{t('Keyboard only')}</Button>
+     <Button size="sm" className="max-sm:min-h-10" onClick={e=>{e.currentTarget.blur();begin('phone')}}>{t('Pair phone')}</Button>
+     <Button size="sm" className="max-sm:min-h-10" onClick={e=>{e.currentTarget.blur();begin('local')}}>{t('Use this camera')}</Button>
    </>:<>
      <span>{tracked?count+' '+t('fingertips in view'):t('Waiting for hands')}</span>
      {mode==='phone'&&info.latencyMs!==undefined&&<LatencyBadge ms={info.latencyMs}/>}
-     <button className={btn} onClick={e=>{e.currentTarget.blur();fold(!compact)}}>{t(compact?'Show setup':'Hide setup')}</button>
-     <button className={btn} onClick={e=>{e.currentTarget.blur();keyboardOnly()}}>{t('Disconnect')}</button>
+     <Button size="sm" className="max-sm:min-h-10" onClick={e=>{e.currentTarget.blur();fold(!compact)}}>{t(compact?'Show setup':'Hide setup')}</Button>
+     <Button size="sm" className="max-sm:min-h-10" onClick={e=>{e.currentTarget.blur();keyboardOnly()}}>{t('Disconnect')}</Button>
    </>}
   </div>
   {!ready&&<p>Keep typing normally during setup. Finger checks start when tracking begins.</p>}
-  {!compact&&<p className="text-slate-300">Use a physical keyboard. Pair a phone over Wi-Fi or use a camera on this device. A clear wrong-finger estimate costs one heart. Unclear readings require a retry without losing a heart. Video stays on the camera device.</p>}
-  {!zen&&!compact&&<label className="inline-flex gap-2 items-center"><input type="checkbox" checked={practice} onChange={e=>{e.target.blur();setPractice(e.target.checked)}}/>Practice without finger penalties</label>}
-  <div hidden={compact} className="space-y-2">
+  {!compact&&<p className="max-w-[80ch]">Use a physical keyboard. Pair a phone over Wi-Fi or use a camera on this device. A clear wrong-finger estimate costs one heart. Unclear readings require a retry without losing a heart. Video stays on the camera device.</p>}
+  {!zen&&!compact&&<label className="inline-flex items-center gap-2 text-ink"><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={practice} onChange={e=>{e.target.blur();setPractice(e.target.checked)}}/>Practice without finger penalties</label>}
+  <div hidden={compact} className="space-y-3">
     {standalone&&mode==='phone'&&<StaticPairPanel receive={receive} layout={printed} onInfo={setInfo}/>}
     {needsSite&&<PhoneNeedsSite/>}
-    {message&&<p>{message}</p>}
+    {message&&<p role="status" className="text-ink">{message}</p>}
     {url&&<QRCodeSVG value={url} size={184} marginSize={4}/>}
-    {mode==='local'&&(standalone?<iframe ref={embedded} src={'./DuoW.html#local='+printed} title="Local keyboard camera" allow="camera" className="w-full h-[480px] rounded-xl border-0"/>:<HandCamera send={receive} layout={printed} t={t}/>)}
+    {mode==='local'&&(standalone?<iframe ref={embedded} src={'./DuoW.html#local='+printed} title="Local keyboard camera" allow="camera" className="w-full h-[480px] rounded-control border-0"/>:<HandCamera send={receive} layout={printed} t={t}/>)}
   </div>
-  {mode!=='off'&&<div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',background:'#102337',padding:12,borderRadius:14}}>
-    <strong style={{color:'#5eead4'}}>{t('Live motion')}</strong>
-    {['left','right'].map(side=><div key={side} style={{display:'flex',gap:4,alignItems:'center'}}>
+  {mode!=='off'&&<div className="ui-inset flex flex-wrap items-center gap-3 p-3">
+    <strong className="text-ink">{t('Live motion')}</strong>
+    {['left','right'].map(side=><div key={side} className="flex items-center gap-1">
       {side==='left'?'L':'R'}
       {(side==='left'?['pinky','ring','middle','index','thumb']:['thumb','index','middle','ring','pinky']).map(name=>{
         const on=tracked&&moving===side+' '+name;
-        return <span key={name} title={side+' '+name} style={{background:on?'#fbbf24':'#293e54',color:on?'#071728':'#dbeafe',padding:'4px 8px',borderRadius:7}}>{name[0].toUpperCase()}</span>
+        return <span key={name} title={side+' '+name} className={`ui-kbd ${on?'border-warn bg-warn text-canvas':''}`}>{name[0].toUpperCase()}</span>
       })}
     </div>)}
     <span>{tracked?moving||t('Resting'):t('Waiting for hands')}</span>
-    {tracked&&hover&&<span style={{color:'#fcd34d',fontWeight:600}}>{t('Hovering')}: {printedKey(hover.key,printed)} · {fingerName(hover.tip)}</span>}
+    {tracked&&hover&&<span className="font-semibold text-warn">{t('Hovering')}: {printedKey(hover.key,printed)} · {fingerName(hover.tip)}</span>}
    </div>}
-  {mode!=='off'&&latest&&<div className="rounded-xl bg-slate-950/70 p-3 space-y-2">
+  {mode!=='off'&&latest&&<div className="space-y-3 border-t border-line-subtle pt-3">
     <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {[['Target',latest.target],['Pressed',latest.pressed],['Detected finger',latest.seen],['For pressed key',latest.expected]].map(([name,value])=>
-        <div key={name}><dt className="text-xs text-slate-300">{name}</dt><dd className="font-semibold text-base text-white">{value}</dd></div>)}
+        <div key={name}><dt className="text-xs text-ink-3">{name}</dt><dd className="font-semibold text-base text-ink">{value}</dd></div>)}
     </dl>
     <div className="finger-trail" aria-label="Recent key presses">
       {history.slice().reverse().map((item,i)=><kbd key={i} data-result={item.kind} title={item.detail}>{item.pressed}</kbd>)}
     </div>
-    <p role="status" className={latest.kind==='error'?'text-amber-200':latest.kind==='correct'?'text-teal-200':'text-slate-200'}>{latest.detail} {latest.cost?'One heart used.':latest.kind==='unknown'?'No finger penalty.':''}</p>
+    <p role="status" className={latest.kind==='error'?'text-warn':latest.kind==='correct'?'text-ok':'text-ink-2'}>{latest.detail} {latest.cost?'One heart used.':latest.kind==='unknown'?'No finger penalty.':''}</p>
     <details>
-      <summary className="cursor-pointer text-sky-200">Review recent presses ({history.length})</summary>
-      <ol className="divide-y divide-slate-700">{history.map((item,i)=><li className="py-2" key={i}>
+      <summary className="w-max font-semibold text-ink">Review recent presses ({history.length})</summary>
+      <ol className="divide-y divide-line-subtle">{history.map((item,i)=><li className="py-2" key={i}>
         <strong>{item.pressed}</strong> / {item.seen} / {item.detail} {item.cost?'(-1 heart)':''}
       </li>)}</ol>
     </details>

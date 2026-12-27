@@ -1,0 +1,94 @@
+/* Typing room, on-screen keyboards, finger coach and reflex practice */
+
+@layer components {
+  /* Typing room */
+  .typing-progress { appearance: none; display: block; width: 100%; height: 6px; overflow: hidden; border: 0; border-radius: 99px; background: color-mix(in srgb, var(--ink) 11%, transparent); }
+  .typing-progress::-webkit-progress-bar { background: transparent; }
+  .typing-progress::-webkit-progress-value { border-radius: 99px; background: var(--accent); transition: width 200ms var(--ease-out); }
+  .typing-progress::-moz-progress-bar { border-radius: 99px; background: var(--accent); }
+
+  .practice-stats { display: grid; grid-template-columns: repeat(4, minmax(84px, 1fr)); flex: none; }
+  .practice-stats > div { padding: 0 12px; text-align: center; }
+  .practice-stats > div + div { border-left: 1px solid var(--border-subtle); }
+  .practice-stats dt { font-size: 12px; font-weight: 550; color: var(--ink-3); }
+  .practice-stats dd { font: 700 20px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+
+  .typing-sheet { transition: border-color 200ms ease; }
+  .typing-sheet[data-steady="true"] { border-color: var(--accent-line); }
+  .typing-tape { font-family: var(--font-mono); font-size: clamp(22px, 2.3vw, 32px); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-ligatures: none; user-select: none; }
+  /* Inline, so a line breaks between words and not inside one. */
+  .typing-tape span { padding: 0.08em; border-radius: 6px; }
+  .typing-tape .waiting { color: var(--ink-2); }
+  .typing-tape .typed-ok { color: color-mix(in srgb, var(--ok) 80%, white); }
+  .typing-tape .typed-miss { color: color-mix(in srgb, var(--bad) 45%, white); background: color-mix(in srgb, var(--bad) 26%, var(--surface-1)); text-decoration: underline; text-underline-offset: 0.18em; }
+  .typing-tape .typing-current { color: var(--accent-ink); background: var(--accent); font-weight: 700; }
+  .typing-tape[data-large="true"] { font-size: clamp(28px, 3.3vw, 46px); line-height: 1.65; }
+  .typing-tape[data-paused="true"] { opacity: 0.5; }
+
+  /* Code typing keeps the program's line breaks and scrolls sideways for long lines. */
+  .typing-tape[data-code] { max-height: 46dvh; overflow: auto; white-space: pre; overflow-wrap: normal; font-size: clamp(15px, 1.5vw, 20px); line-height: 1.6; }
+  .typing-tape[data-code][data-large="true"] { font-size: clamp(20px, 2vw, 28px); }
+  .typing-tape[data-code] span { white-space: pre; padding-inline: 0; }
+  .typing-tape .typing-enter:not(.typing-current) { opacity: 0.55; }
+
+  .typing-pages { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; gap: 8px; }
+  .typing-pages ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .typing-page {
+    display: grid; place-items: center; align-content: center; gap: 3px; width: 100%; min-height: 44px; border: 1px solid var(--border-subtle); border-radius: var(--r-control);
+    background: var(--surface-1); color: var(--ink-2); font: 600 13px/1 var(--font-mono); transition: border-color 130ms ease, background-color 130ms ease;
+  }
+  .typing-page:hover { border-color: var(--border-strong); color: var(--ink); }
+  .typing-page[aria-current="step"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
+  .typing-page i { display: flex; gap: 2px; }
+  .typing-page i > span { width: 5px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+  .typing-page i > span[data-on="true"] { background: var(--warn); }
+  @media (min-width: 640px) {
+    .typing-pages { grid-template-columns: 34px auto 34px; }
+    .typing-pages ol { grid-template-columns: repeat(10, 40px); }
+  }
+  @media (max-width: 639px) {
+    .practice-stats { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .practice-stats > div { padding: 0 4px; }
+    .practice-stats dd { font-size: 17px; }
+  }
+
+  /* On-screen keys. A deck may set --cap, --cap-line and --cap-ink. */
+  .key-cap {
+    position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; height: 32px; border: 1px solid var(--cap-line, var(--border-subtle)); border-radius: 7px;
+    background: var(--cap, var(--surface-2)); color: var(--cap-ink, var(--ink-2)); font: 600 12px/1 var(--font-mono); white-space: nowrap;
+  }
+  .key-cap[data-state="pressed"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
+  .key-cap[data-state="modifier"] { border-color: var(--warn); background: var(--warn); color: var(--bg-canvas); font-weight: 800; }
+  .key-cap[data-state="target"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 800; box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent-line); }
+  .key-cap[data-state="wrong"] { border-color: var(--bad); background: var(--bad); color: var(--bg-canvas); font-weight: 800; }
+  .key-legend { position: absolute; font-size: 11px; font-weight: 500; opacity: 0.72; }
+  @media (max-width: 639px) { .key-cap { border-radius: 5px; font-size: 11px; letter-spacing: -0.05em; } }
+
+  /* Keyboard skins from the shop. */
+  .key-deck { padding: 8px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--deck, var(--surface-well)); }
+  .key-deck[data-skin="vaporwave"] { --deck: #1a0b2e; --cap: #3a1652; --cap-line: #6b2f8a; --cap-ink: #fbe3ff; }
+  .key-deck[data-skin="carbon"] { --deck: #151210; --cap: #2a2624; --cap-line: #4a403a; --cap-ink: #fdebc8; }
+  .key-deck[data-skin="mint"] { --deck: #071a16; --cap: #0f3329; --cap-line: #1f5a49; --cap-ink: #d5fbe9; }
+
+  /* Finger coach */
+  .finger-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .finger-trail kbd { min-width: 30px; padding: 3px 7px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--surface-2); color: var(--ink-2); font: 600 13px/1.5 var(--font-mono); text-align: center; }
+  .finger-trail [data-result="correct"] { border-color: color-mix(in srgb, var(--ok) 45%, var(--surface-1)); background: var(--ok-soft); color: color-mix(in srgb, var(--ok) 70%, white); }
+  .finger-trail [data-result="error"] { border-color: color-mix(in srgb, var(--bad) 50%, var(--surface-1)); background: var(--bad-soft); color: color-mix(in srgb, var(--bad) 60%, white); }
+
+  /* Click pad. The rim lights up with the click combo, from 0 to 1. */
+  .cps-pad {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: clamp(240px, 38vh, 400px); overflow: hidden; padding: 24px;
+    border: 1px solid color-mix(in srgb, var(--accent) calc(30% + var(--combo, 0) * 70%), var(--surface-1)); border-radius: var(--r-modal);
+    background: color-mix(in srgb, var(--accent) calc(var(--combo, 0) * 22%), var(--surface-1)); color: var(--ink); text-align: center; touch-action: manipulation; user-select: none;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .cps-pad:enabled:hover { border-color: var(--accent); }
+  .cps-pad:enabled:active { background: color-mix(in srgb, var(--accent) calc(12% + var(--combo, 0) * 22%), var(--surface-1)); }
+
+  /* Blitz answers. The card remounts per answer, so the flash restarts without timers. */
+  .blitz-ok { animation: blitz-ok 0.35s ease-out; }
+  .blitz-err { animation: blitz-err 0.35s ease-out; }
+}
+@keyframes blitz-ok { from { border-color: var(--ok); background-color: color-mix(in srgb, var(--ok) 22%, var(--surface-1)); } }
+@keyframes blitz-err { from { border-color: var(--bad); background-color: color-mix(in srgb, var(--bad) 24%, var(--surface-1)); } }

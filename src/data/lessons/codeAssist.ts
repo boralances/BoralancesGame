@@ -194,7 +194,7 @@ export function codeGoals(c: CodingChallenge, state: CodingEditorState | undefin
   if (/running total and a loop/.test(c.instruction)) checks.push(goal('A loop', /^\s*for\b/m.test(code)));
   checks.push(goal('Returns a value', /\breturn\s+(?!TODO)\S/.test(code)));
   if (rows) checks.push(goal(`Right for every sample input (${done ? tests : right} of ${tests})`, right === tests));
-  return f.runCases ? [...checks, { label: `Run code: all ${tests} tests pass`, done }] : checks;
+  return f.runCases ? [...checks, { label: `Run & Test: all ${tests} tests pass`, done }] : checks;
 }
 
 /** The shape of a working answer with the thinking left out. */

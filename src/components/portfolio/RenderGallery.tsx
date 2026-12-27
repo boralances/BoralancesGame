@@ -1,10 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
-import { Download, Trash2 } from 'lucide-react';
+import { Download, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { useGameStore, type PortfolioSnapshot } from '@/store/useGameStore';
 import { MAX_SNAPSHOTS } from '@/store/persistence';
+import { Button } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/ButtonLink';
+import { EmptyState } from '@/components/ui/Status';
 import { downloadUrl } from '@/lib/download';
 
 function fileName({ title, dataUrl }: PortfolioSnapshot) {
@@ -19,37 +21,41 @@ export function RenderGallery() {
 
   if (!snapshots.length)
     return (
-      <p className="text-sm text-slate-300">
-        No renders yet. Open the <Link href="/sandbox/blender" className="text-sky-200 underline">Blender sandbox</Link>, press F12 and pin the image here.
-      </p>
+      <EmptyState className="flex-1" icon={<ImageIcon />} title="No renders yet" action={<ButtonLink href="/sandbox/blender">Open the Blender sandbox</ButtonLink>}>
+        Press <kbd className="ui-kbd">F12</kbd> in the sandbox and pin the image here.
+      </EmptyState>
     );
 
   return (
     <>
-      <p className="text-sm text-slate-300">
+      <p className="ui-body tabular-nums">
         {snapshots.length} of {MAX_SNAPSHOTS} places used. A new render replaces the oldest one when the gallery is full.
       </p>
-      <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[...snapshots].reverse().map((shot) => (
-          <li key={shot.id} className="rounded-xl overflow-hidden bg-slate-800">
+          <li key={shot.id} className="ui-inset overflow-hidden">
             {/* Stored thumbnails are data URLs, which next/image cannot optimise. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={shot.dataUrl} alt={`Render: ${shot.title}`} width={640} height={400} className="w-full aspect-[8/5] object-cover" />
-            <div className="p-3 space-y-2">
-              <p className="font-semibold break-words">{shot.title}</p>
-              <p className="text-xs text-slate-400">{shot.createdAt.slice(0, 10)}</p>
+            <div className="p-3 space-y-3">
+              <div>
+                <p className="text-sm font-semibold break-words">{shot.title}</p>
+                <p className="ui-micro">{shot.createdAt.slice(0, 10)}</p>
+              </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="studio-tool flex items-center gap-1.5" onClick={() => downloadUrl(shot.dataUrl, fileName(shot))}>
-                  <Download className="w-4 h-4" /> Download
-                </button>
-                <button
-                  type="button"
-                  className={`studio-tool flex items-center gap-1.5 ${confirmId === shot.id ? 'text-rose-200' : ''}`}
+                <Button size="sm" className="max-sm:min-h-10" icon={<Download />} onClick={() => downloadUrl(shot.dataUrl, fileName(shot))}>
+                  Download
+                </Button>
+                <Button
+                  size="sm"
+                  className="max-sm:min-h-10"
+                  variant={confirmId === shot.id ? 'danger' : 'ghost'}
+                  icon={<Trash2 />}
                   onBlur={() => setConfirmId(null)}
                   onClick={() => (confirmId === shot.id ? removeSnapshot(shot.id) : setConfirmId(shot.id))}
                 >
-                  <Trash2 className="w-4 h-4" /> {confirmId === shot.id ? 'Confirm delete' : 'Delete'}
-                </button>
+                  {confirmId === shot.id ? 'Confirm delete' : 'Delete'}
+                </Button>
               </div>
             </div>
           </li>

@@ -3,6 +3,9 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera, Check, Download, Pin, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { StatusCard } from '@/components/ui/Status';
+import { getTrackMeta } from '@/data/lessons';
 import { MAX_SNAPSHOTS } from '@/store/persistence';
 import { useGameStore } from '@/store/useGameStore';
 import { encodeThumbnail, snapshotFileName } from './snapshot';
@@ -109,7 +112,8 @@ export function SnapshotModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-canvas/80 p-3"
+      style={{ '--accent': getTrackMeta('blender').accentHex } as React.CSSProperties}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -120,15 +124,14 @@ export function SnapshotModal({
         aria-modal="true"
         aria-labelledby={headingId}
         tabIndex={-1}
-        className="liquid-glass-strong w-full max-w-2xl max-h-full overflow-y-auto rounded-2xl p-4 text-slate-100 outline-none"
+        className="ui-floating ui-modal max-h-full w-full max-w-2xl overflow-y-auto p-5 outline-none"
       >
-        <div className="mb-3 flex items-center gap-2">
-          <Camera className="h-5 w-5 text-orange-300" aria-hidden />
-          <h2 id={headingId} className="text-base font-extrabold">Studio Snapshot</h2>
-          <button type="button" className="studio-tool ml-auto flex items-center gap-1.5" onClick={onClose}>
-            <X className="h-3.5 w-3.5" aria-hidden />
+        <div className="mb-4 flex items-center gap-2.5">
+          <Camera className="size-5 text-ink-3" aria-hidden />
+          <h2 id={headingId} className="ui-title-lg">Studio snapshot</h2>
+          <Button size="sm" variant="ghost" className="ml-auto" icon={<X aria-hidden />} onClick={onClose}>
             Close (Esc)
-          </button>
+          </Button>
         </div>
 
         {image && preview ? (
@@ -137,58 +140,48 @@ export function SnapshotModal({
             <img
               src={preview}
               alt="Render of your Blender scene"
-              className="mx-auto max-h-[48vh] max-w-full rounded-xl border border-white/15"
+              className="mx-auto max-h-[48vh] max-w-full rounded-card border border-line"
             />
-            <p className="mt-1.5 text-center font-mono text-xs text-slate-300">
+            <p className="ui-micro mt-2 text-center">
               PNG {image.width} × {image.height} px
             </p>
             <form
-              className="mt-3 space-y-3"
+              className="mt-4 space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 pin();
               }}
             >
-              <label className="block text-xs font-bold text-slate-200">
+              <label className="block text-[13px] font-semibold text-ink-2">
                 Title
                 <input
                   value={title}
                   maxLength={60}
                   readOnly={pinned}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-white/15 bg-slate-950 px-3 py-2 text-sm font-medium text-white read-only:opacity-70"
+                  className="ui-input mt-1.5 read-only:opacity-70"
                 />
               </label>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="duo-btn duo-btn-cyan px-4 py-2 text-sm" onClick={download}>
-                  <Download className="h-4 w-4" aria-hidden />
-                  Download PNG
-                </button>
                 {/* aria-disabled keeps keyboard focus on the button after pinning. */}
-                <button
-                  type="submit"
-                  aria-disabled={pinned}
-                  className="duo-btn duo-btn-orange px-4 py-2 text-sm aria-disabled:opacity-60"
-                >
-                  {pinned ? <Check className="h-4 w-4" aria-hidden /> : <Pin className="h-4 w-4" aria-hidden />}
+                <Button type="submit" variant="primary" className="min-h-10" aria-disabled={pinned} icon={pinned ? <Check aria-hidden /> : <Pin aria-hidden />}>
                   {pinned ? 'Pinned' : 'Pin to portfolio gallery'}
-                </button>
+                </Button>
+                <Button className="min-h-10" icon={<Download aria-hidden />} onClick={download}>Download PNG</Button>
               </div>
             </form>
-            <p className="mt-3 text-xs text-slate-300">
+            <p className="mt-3 text-[13px] text-ink-3 tabular-nums">
               The gallery keeps your {MAX_SNAPSHOTS} newest pictures ({galleryCount} of {MAX_SNAPSHOTS} used).
               {!pinned && galleryCount >= MAX_SNAPSHOTS && ' Pinning this one removes the oldest.'}
             </p>
           </>
         ) : (
-          <p role="alert" className="rounded-xl bg-rose-500/15 p-4 text-sm text-rose-100">
-            The 3D viewport did not return a picture. Close this window and select Render again.
-          </p>
+          <StatusCard role="alert" tone="bad">The 3D viewport did not return a picture. Close this window and select Render again.</StatusCard>
         )}
         <p
           role="status"
           className={`text-sm font-semibold ${status ? 'mt-2' : ''} ${
-            status?.kind === 'error' ? 'text-rose-200' : 'text-emerald-200'
+            status?.kind === 'error' ? 'text-bad' : 'text-ok'
           }`}
         >
           {status?.text}

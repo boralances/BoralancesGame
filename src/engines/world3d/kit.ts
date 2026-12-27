@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type DependencyList } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { TileKind, World3DLevel } from '@/data/world3dLevels';
 
 type Triple = [number, number, number];
 
@@ -64,4 +65,36 @@ export function placeInstances(
   mesh.count = items.length;
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
+}
+
+export interface Cell {
+  x: number;
+  z: number;
+}
+
+export function cellsOf(level: World3DLevel, kind: TileKind): Cell[] {
+  return level.tiles.flatMap((row, z) => row.flatMap((tile, x) => (tile === kind ? [{ x, z }] : [])));
+}
+
+/** Shader clock speed when the player asked for less movement. */
+export const CALM_RATE = 0.12;
+
+/** Eases `ref` toward `target`; jumps there when movement is reduced. */
+export function ease(value: { current: number }, target: number, delta: number, speed: number, calm: boolean): number {
+  value.current = calm || Math.abs(target - value.current) < 0.001
+    ? target
+    : THREE.MathUtils.damp(value.current, target, speed, delta);
+  return value.current;
+}
+
+/** Four corner brackets lying on the ground, joined by nothing, so the tile inside stays readable. */
+export function bracketShape(half: number, reach: number, width: number): THREE.BufferGeometry {
+  return mergeParts([0, 1, 2, 3].flatMap((i): Part[] => {
+    const sx = i % 2 ? 1 : -1, sz = i > 1 ? 1 : -1;
+    const bar = (x: number, z: number, w: number, d: number): Part => ({ shape: new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), color: '#ffffff', at: [x, 0, z] });
+    return [
+      bar(sx * (half - reach / 2), sz * (half - width / 2), reach, width),
+      bar(sx * (half - width / 2), sz * (half - width - (reach - width) / 2), width, reach - width),
+    ];
+  }));
 }

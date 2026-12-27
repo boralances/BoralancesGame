@@ -36,13 +36,13 @@ webpack({
    }catch{document.getElementById('app').textContent='Could not load the camera. Try a current version of Chrome or Safari.'}
  };
  const css=`
- *{box-sizing:border-box}body{margin:0;background:#0b1422;color:#eff7ff;font:16px/1.5 system-ui,sans-serif}
+ *{box-sizing:border-box}body{margin:0;background:#080c16;color:#f3f6fc;font:16px/1.5 system-ui,sans-serif}
  main,#app>p{max-width:550px;margin:auto;padding:24px 18px}h1{font-size:1.7rem;margin:5px 0 16px}
- small{font-weight:700;letter-spacing:.1em;color:#77e3d1}p{color:#c7d6e9}p[role=status],.text-teal-200{color:#86efdc}
+ small{font-weight:700;letter-spacing:.1em;color:#7cd2fb}p{color:#c5d0e2}p[role=status],.text-teal-200{color:#86efdc}
  svg,video{display:block;max-width:100%;height:auto;margin:auto;border-radius:12px}video{width:100%;touch-action:manipulation}
- button,summary{cursor:pointer;padding:12px 16px;border:0;border-radius:10px;background:#8ae5d6;font:inherit;font-weight:650;color:#062e2c}
- summary,.secondary,.studio-tool{color:#eff7ff;background:#22344c}details,button{margin:12px 0}
- textarea{width:100%;resize:none;background:#101b2a;border:1px solid #52647c;color:white;padding:8px;border-radius:8px}
+ button,summary{cursor:pointer;padding:12px 16px;border:0;border-radius:10px;background:#38bdf8;font:inherit;font-weight:650;color:#07121f}
+ summary,.secondary,.studio-tool{color:#f3f6fc;background:#1a2336}details,button{margin:12px 0}
+ textarea{width:100%;resize:none;background:#0a0f1b;border:1px solid #4b5872;color:white;padding:8px;border-radius:8px}
  .relative{position:relative}.absolute{position:absolute;border:1px solid #102431;border-radius:50%;pointer-events:none}
  .flex{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
  `;

@@ -1,7 +1,11 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Lightbulb, RotateCcw, X } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
+import { CheckList, ResetStarter, WorkspaceFrame, type CheckRow } from './WorkspaceFrame';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { StatusCard } from '@/components/ui/Status';
 import { StepCoach } from '@/components/lesson/StepCoach';
 import { SandboxHost } from '@/components/lesson/SandboxHost';
 import { lessonCues } from '@/data/lessons/coachSteps';
@@ -24,10 +28,9 @@ const hinted = new Set<string>();
 export function JobWorkspace({ job, delivered, onBack, onDeliver }: JobWorkspaceProps) {
   const project = useMemo(() => job.open(), [job]);
   const cues = useMemo(() => lessonCues(project), [project]);
-  const [qa, setQa] = useState<[label: string, passed: boolean][]>([]);
+  const [qa, setQa] = useState<CheckRow[]>([]);
   const [ms, setMs] = useState<number | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
-  const [confirming, setConfirming] = useState(false);
   const [hintOpen, setHintOpen] = useState(() => hinted.has(job.id));
 
   const onGraph = useCallback(
@@ -63,105 +66,74 @@ export function JobWorkspace({ job, delivered, onBack, onDeliver }: JobWorkspace
   const total = qa.length || (project.track === 'blueprints' ? project.testSpecs?.length ?? 0 : 0);
   const ready = qa.length > 0 && passed === qa.length;
   const level = job.tier + 1;
+  const [xp, gems] = [125 * level, 25 * level];
 
   return (
-    <main data-workspace className="min-h-dvh lg:h-dvh flex flex-col lg:flex-row bg-[#080f1e]">
-      <aside className="lg:w-80 shrink-0 p-5 space-y-4 lg:overflow-auto border-r border-slate-700">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className="studio-tool flex items-center gap-1.5" onClick={onBack}>
-            <ArrowLeft className="w-4 h-4" /> Contracts
-          </button>
-          <span
-            role="status"
-            className={`rounded-full px-3 py-1 text-xs font-bold ${ready ? 'bg-emerald-400/20 text-emerald-200' : 'bg-slate-700/60 text-slate-200'}`}
-          >
-            QA passed: {passed} / {total || '–'}
-            {ms !== null && ` in ${ms.toFixed(2)} ms`}
-          </span>
-        </div>
-        <div>
-          <p className="text-sm text-cyan-300">{job.client}, {tiers[job.tier]}</p>
-          <h1 className="font-bold text-2xl">{project.title}</h1>
-        </div>
-        <StepCoach challenge={project} compact track={project.track} steps={cues} brief={project.instruction} />
-
-        {hintOpen ? (
-          <p className="text-sm text-slate-300">{project.hint}</p>
-        ) : (
-          <button
-            type="button"
-            className="studio-tool flex items-center gap-1.5"
-            onClick={() => {
-              if (!delivered) hinted.add(job.id);
-              setHintOpen(true);
-            }}
-          >
-            <Lightbulb className="w-4 h-4" /> Show hint{delivered ? '' : ' (gives up the clean bonus)'}
-          </button>
-        )}
-
-        <h2 className="font-bold">Client QA</h2>
-        <ul aria-live="polite" className="space-y-2 text-sm">
-          {qa.map(([label, ok], i) => (
-            <li className={`flex gap-2 ${ok ? 'text-emerald-300' : 'text-rose-200'}`} key={i}>
-              {ok ? <Check className="w-4 h-4 mt-0.5 shrink-0" aria-label="Passed" /> : <X className="w-4 h-4 mt-0.5 shrink-0" aria-label="Failed" />}
-              <span className="min-w-0 break-words">{label}</span>
-            </li>
-          ))}
-          {!qa.length && (
-            <li className="text-slate-300">
-              {project.track === 'blueprints' ? 'Compile and play to test the ticket.' : 'Edit the project to run the checks.'}
-            </li>
-          )}
-        </ul>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="duo-btn duo-btn-cyan px-4 py-3 text-sm disabled:opacity-60"
-            disabled={!ready || delivered}
-            onClick={() => onDeliver(!hinted.has(job.id))}
-          >
-            {delivered ? 'Delivered' : `Deliver for ${125 * level} XP and ${25 * level} gems`}
-          </button>
-          {confirming ? (
-            <div role="group" aria-label="Confirm reset" className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Discard your work on this contract?</span>
-              <button
-                type="button"
-                className="studio-tool text-rose-200"
+    <WorkspaceFrame
+      backLabel="Contracts"
+      onBack={onBack}
+      title={project.title}
+      detail={`${job.client}, ${tiers[job.tier]}`}
+      actions={
+        <>
+          <Badge role="status" tone={ready ? 'ok' : 'neutral'}>
+            <span className="max-sm:sr-only">QA passed: </span>{passed} / {total || '–'}
+            {ms !== null && <span className="hidden xl:inline"> in {ms.toFixed(2)} ms</span>}
+          </Badge>
+          <Button variant="primary" className="max-lg:min-h-10" disabled={!ready || delivered} onClick={() => onDeliver(!hinted.has(job.id))}>
+            {delivered ? 'Delivered' : <span>Deliver<span className="max-md:sr-only"> for {xp} XP and {gems} gems</span></span>}
+          </Button>
+        </>
+      }
+      panel={
+        <>
+          <StepCoach challenge={project} compact track={project.track} steps={cues} brief={project.instruction} />
+          <CheckList
+            title="Client QA"
+            checks={qa}
+            empty={project.track === 'blueprints' ? 'Compile and play to test the ticket.' : 'Edit the project to run the checks.'}
+          />
+          {hintOpen ? (
+            <StatusCard icon={<Lightbulb />}>{project.hint}</StatusCard>
+          ) : (
+            <div>
+              <Button
+                className="max-lg:min-h-10"
+                icon={<Lightbulb />}
                 onClick={() => {
-                  setQa([]);
-                  setMs(null);
-                  setResetSignal((n) => n + 1);
-                  setConfirming(false);
+                  if (!delivered) hinted.add(job.id);
+                  setHintOpen(true);
                 }}
               >
-                Reset workspace
-              </button>
-              <button type="button" autoFocus className="studio-tool" onClick={() => setConfirming(false)}>Keep my work</button>
+                Show hint
+              </Button>
+              {!delivered && <p className="mt-2 text-[13px] text-ink-3">Opening the hint gives up the clean bonus.</p>}
             </div>
-          ) : (
-            <button type="button" className="studio-tool flex items-center gap-1.5" onClick={() => setConfirming(true)}>
-              <RotateCcw className="w-4 h-4" /> Reset starter
-            </button>
           )}
-        </div>
-      </aside>
-      <div className="min-w-0 lg:flex-1 h-[85dvh] lg:h-full">
-        <SandboxHost
-          track={project.track}
-          resetSignal={resetSignal}
-          blenderInitial={project.track === 'blender' ? project.initialScene : undefined}
-          onBlenderState={onScene}
-          blueprintInitialNodes={project.track === 'blueprints' ? project.initialNodes : undefined}
-          blueprintInitialEdges={project.track === 'blueprints' ? project.initialEdges : undefined}
-          blueprintTestSpecs={project.track === 'blueprints' ? project.testSpecs : undefined}
-          onBlueprintState={onGraph}
-          codingInitialFile={project.track === 'coding' ? project.initialFile : undefined}
-          onCodingState={onCode}
-        />
-      </div>
-    </main>
+          <ResetStarter
+            question="Discard your work on this contract?"
+            confirmLabel="Reset workspace"
+            onReset={() => {
+              setQa([]);
+              setMs(null);
+              setResetSignal((n) => n + 1);
+            }}
+          />
+        </>
+      }
+    >
+      <SandboxHost
+        track={project.track}
+        resetSignal={resetSignal}
+        blenderInitial={project.track === 'blender' ? project.initialScene : undefined}
+        onBlenderState={onScene}
+        blueprintInitialNodes={project.track === 'blueprints' ? project.initialNodes : undefined}
+        blueprintInitialEdges={project.track === 'blueprints' ? project.initialEdges : undefined}
+        blueprintTestSpecs={project.track === 'blueprints' ? project.testSpecs : undefined}
+        onBlueprintState={onGraph}
+        codingInitialFile={project.track === 'coding' ? project.initialFile : undefined}
+        onCodingState={onCode}
+      />
+    </WorkspaceFrame>
   );
 }

@@ -4,6 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber';
 import { Maximize2, Minimize2, PanelBottom, PanelRight, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
 import { useGameStore } from '@/store/useGameStore';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
+import { IconButton } from '@/components/ui/IconButton';
 import type { BlueprintDocument } from './blueprintFile';
 import type { BlueprintNodeKind } from './types';
 import { createBlueprintVm, type BlueprintVm } from './blueprintVm';
@@ -131,7 +134,7 @@ class DebugMessages {
       return;
     }
     const element = document.createElement('p');
-    element.className = this.printed++ % 2 ? 'text-yellow-300' : 'text-cyan-300';
+    element.className = this.printed++ % 2 ? 'text-warn' : 'text-info';
     element.textContent = text;
     this.root()?.prepend(element);
     this.lines.unshift({ text, count: 1, age: 0, element });
@@ -256,7 +259,7 @@ export default function BlueprintPieViewport({
         if (note === 'hit') messages.print('A drone hit you.');
         // This runs inside the frame loop, so it writes to the page instead of setting state.
         if ((note === 'won' || note === 'lost') && resultRef.current && resultTextRef.current) {
-          resultTextRef.current.textContent = note === 'won' ? 'You won!' : 'No lives left.';
+          resultTextRef.current.textContent = note === 'won' ? 'You won.' : 'No lives left.';
           resultRef.current.hidden = false;
         }
         writeReadout();
@@ -439,31 +442,30 @@ export default function BlueprintPieViewport({
 
   const stale = active && playedKey !== graphKey;
   const refocus = () => viewRef.current?.focus({ preventScroll: true });
-  const iconButton = 'studio-tool !p-1.5 disabled:opacity-50';
 
   return (
     <section
       aria-label="Play in 3D"
-      className="flex h-full min-h-0 min-w-0 flex-col bg-[#0a0f1c] text-slate-100"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-well text-ink"
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-700 bg-[#121a2b] px-2 py-1.5">
-        <span className="mr-auto flex min-w-0 items-center gap-2 text-xs font-bold">
+      <header className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line-subtle bg-surface-1 px-3 py-1.5">
+        <span className="mr-auto flex min-w-0 items-center gap-2 text-[13px] font-semibold">
           <i
             aria-hidden="true"
             className={`size-2 shrink-0 rounded-full ${
-              { playing: 'bg-emerald-400', paused: 'bg-amber-300', error: 'bg-rose-400', stopped: 'bg-slate-500' }[status]
+              { playing: 'bg-ok', paused: 'bg-warn', error: 'bg-bad', stopped: 'bg-ink-3' }[status]
             }`}
           />
           <span className="truncate" role="status">
             {STATUS_TEXT[status]}
           </span>
         </span>
-        <select
-          aria-label="Arena"
-          title="Arena"
+        <Select
+          label="Arena"
+          size="sm"
           value={arenaId}
           disabled={suspended}
-          className="studio-tool max-w-40 cursor-pointer bg-slate-900 !px-2 !py-1 text-slate-100 disabled:opacity-50"
+          className="max-w-40"
           onChange={(event) => onArenaChange(event.target.value as ArenaId)}
         >
           {ARENAS.map(({ id, label }) => (
@@ -471,82 +473,63 @@ export default function BlueprintPieViewport({
               {label}
             </option>
           ))}
-        </select>
+        </Select>
         {active ? (
           <>
-            <button type="button" className={iconButton} aria-label="Stop" title="Stop (Esc)" onClick={stop}>
-              <Square className="size-4 fill-current text-rose-300" />
-            </button>
-            <button
-              type="button"
-              className={iconButton}
-              aria-label={status === 'paused' ? 'Resume' : 'Pause'}
-              title={status === 'paused' ? 'Resume' : 'Pause'}
+            <IconButton label="Stop" shortcut="Esc" side="bottom" onClick={stop}><Square className="text-bad" aria-hidden /></IconButton>
+            <IconButton
+              label={status === 'paused' ? 'Resume' : 'Pause'}
               onClick={() => {
                 setPaused(status === 'playing');
                 refocus();
               }}
             >
-              {status === 'paused' ? <Play className="size-4" /> : <Pause className="size-4" />}
-            </button>
-            <button type="button" className={iconButton} aria-label="Restart" title="Restart" onClick={start}>
-              <RotateCcw className="size-4" />
-            </button>
+              {status === 'paused' ? <Play aria-hidden /> : <Pause aria-hidden />}
+            </IconButton>
+            <IconButton label="Restart" onClick={start}>
+              <RotateCcw aria-hidden />
+            </IconButton>
           </>
         ) : (
-          <button
-            type="button"
-            className="studio-tool flex items-center gap-1 !py-1 text-emerald-200 disabled:opacity-50"
-            disabled={suspended}
-            onClick={start}
-          >
-            <Play className="size-3.5 fill-current" /> Start
-          </button>
+          <Button size="sm" icon={<Play aria-hidden />} disabled={suspended} onClick={start}>Start</Button>
         )}
         {!expanded && (
-          <button
-            type="button"
-            className={`${iconButton} hidden md:block`}
-            aria-label={dock === 'right' ? 'Dock below the graph' : 'Dock beside the graph'}
-            title={dock === 'right' ? 'Dock below the graph' : 'Dock beside the graph'}
+          <IconButton className="max-md:!hidden"
+            label={dock === 'right' ? 'Dock below the graph' : 'Dock beside the graph'}
             onClick={() => onDockChange(dock === 'right' ? 'bottom' : 'right')}
           >
-            {dock === 'right' ? <PanelBottom className="size-4" /> : <PanelRight className="size-4" />}
-          </button>
+            {dock === 'right' ? <PanelBottom aria-hidden /> : <PanelRight aria-hidden />}
+          </IconButton>
         )}
-        <button
-          type="button"
-          className={iconButton}
-          aria-label={expanded ? 'Shrink 3D view' : 'Expand 3D view'}
-          title={expanded ? 'Shrink' : 'Expand'}
+        <IconButton
+          label={expanded ? 'Shrink 3D view' : 'Expand 3D view'}
           onClick={() => {
             onExpandedChange(!expanded);
             refocus();
           }}
         >
-          {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-        </button>
-        <button type="button" className={iconButton} aria-label="Close 3D view" title="Close" onClick={onClose}>
-          <X className="size-4" />
-        </button>
+          {expanded ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+        </IconButton>
+        <IconButton label="Close 3D view" onClick={onClose}>
+          <X aria-hidden />
+        </IconButton>
       </header>
 
       {preset.goalText && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-700 bg-[#0f1626] px-2.5 py-1.5 text-xs">
-          <p className="min-w-0 flex-1 basis-48 font-semibold text-amber-200">{preset.goalText}</p>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-subtle bg-surface-1 px-3 py-2 text-[13px]">
+          <p className="min-w-0 flex-1 basis-48 font-semibold text-ink">{preset.goalText}</p>
           {onLoadExample && (
-            <button
-              type="button"
-              className="studio-tool !py-1"
+            <Button
+              size="sm"
               title="Replaces the graph. Undo brings it back."
               disabled={suspended}
               onClick={onLoadExample}
             >
               Load example graph
-            </button>
+            </Button>
           )}
-          <details className="basis-full text-slate-300">
-            <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-cyan-300">Which nodes help here?</summary>
+          <details className="basis-full text-ink-2">
+            <summary className="cursor-pointer rounded text-ink-3">Which nodes help here?</summary>
             <p className="pt-1">{preset.hint}</p>
           </details>
         </div>
@@ -557,7 +540,7 @@ export default function BlueprintPieViewport({
         tabIndex={0}
         role="group"
         aria-label="Game view. Keys: Space, A, D, arrow keys, E, Q and Shift. Escape stops."
-        className="relative min-h-0 flex-1 overflow-hidden !outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300"
+        className="relative min-h-0 flex-1 overflow-hidden !outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
         onPointerDown={refocus}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -575,12 +558,12 @@ export default function BlueprintPieViewport({
         />
         <div
           ref={variablesRef}
-          className="pointer-events-none absolute right-2.5 top-2 max-w-[28%] break-words text-right font-mono text-xs text-slate-200 [text-shadow:0_1px_2px_#000]"
+          className="pointer-events-none absolute right-2.5 top-2 max-w-[28%] break-words text-right font-mono text-xs text-ink-2 [text-shadow:0_1px_2px_#000]"
         />
         <span
           ref={readoutRef}
           title="Actor location in centimetres"
-          className="pointer-events-none absolute bottom-2 left-2.5 whitespace-pre rounded bg-black/60 px-1.5 py-0.5 font-mono text-xs text-slate-100"
+          className="model-chip ui-num pointer-events-none absolute bottom-2 left-2.5 whitespace-pre"
         >
           X 0  Y 0  Z 0
         </span>
@@ -588,45 +571,41 @@ export default function BlueprintPieViewport({
           ref={resultRef}
           hidden
           role="status"
-          className="absolute left-1/2 top-[18%] w-56 max-w-[80%] -translate-x-1/2 space-y-2 rounded-xl border border-amber-300 bg-slate-950/95 p-3 text-center text-sm"
+          className="absolute left-1/2 top-[18%] w-56 max-w-[80%] -translate-x-1/2 ui-floating space-y-3 p-4 text-center"
         >
-          <strong ref={resultTextRef} className="block text-base" />
-          <button type="button" className="studio-tool" onClick={start}>
-            Play again
-          </button>
+          <strong ref={resultTextRef} className="ui-title block" />
+          <Button size="sm" onClick={start}>Play again</Button>
         </div>
         {active && !focused && (
-          <span className="pointer-events-none pointer-coarse:hidden absolute bottom-2 right-2.5 rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200">
+          <span className="model-chip pointer-events-none absolute bottom-2 right-2.5 pointer-coarse:hidden">
             Click here for all keys
           </span>
         )}
         {status === 'error' && (
           <p
             role="alert"
-            className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded-xl border border-rose-400 bg-rose-950/95 p-3 text-sm text-rose-50"
+            data-tone="bad"
+            className="ui-status absolute inset-x-3 top-1/2 -translate-y-1/2"
           >
             {error}
           </p>
         )}
       </div>
 
-      <footer className="shrink-0 space-y-1.5 border-t border-slate-700 bg-[#121a2b] px-2 py-1.5 text-xs text-slate-300">
+      <footer className="shrink-0 space-y-1.5 border-t border-line-subtle bg-surface-1 px-3 py-2 text-[13px] text-ink-3">
         {stale && (
-          <p className="flex items-center gap-2 text-amber-200">
+          <p className="flex items-center gap-2 text-warn">
             The graph changed.
-            <button type="button" className="studio-tool !py-1" onClick={start}>
-              Restart to use it
-            </button>
+            <Button size="sm" onClick={start}>Restart to use it</Button>
           </p>
         )}
         {inputs.length ? (
           <div className="flex flex-wrap gap-1.5">
             {inputs.map(({ kind, label, hint }) => (
-              <button
+              <Button
                 key={kind}
-                type="button"
                 disabled={status !== 'playing'}
-                className="studio-tool min-h-9 flex-1 touch-none select-none !px-2 disabled:opacity-50"
+                className="flex-1 touch-none select-none px-2"
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
                   press(kind);
@@ -640,8 +619,8 @@ export default function BlueprintPieViewport({
                   release(kind);
                 }}
               >
-                {label} <kbd className="ml-1 font-mono text-slate-400">{hint}</kbd>
-              </button>
+                {label} <kbd className="ui-kbd">{hint}</kbd>
+              </Button>
             ))}
           </div>
         ) : (

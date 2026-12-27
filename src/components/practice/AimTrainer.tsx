@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, Gem, RotateCcw } from 'lucide-react';
+import { Crosshair, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { AIM_KINDS, AIM_SECONDS, aimReward, aimStats, isAimHit, nextTarget, type AimRun, type AimTarget } from '@/lib/aim';
 import { playGizmoGrab, playLessonComplete, playPinHover } from '@/lib/audio';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
+import { StatStrip } from './StatStrip';
 
 const AXIS_COLORS = ['#f87171', '#4ade80', '#60a5fa'];
 const PIN_COLORS = ['#ffffff', '#22c55e', '#eab308'];
@@ -31,6 +33,7 @@ export function AimTrainer() {
   useEffect(() => {
     const el = canvas.current!;
     const ctx = el.getContext('2d')!;
+    const colors = getComputedStyle(el);
     let frame = 0;
     let shownAt = 0;
     let finished = false;
@@ -53,13 +56,13 @@ export function AimTrainer() {
         el.height = Math.round(height * ratio);
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      drawGrid(ctx, width, height);
+      drawGrid(ctx, colors, width, height);
       const g = game.current;
       if (phase === 'running' && g) {
         const elapsed = (now - g.startedAt) / 1000;
         if (elapsed >= AIM_SECONDS && !finished) return finish(g.run);
         const pop = reducedMotion ? 1 : Math.min(1, 0.4 + ((now - g.target.bornAt) / POP_MS) * 0.6);
-        drawTarget(ctx, g.target, g.target.x * width, g.target.y * height, Math.max(0.4, pop));
+        drawTarget(ctx, colors.backgroundColor, g.target, g.target.x * width, g.target.y * height, Math.max(0.4, pop));
         if (g.mark && now - g.mark.at < 260) drawMark(ctx, g.mark, reducedMotion ? 0.5 : (now - g.mark.at) / 260);
         if (now - shownAt > 100) {
           shownAt = now;
@@ -105,66 +108,60 @@ export function AimTrainer() {
 
   const stats = aimStats(view.run, view.seconds);
   const played = phase !== 'ready';
-  const cells = [
-    ['Time left', `${Math.max(0, AIM_SECONDS - view.seconds).toFixed(1)}s`],
-    ['Hits/sec', played ? stats.hitsPerSecond.toFixed(2) : '–'],
-    ['Accuracy', played ? `${Math.round(stats.accuracy)}%` : '–'],
-    ['Avg reaction', view.run.hits ? `${Math.round(stats.reactionMs)} ms` : '–'],
-  ];
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {cells.map(([label, value]) => (
-          <div key={label} className="duo-card p-4">
-            <div className="text-xs text-slate-300">{label}</div>
-            <div className="text-2xl font-bold tabular-nums mt-1">{value}</div>
-          </div>
-        ))}
-      </div>
-      <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#1b2030]">
+      <StatStrip stats={[
+        { label: 'Time left', value: Math.max(0, AIM_SECONDS - view.seconds).toFixed(1), unit: 's' },
+        { label: 'Hits/sec', value: played ? stats.hitsPerSecond.toFixed(2) : '–' },
+        { label: 'Accuracy', value: played ? `${Math.round(stats.accuracy)}%` : '–' },
+        { label: 'Avg reaction', value: view.run.hits ? Math.round(stats.reactionMs) : '–', unit: 'ms' },
+      ]} />
+      <div className="ui-card ui-modal relative overflow-hidden">
+        {/* The canvas draws its grid with this text colour and fills pins with this background. */}
         <canvas
           ref={canvas}
           aria-label="Aim pad. Click each target as it appears."
           onPointerDown={aim}
           onContextMenu={(e) => e.preventDefault()}
-          className={`block w-full h-[min(60dvh,460px)] touch-none ${phase === 'running' ? 'cursor-crosshair' : ''}`}
+          className={`block h-[min(60dvh,460px)] w-full touch-none bg-well text-line-subtle ${phase === 'running' ? 'cursor-crosshair' : ''}`}
         />
         {phase !== 'running' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/55 p-5 text-center">
+          <div role={phase === 'done' ? 'status' : undefined} className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-5 text-center">
             {phase === 'done' ? (
               <>
-                <h2 className="text-2xl font-bold">{reward?.best ? 'New personal best' : `${view.run.hits} targets hit`}</h2>
-                <p className="text-slate-200">
-                  {view.run.misses} {view.run.misses === 1 ? 'miss' : 'misses'}
-                  {!!reward?.xp && <span className="text-teal-200">, +{reward.xp} XP</span>}
-                  {!!reward?.gems && <span className="text-cyan-200 inline-flex items-center gap-1">, +{reward.gems} <Gem className="w-4 h-4" /></span>}
+                <span className="ui-eyebrow">{AIM_SECONDS}s round finished</span>
+                <h2 className="ui-display">{reward?.best ? 'New personal best' : `${view.run.hits} ${view.run.hits === 1 ? 'target' : 'targets'} hit`}</h2>
+                <p className="ui-body tabular-nums">
+                  {reward?.best && `${view.run.hits} ${view.run.hits === 1 ? 'hit' : 'hits'}, `}{view.run.misses} {view.run.misses === 1 ? 'miss' : 'misses'}
+                  {!!reward?.xp && `, +${reward.xp} XP`}
+                  {!!reward?.gems && `, +${reward.gems} ${reward.gems === 1 ? 'gem' : 'gems'}`}
                 </p>
               </>
             ) : (
               <>
-                <h2 className="text-2xl font-bold">Hit the small targets</h2>
-                <p className="text-slate-200 max-w-md">Click gizmo handles, vertices and Blueprint pins as they appear. You have {AIM_SECONDS} seconds.</p>
+                <h2 className="ui-display">Hit the small targets</h2>
+                <p className="ui-body max-w-md">Click gizmo handles, vertices and Blueprint pins as they appear. You have {AIM_SECONDS} seconds.</p>
               </>
             )}
-            <button type="button" className="duo-btn duo-btn-green px-6 py-3 text-sm inline-flex items-center gap-2" onClick={start}>
-              {phase === 'done' ? <RotateCcw className="w-4 h-4" /> : <Crosshair className="w-4 h-4" />} {phase === 'done' ? 'Play again' : 'Start'}
-            </button>
+            <Button variant="primary" size="lg" className="mt-3" icon={phase === 'done' ? <RotateCcw aria-hidden="true" /> : <Crosshair aria-hidden="true" />} onClick={start}>
+              {phase === 'done' ? 'Play again' : 'Start'}
+            </Button>
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-ink-3">
         <span>Targets: {AIM_KINDS.map((k) => k.label).join(', ')}</span>
-        <span>Personal best: <strong className="text-white tabular-nums">{best.toFixed(2)}</strong> hits/sec</span>
+        <span>Personal best: <strong className="ui-num text-ink">{best.toFixed(2)}</strong> hits/sec</span>
       </div>
     </div>
   );
 }
 
-function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number) {
+function drawGrid(ctx: CanvasRenderingContext2D, colors: CSSStyleDeclaration, width: number, height: number) {
   ctx.clearRect(0, 0, width, height);
   ctx.lineWidth = 1;
-  ctx.strokeStyle = '#2b3246';
+  ctx.strokeStyle = colors.color;
   ctx.beginPath();
   for (let x = 0.5; x < width; x += 32) {
     ctx.moveTo(x, 0);
@@ -177,7 +174,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number) 
   ctx.stroke();
 }
 
-function drawTarget(ctx: CanvasRenderingContext2D, target: AimTarget, x: number, y: number, scale: number) {
+function drawTarget(ctx: CanvasRenderingContext2D, background: string, target: AimTarget, x: number, y: number, scale: number) {
   const r = target.radius * scale;
   ctx.lineCap = 'round';
   if (target.kind === 'gizmo') {
@@ -221,7 +218,7 @@ function drawTarget(ctx: CanvasRenderingContext2D, target: AimTarget, x: number,
     ctx.moveTo(x, y);
     ctx.bezierCurveTo(x + 40 * scale, y, x + 34 * scale, y + 26 * scale, x + 74 * scale, y + 26 * scale);
     ctx.stroke();
-    ctx.fillStyle = '#1b2030';
+    ctx.fillStyle = background;
     ctx.beginPath();
     ctx.arc(x, y, r * 0.7, 0, Math.PI * 2);
     ctx.fill();

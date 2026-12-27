@@ -1,27 +1,48 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react';
 import type * as MonacoTypes from 'monaco-editor';
-import { Bug, Code2, GitCompare, RotateCcw } from 'lucide-react';
-import type { CodingEditorState, CodingInitialFile } from './types';
-import {LanguageLogo} from '@/components/icons/LanguageLogo';
-import RunLab, { type RunLabHandle } from './RunLab';
-import { jumpTo, setRunMarkers } from '@/components/ide/markers';
-import type { Diagnostic } from '@/lib/diagnostics';
+import { Bug, GitCompare, RotateCcw, TriangleAlert, WandSparkles } from 'lucide-react';
+import { LanguageLogo } from '@/components/icons/LanguageLogo';
 import { CompareEditor } from '@/components/ide/CompareEditor';
-import { DebugPanel, DebugStyles } from '@/components/ide/DebugPanel';
+import { DebugPanel } from '@/components/ide/DebugPanel';
+import { EditorSettings, prefOptions } from '@/components/ide/EditorSettings';
+import { jumpTo, setRunMarkers } from '@/components/ide/markers';
+import { defineStudioTheme, STUDIO_EDITOR_OPTIONS, STUDIO_THEME } from '@/components/ide/monacoTheme';
+import { formatEditor } from '@/components/ide/tidyCode';
+import { Tool } from '@/components/ide/Tool';
 import { useDebugger } from '@/components/ide/useDebugger';
-import { blurOnClick } from '@/hooks/useShortcutGuard';
+import { DEFAULTS, useIdeLayout, useSize } from '@/components/ide/useIdeLayout';
+import { useReturnFocus } from '@/components/ide/useReturnFocus';
+import type { Runtime } from '@/lib/codeRunner';
 import { useWorkspaceAccess } from '@/lib/creations';
+import type { Diagnostic } from '@/lib/diagnostics';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
+import RunLab, { casesOf, makeProgram, type RunLabHandle } from './RunLab';
+import { scoreText, TestResults } from './TestResults';
+import type { CodingEditorState, CodingInitialFile } from './types';
 
-loader.config({paths:{vs:'/monaco'}});
+loader.config({ paths: { vs: '/monaco' } });
+
 interface CodingSandboxProps {
   initialFile?: CodingInitialFile;
   resetSignal?: number;
   onStateChange?: (state: CodingEditorState) => void;
 }
+
+const LANGUAGES: Record<CodingInitialFile['language'], string> = {
+  cpp: 'C++', python: 'Python', go: 'Go', html: 'HTML', css: 'CSS', javascript: 'JavaScript', typescript: 'TypeScript',
+};
+
+const LAYOUT_KEY = 'keycraft-code-lab-layout-v1';
+const LAYOUT = { ...DEFAULTS, side: null, wrap: false };
+
+/** Spaces per level in the starter, so that Tab and Format keep its style. */
+const indentOf = ({ code, language }: CodingInitialFile) => {
+  const found = code.match(/^ {2,8}(?=\S)/gm)?.map((spaces) => spaces.length);
+  return found ? Math.min(...found) : language === 'python' ? 4 : 2;
+};
 
 const DEFAULT_FILE: CodingInitialFile = {
   filename: 'playerController.ts',
@@ -46,14 +67,13 @@ export default function CodingSandbox({
 }: CodingSandboxProps) {
   const hydrated = useHydrated();
   const editorFontSize = useGameStore((s) => s.editorFontSize);
-  const safeFontSize = hydrated ? editorFontSize : 15;
-  const [localFontSize, setLocalFontSize] = useState<number | null>(null);
-  const [minimapEnabled, setMinimapEnabled] = useState(false);
-  const [wordWrapEnabled, setWordWrapEnabled] = useState(false);
-  const activeFontSize = localFontSize ?? safeFontSize;
+  const setEditorFontSize = useGameStore((s) => s.setEditorFontSize);
+  const [layout, setLayout] = useIdeLayout(LAYOUT_KEY, LAYOUT);
+  const prefs = { ...layout, fontSize: hydrated ? editorFontSize : 15 };
+  const [workbench, room] = useSize<HTMLDivElement>();
   const file = initialFile ?? DEFAULT_FILE;
   const startCode = file.startCode ?? file.code;
-  const [buffer,setBuffer] = useState(startCode);
+  const [buffer, setBuffer] = useState(startCode);
   const [comparing, setComparing] = useState(false);
   const [mounted, setMounted] = useState(false);
   // Keyed on the content, so a parent that rebuilds an equal file object keeps the user's code.
@@ -61,17 +81,39 @@ export default function CodingSandbox({
     setBuffer(startCode);
     setComparing(false);
   }, [file.filename, startCode, resetSignal]);
-  const live=file.language!=='css';
-  const results = live?undefined:file.test?.(buffer);
+  const live = file.language !== 'css';
+  const results = live ? undefined : file.test?.(buffer);
   const editorRef = useRef<MonacoTypes.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const lab = useRef<RunLabHandle>(null);
+  const [runSlot, setRunSlot] = useState<HTMLElement | null>(null);
   const showDiagnostics = useCallback((items: Diagnostic[]) => {
     const model = editorRef.current?.getModel();
     if (monacoRef.current && model) setRunMarkers(monacoRef.current, model, items);
   }, []);
-  // Lessons keep their own run and check flow, so only the free sandbox has the debugger.
-  const debug = useDebugger({ id: file.filename, language: initialFile ? '' : file.language, code: buffer, stdin: file.stdin });
+  // Tests call the learner's function, so without one of those calls there would be nothing to step through.
+  const cases = useMemo(() => casesOf(file), [file]);
+  const [call, setCall] = useState('');
+  const debug = useDebugger({
+    // Breakpoints of one exercise must not turn up in the next one that uses the same file name.
+    id: file.filename + '\n' + file.code,
+    language: file.language,
+    code: buffer,
+    stdin: file.stdin,
+    terminal: file.language === 'python' && file.stdin === undefined && !cases,
+  });
+  const startDebug = () => {
+    const wanted = lab.current?.failing() ?? (cases?.find((c) => c.expected !== 0) ?? cases?.[0])?.label ?? '';
+    setCall(wanted);
+    setComparing(false);
+    lab.current?.close();
+    void debug.start(undefined, wanted ? makeProgram(file.language as Runtime, buffer, [wanted]) : undefined);
+  };
+  const debugNote = [
+    call && `The tests call your function, so Step Debug added ${call} below your code.`,
+    file.stdin && `Input comes from the exercise (${file.stdin.trimEnd().split('\n').length === 1 ? 'one line' : `${file.stdin.trimEnd().split('\n').length} lines`}).`,
+  ].filter(Boolean).join(' ');
+  const returnFocus = useReturnFocus(workbench, () => editorRef.current, debug.active);
   const [cursorInfo, setCursorInfo] = useState({ line: file.initialCursorLine, col: 1, selections: 1 });
   const [lastKeyBadge, setLastKeyBadge] = useState<string | null>(null);
   const onStateChangeRef = useRef(onStateChange);
@@ -111,29 +153,6 @@ export default function CodingSandbox({
       lastShortcut,
     });
   }, [file.test]);
-
-  const handleBeforeMount = (monaco: Monaco) => {
-    monaco.editor.defineTheme('keycraft-studio-dark', {
-      base: 'vs-dark',
-      inherit: true,
-      rules: [
-        { token: 'comment', foreground: '64748b', fontStyle: 'italic' },
-        { token: 'keyword', foreground: '38bdf8', fontStyle: 'bold' },
-        { token: 'string', foreground: '34d399' },
-        { token: 'number', foreground: 'fb923c' },
-        { token: 'type', foreground: 'a78bfa' },
-      ],
-      colors: {
-        'editor.background': '#0b1020',
-        'editor.foreground': '#e2e8f0',
-        'editorLineNumber.foreground': '#475569',
-        'editorLineNumber.activeForeground': '#38bdf8',
-        'editor.lineHighlightBackground': '#1e293b66',
-        'editor.selectionBackground': '#0ea5e944',
-        'editorCursor.foreground': '#22d3ee',
-      },
-    });
-  };
 
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -230,7 +249,7 @@ export default function CodingSandbox({
 
   /** Capture phase, so Monaco does not also insert a line. F5 still reloads when focus is elsewhere. */
   const handleRunKeys = (e: React.KeyboardEvent) => {
-    if (debug.handleKey(e, cursorInfo.line)) return;
+    if (debug.handleKey(e, cursorInfo.line, startDebug)) return;
     const wanted = e.key === 'F5' ? !e.ctrlKey && !e.metaKey && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey);
     if (!wanted || !lab.current) return;
     e.preventDefault();
@@ -240,233 +259,163 @@ export default function CodingSandbox({
     lab.current.run();
   };
 
+  const modified = buffer !== file.code;
+  const spaces = indentOf(file);
   return (
-    <div className="code-room flex flex-col w-full h-full bg-[#0b1020]" onKeyDownCapture={handleRunKeys}>
-      {/* VS Code Studio Tab Bar */}
-      <div className="flex items-center justify-between gap-3 px-3 py-1.5 bg-[#0f1629] border-b border-white/10 select-none">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-t-lg bg-[#0b1020] border-t border-x border-emerald-400/35 text-xs font-mono font-semibold text-emerald-200">
-            <Code2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{file.filename}</span>
-          </div>
-          <span className="px-2 py-0.5 rounded bg-white/5 text-[10px] font-mono uppercase text-slate-400 border border-white/10">
-            {file.language === 'cpp'
-              ? 'C++ / UE5'
-              : file.language === 'python'
-              ? 'Python'
-              : file.language === 'go'
-              ? 'Go'
-              : file.language === 'html'
-              ? 'HTML5'
-              : file.language === 'css'
-              ? 'CSS3'
-              : file.language === 'javascript'
-              ? 'JavaScript'
-              : 'TypeScript'}
+    <div ref={workbench} tabIndex={-1} className="@container flex h-full w-full flex-col bg-canvas font-sans outline-none" onKeyDownCapture={handleRunKeys}>
+      {/* Above the editor, so that tooltips are not covered. */}
+      <div role="toolbar" aria-label="Editor" className="ui-workbar relative z-20 gap-1.5 px-2 select-none @3xl:px-3">
+        <div className="mr-auto flex min-w-0 items-center gap-2 self-stretch border-b-2 border-accent px-1.5">
+          <LanguageLogo lang={file.language} size={16} />
+          <span className="-ml-2 min-w-0 truncate font-mono text-[13px] font-semibold text-ink">
+            <span className="font-normal text-ink-3 @max-4xl:hidden">src › </span>
+            {file.filename}
           </span>
+          {modified && <span role="img" aria-label="Changed from the starter" title="Changed from the starter" className="size-2 shrink-0 rounded-full bg-accent" />}
         </div>
-
-        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-          {debug.available && (
-            <button
-              type="button"
-              aria-pressed={debug.active}
-              title="Run line by line and watch the variables. F9 sets a breakpoint."
-              onClick={(e) => {
-                blurOnClick(e);
-                setComparing(false);
-                if (debug.active) debug.stop();
-                else void debug.start();
-              }}
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono border transition ${
-                debug.active
-                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                  : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-              }`}
-            >
-              <Bug className="w-3 h-3" aria-hidden="true" />
-              {debug.active ? 'Stop Debug' : 'Step Debug'}
-            </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={comparing}
+        {live && <span ref={setRunSlot} className="contents" />}
+        {debug.available && (
+          <Tool
+            label={debug.active ? 'Stop Debug' : 'Step Debug'}
+            tip="Run line by line (F9 sets a breakpoint)"
+            icon={<Bug aria-hidden="true" />}
+            aria-pressed={debug.active}
+            variant="secondary"
             onClick={(e) => {
-              blurOnClick(e);
-              toggleCompare();
+              if (debug.active) {
+                debug.stop();
+                returnFocus(e);
+              } else {
+                returnFocus(e, 'workbench');
+                startDebug();
+              }
             }}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono border transition ${
-              comparing
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-            }`}
-          >
-            <GitCompare className="w-3 h-3" />
-            {comparing ? 'Back to editing' : 'Compare with Starter'}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              setMinimapEnabled((v) => !v);
-            }}
-            className={`px-2 py-1 rounded-lg text-[11px] font-mono border transition ${
-              minimapEnabled
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-            }`}
-          >
-            Minimap
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              setWordWrapEnabled((v) => !v);
-            }}
-            className={`px-2 py-1 rounded-lg text-[11px] font-mono border transition ${
-              wordWrapEnabled
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-            }`}
-          >
-            Wrap
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              setLocalFontSize((v) => Math.max(11, (v ?? safeFontSize) - 1));
-            }}
-            className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] font-mono text-slate-300 border border-white/10"
-            title="Decrease font size"
-          >
-            A-
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              setLocalFontSize((v) => Math.min(20, (v ?? safeFontSize) + 1));
-            }}
-            className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] font-mono text-slate-300 border border-white/10"
-            title="Increase font size"
-          >
-            A+
-          </button>
-          <button
-            type="button"
-            disabled={comparing}
-            onClick={(e) => {
-              blurOnClick(e);
-              editorRef.current?.getAction('editor.action.formatDocument')?.run();
-            }}
-            className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-mono text-cyan-200 border border-cyan-400/35 disabled:opacity-40"
-          >
-            Format
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              blurOnClick(e);
-              handleReset();
-            }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 hover:text-white border border-white/10 transition"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset File
-          </button>
-        </div>
+          />
+        )}
+        <Tool
+          label="Diff"
+          tip={comparing ? 'Back to editing' : 'Compare with Starter'}
+          icon={<GitCompare aria-hidden="true" />}
+          aria-pressed={comparing}
+          onClick={(e) => {
+            returnFocus(e, comparing ? 'editor' : 'workbench');
+            toggleCompare();
+          }}
+        />
+        <Tool
+          label="Format"
+          tip="Tidy up the code"
+          icon={<WandSparkles aria-hidden="true" />}
+          disabled={comparing}
+          onClick={(e) => {
+            returnFocus(e);
+            if (editorRef.current) formatEditor(editorRef.current);
+          }}
+        />
+        <Tool
+          label="Reset"
+          tip="Back to the starter code"
+          icon={<RotateCcw aria-hidden="true" />}
+          onClick={(e) => {
+            returnFocus(e);
+            handleReset();
+          }}
+        />
+        <EditorSettings
+          prefs={prefs}
+          minFont={12}
+          maxFont={20}
+          onChange={({ fontSize, ...change }) => {
+            if (fontSize) setEditorFontSize(fontSize);
+            else setLayout(change);
+          }}
+        />
       </div>
 
-      {/* A phone has no room for the run bar next to the debugger. */}
-      {live&&<div className={debug.active?'hidden lg:contents':'contents'}>
-        <RunLab key={file.filename+'\n'+startCode} file={file} code={buffer} pass={()=>emitSnapshot("runtime-pass")} ref={lab} onDiagnostics={showDiagnostics} onJump={handleJump}/>
-      </div>}
-      {results && <div className="border-b border-white/10 bg-slate-900 p-3">
-        <div className="text-xs font-bold text-cyan-200 mb-2">Function tests · {results.filter(r=>r.value===r.expected).length} / {results.length} passed</div>
-        <div className="flex flex-wrap gap-2">
-          {results[0]?.feedback&&<p role="status" className="w-full text-xs text-amber-200">{results[0].feedback}</p>}
-          {results.map((r,i)=><span key={i} className={'rounded-md px-2 py-1 font-mono text-[11px] '+(r.value===r.expected?'bg-emerald-950 text-emerald-200':'bg-slate-800 text-slate-200')}>
-            {r.label} → {Number.isFinite(r.value)?r.value:'?'} / expected {r.expected}
-          </span>)}
-        </div>
-      </div>}
-      {debug.notice && <p role="status" className="shrink-0 px-3 py-1 bg-amber-950 border-b border-amber-400/30 text-[11px] text-amber-100">{debug.notice}</p>}
-       {/* Real Monaco Editor */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-      <div data-guide="editor" className="flex-1 min-h-0 min-w-0 relative">
-        {/* The editor stays mounted under the diff: validation, cursor and undo all live in it. */}
-        {comparing && (
-          <div className="absolute inset-0 z-10">
-            <CompareEditor
-              original={file.code}
-              modified={buffer}
+      {debug.notice && (
+        <p role="status" className="flex shrink-0 items-center gap-2 border-b border-line-subtle bg-warn-soft px-3 py-1.5 text-[13px] text-ink">
+          <TriangleAlert className="size-4 shrink-0 text-warn" aria-hidden="true" />
+          {debug.notice}
+        </p>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col @3xl:flex-row">
+        <div data-guide="editor" className="relative min-h-0 min-w-0 flex-1">
+          {/* The editor stays mounted under the diff: validation, cursor and undo all live in it. */}
+          {comparing && (
+            <div className="absolute inset-0 z-10">
+              <CompareEditor original={file.code} modified={buffer} language={file.language} fontSize={prefs.fontSize} wordWrap={prefs.wrap} />
+            </div>
+          )}
+          <div className="h-full" style={{ visibility: comparing ? 'hidden' : 'visible' }}>
+            <Editor
+              height="100%"
               language={file.language}
-              fontSize={activeFontSize}
-              wordWrap={wordWrapEnabled}
-              beforeMount={handleBeforeMount}
+              defaultValue={startCode}
+              theme={STUDIO_THEME}
+              beforeMount={defineStudioTheme}
+              onMount={handleMount}
+              options={{
+                ...STUDIO_EDITOR_OPTIONS,
+                ...prefOptions(prefs),
+                tabSize: spaces,
+                detectIndentation: false,
+                glyphMargin: debug.available,
+                lineNumbersMinChars: 3,
+              }}
+            />
+          </div>
+        </div>
+        {debug.active && (
+          <div className="min-h-0 flex-[2] border-t border-line @3xl:w-[min(400px,45%)] @3xl:flex-none @3xl:border-t-0 @3xl:border-l">
+            <DebugPanel
+              debug={debug}
+              language={file.language}
+              code={buffer}
+              cursorLine={cursorInfo.line}
+              note={debugNote}
+              onJump={(line) => handleJump({ line, column: 1, message: '', hint: '' })}
             />
           </div>
         )}
-        <div className="h-full" style={{ visibility: comparing ? 'hidden' : 'visible' }}>
-        <Editor
-          height="100%"
-          language={file.language}
-          defaultValue={startCode}
-          theme="keycraft-studio-dark"
-          beforeMount={handleBeforeMount}
-          onMount={handleMount}
-          options={{
-            fontSize: activeFontSize,
-            fontFamily: 'var(--font-mono), JetBrains Mono, monospace',
-            minimap: { enabled: minimapEnabled },
-            wordWrap: wordWrapEnabled ? 'on' : 'off',
-            scrollBeyondLastLine: false,
-            automaticLayout: true,
-            padding: { top: 16, bottom: 16 },
-            cursorBlinking: 'smooth',
-            cursorSmoothCaretAnimation: 'on',
-            smoothScrolling: true,
-            tabSize: file.language==='python'?4:2,
-            detectIndentation:false,
-            ...(debug.available && { glyphMargin: true }),
-          }}
-        />
-        </div>
       </div>
-      {debug.active && (
-        <div className="flex-[2] min-h-0 lg:flex-none lg:w-[400px] border-t lg:border-t-0 lg:border-l border-white/10">
-          <DebugPanel
-            debug={debug}
-            language={file.language}
+
+      {/* A phone has no room for the results next to the debugger. */}
+      {live && (
+        <div className={debug.active ? 'hidden lg:contents' : 'contents'}>
+          <RunLab
+            key={file.filename + '\n' + startCode}
+            file={file}
             code={buffer}
-            cursorLine={cursorInfo.line}
-            onJump={(line) => handleJump({ line, column: 1, message: '', hint: '' })}
+            pass={() => emitSnapshot('runtime-pass')}
+            slot={runSlot}
+            ref={lab}
+            room={room.height}
+            height={layout.height}
+            onHeight={(height) => setLayout({ height })}
+            onDiagnostics={showDiagnostics}
+            onJump={handleJump}
           />
         </div>
       )}
-      </div>
+      {results && (
+        <section aria-label="Checks" className="max-h-[40%] shrink-0 overflow-auto border-t border-line bg-surface-1 p-2">
+          <p role="status" className="px-2 py-1 text-[13px] font-semibold text-ink">
+            {scoreText(results.map(({ label, expected, value }) => ({ label, expected: String(expected), actual: String(value) })))}
+          </p>
+          {results[0]?.feedback && <p className="px-2 py-1 text-[13px] text-ink-2">{results[0].feedback}</p>}
+          <TestResults cases={results.map(({ label, expected, value }) => ({ label, expected: String(expected), actual: Number.isFinite(value) ? String(value) : undefined }))} />
+        </section>
+      )}
 
-      {debug.available && <DebugStyles />}
-      {/* VS Code Bottom Status Bar */}
-      <div className="flex items-center justify-between px-3 py-1 bg-emerald-950/50 border-t border-emerald-400/20 text-[11px] font-mono text-emerald-200 select-none">
-        <div className="flex items-center gap-4">
-          <span>
-            Ln {cursorInfo.line}, Col {cursorInfo.col}
-          </span>
-          <span className={cursorInfo.selections > 1 ? 'text-cyan-300 font-bold' : 'text-slate-400'}>
-            {cursorInfo.selections} {cursorInfo.selections === 1 ? 'cursor' : 'cursors active'}
-          </span>
-        </div>
-        <div className="flex items-center gap-3">
-          {lastKeyBadge && (
-            <span className="px-2 py-0.5 rounded bg-white/10 text-cyan-200 text-[10px]">
-              Last: {lastKeyBadge}
-            </span>
-          )}
-          <span className="text-slate-400">Spaces: {file.language==="python"?4:2} • UTF-8</span>
-        </div>
+      <div className="ui-micro flex min-h-7 shrink-0 items-center gap-x-4 border-t border-line-subtle bg-surface-1 px-3 whitespace-nowrap select-none">
+        <span>
+          Ln {cursorInfo.line}, Col {cursorInfo.col}
+        </span>
+        {cursorInfo.selections > 1 && <span className="font-bold text-accent-text">{cursorInfo.selections} cursors</span>}
+        {lastKeyBadge && <span className="min-w-0 truncate">Last: {lastKeyBadge}</span>}
+        <span className="ml-auto @max-xl:hidden">Spaces: {spaces}</span>
+        <span className="@max-xl:hidden">UTF-8</span>
+        <span className="@max-xl:ml-auto">{LANGUAGES[file.language]}</span>
       </div>
     </div>
   );

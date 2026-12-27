@@ -1,27 +1,18 @@
 'use client';
 
-import {FingerCoach,type FingerCheck} from './FingerCoach';
-import Sprout from '@/components/icons/Sprout';
-import {StudioIcon,StudioText} from '@/components/icons/StudioIcons';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Delete,
-  Flame,
-  Hand,
-  Heart,
-  RotateCcw,
-  Skull,
-  Speech,
-  Star,
-  Volume2,
-  VolumeX,
-  X,
-  Zap,
+  ALargeSmall, ArrowLeft, EyeOff, Flag, HeartCrack, Infinity as InfinityIcon, Pause, Play, RotateCcw, Shield, Skull, Speech, Volume2, VolumeX,
 } from 'lucide-react';
+import { COURSE_COLORS } from '@/components/icons/CourseIcon';
+import Sprout from '@/components/icons/Sprout';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/ButtonLink';
+import { IconButton } from '@/components/ui/IconButton';
+import { Meter } from '@/components/ui/Progress';
+import { EmptyState, StatusCard } from '@/components/ui/Status';
 import { getFingerForChar, getWritingChapter } from '@/data/writingCurriculum';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { playError, playKeyClick, playLessonComplete, playStepSuccess } from '@/lib/audio';
@@ -30,8 +21,13 @@ import { useLabels } from '@/lib/i18n';
 import { isTextKey, pressesChar } from '@/lib/keyboardLayouts';
 import { buildDrill, eraseChar, paceSamples, typeChar, type KeyCounts, type PaceTotals } from '@/lib/typing';
 import { LayoutSelect } from '@/components/keyboard/LayoutSelect';
+import { FingerCoach, type FingerCheck } from './FingerCoach';
 import { FingerHandsGuide } from './FingerHandsGuide';
+import { FinishBar, type PageResult } from './FinishBar';
+import { PageStepper } from './PageStepper';
+import { PaceRace } from './PaceRace';
 import { TypingReport } from './TypingReport';
+import { TypingSheet } from './TypingSheet';
 import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { OutOfHeartsModal } from '@/components/hearts/OutOfHeartsModal';
 
@@ -110,14 +106,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ghostPct, setGhostPct] = useState(0);
   const [running, setRunning] = useState(false);
-  const [pageDone, setPageDone] = useState<{
-    stars: 1 | 2 | 3;
-    seconds: number;
-    wpm: number;
-    accuracy: number;
-    xp: number;
-    beatGhost: boolean;
-  } | null>(null);
+  const [pageDone, setPageDone] = useState<PageResult | null>(null);
   const [pressedCode, setPressedCode] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
@@ -401,282 +390,105 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
 
   if (!data || !currentPage) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#070a14] text-white">
-        <p className="text-lg font-bold">Writing chapter not found</p>
-        <Link href="/" className="duo-btn duo-btn-green px-4 py-2 text-sm">
-          Back to Curriculum
-        </Link>
-      </div>
+      <main className="grid min-h-dvh place-items-center">
+        <EmptyState title="Writing chapter not found" action={<ButtonLink href="/" variant="primary">Back to curriculum</ButtonLink>} />
+      </main>
     );
   }
 
-  let pagesCompletedInChapter = 0;
-  for (let p = 1; p <= 10; p++) {
-    if ((safeStars[`${data.chapter.id}:p${p}`] ?? 0) > 0) pagesCompletedInChapter++;
-  }
+  const pagesCompletedInChapter = data.pages.filter((p) => (safeStars[`${data.chapter.id}:p${p.pageNumber}`] ?? 0) > 0).length;
+  const shieldLimit = data.chapter.isBoss ? 3 : 5;
+  const shieldLeft = shieldLimit - shieldErrors;
+  const shieldHint = safeZen ? 'Zen mode: no hearts at risk' : `${shieldLeft} ${shieldLeft === 1 ? 'mistake' : 'mistakes'} until a heart is lost`;
 
   return (
-    <div className="typing-room min-h-screen flex flex-col text-slate-100" data-quiet={quiet}>
-      {/* Iconic Duolingo Top Lesson Header */}
-      <header className="shrink-0 px-4 py-3 border-b border-white/10 bg-[#080c18]/90 backdrop-blur-xl">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
-          <Link
-            href="/"
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition"
-            aria-label="Back to typing lessons" title="Back to typing lessons"
-          >
-            <X className="w-5 h-5" />
-          </Link>
-
-          <span className="typing-location">{t('Typing')} · {pageIdx+1} / {data.pages.length}</span>
-          <div className="flex-1 max-w-xl duo-progress-bar" role="progressbar" aria-label="Page progress" aria-valuenow={progressPct}>
-            <div className="duo-progress-fill" style={{ width: `${progressPct}%` }} />
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {!quiet && keyStreak >= 3 && (
-              <span className="px-2.5 py-1 rounded-xl bg-orange-500/25 border border-orange-400/50 text-orange-200 text-xs font-extrabold flex items-center gap-1">
-                <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
-                {keyStreak}x
-              </span>
-            )}
-
-            <span className="px-2.5 py-1 rounded-xl bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-slate-300">
-              <StudioText text={String(safeZen
-                ? '♾️ Zen'
-                : `🛡️ ${(data.chapter.isBoss ? 3 : 5) - shieldErrors}/${data.chapter.isBoss ? 3 : 5}`)}/>
-            </span>
-
-            <HeartsPill compact />
-
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                speakTarget();
-              }}
-              className="p-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-cyan-300 transition"
-              title="Read Aloud"
-            >
-              <Speech className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                blurOnClick(e);
-                toggleSound();
-              }}
-              className="p-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-300 hover:text-white transition"
-            >
-              {!safeSound ? <VolumeX className="w-4 h-4 text-slate-500" /> : <Volume2 className="w-4 h-4 text-cyan-300" />}
-            </button>
-          </div>
+    <div className="flex min-h-dvh flex-col" style={{ '--accent': COURSE_COLORS.writing } as React.CSSProperties} data-quiet={quiet}>
+      <header className="ui-workbar sticky top-0 z-40">
+        <Link href="/" className="ui-icon-btn" aria-label="Back to typing lessons" data-tip="Back to typing lessons" data-side="right">
+          <ArrowLeft aria-hidden="true" />
+        </Link>
+        <span className="whitespace-nowrap text-sm font-semibold text-ink">
+          <span className="max-sm:hidden">{t('Typing')} · </span><span className="tabular-nums">{pageIdx + 1} / {data.pages.length}</span>
+        </span>
+        <div className="mx-auto min-w-10 max-w-xl flex-1">
+          <progress aria-label="Page progress" className="typing-progress" value={typed.length} max={Math.max(1, targetText.length)} />
         </div>
+        <Badge title={shieldHint} aria-label={shieldHint} role="img" icon={safeZen ? <InfinityIcon aria-hidden="true" /> : <Shield aria-hidden="true" />}>
+          {safeZen ? 'Zen' : `${shieldLeft}/${shieldLimit}`}
+        </Badge>
+        <HeartsPill compact />
+        <IconButton label="Sound effects" side="end" className="border-transparent bg-transparent text-ink-2 hover:text-ink max-sm:hidden" aria-pressed={safeSound} onClick={(e) => { blurOnClick(e); toggleSound(); }}>
+          {safeSound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+        </IconButton>
       </header>
 
-      {/* Boss Raid HP Bar */}
       {data.chapter.isBoss && (
-        <div className="shrink-0 px-4 py-2 bg-gradient-to-r from-rose-950/90 via-purple-950/90 to-rose-950/90 border-b border-rose-400/40">
-          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-rose-200">
-              <Skull className="w-4 h-4 text-rose-400" />
-              BOSS RAID: {data.chapter.bossName ?? 'The Phantom Typist'}
-            </div>
-            <div className="flex-1 max-w-sm flex items-center gap-2">
-              <div className="flex-1 h-2.5 rounded-full bg-black/60 border border-rose-400/40 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all"
-                  style={{ width: `${Math.max(0, (10 - pagesCompletedInChapter) * 10)}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-mono font-bold text-rose-200">
-                {Math.max(0, 10 - pagesCompletedInChapter)}/10 HP
-              </span>
-            </div>
+        <div className="border-b border-line-subtle bg-bad-soft py-2">
+          <div className="mx-auto flex max-w-5xl px-4 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[13px] font-semibold text-ink">
+            <span className="flex items-center gap-2"><Skull className="size-4 text-bad" aria-hidden="true" /> Boss raid: {data.chapter.bossName ?? 'The Phantom Typist'}</span>
+            <span className="flex min-w-48 max-w-sm flex-1 items-center gap-3">
+              <Meter label="Boss health" tone="bad" value={data.pages.length - pagesCompletedInChapter} max={data.pages.length} />
+              <span className="ui-num whitespace-nowrap">{data.pages.length - pagesCompletedInChapter}/{data.pages.length} HP</span>
+            </span>
           </div>
         </div>
       )}
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-4 space-y-3.5">
-        <div className="practice-heading">
-          <div><small>{data.part.isCode?`${data.part.title} · ${data.chapter.title}`:`Part ${data.part.partNumber} · Chapter ${data.chapter.chapterNumber}`}</small><h1>{currentPage.title}</h1></div>
-          <div className="practice-modes">
-            <button aria-pressed={large} onClick={e=>{blurOnClick(e);setLarge(!large)}}>{t('Large text')}</button>
-            {running && <button aria-pressed={!!pausedAt} onClick={e=>{blurOnClick(e);togglePause()}}>{t(pausedAt?'Resume':'Pause')}</button>}
-            <button aria-pressed={quiet} onClick={e=>{blurOnClick(e);setQuiet(v=>!v)}}>{t('Quiet view')}</button>
-            {!quiet&&<button aria-pressed={race} onClick={e=>{blurOnClick(e);setRace(v=>!v)}}>{t('Pace race')}</button>}
-            <button aria-label="Restart this page" title="Restart this page" onClick={e=>{blurOnClick(e);resetPage()}}><RotateCcw size={16}/></button>
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <p className="ui-eyebrow">{data.part.isCode ? `${data.part.title} · ${data.chapter.title}` : `Part ${data.part.partNumber} · Chapter ${data.chapter.chapterNumber}`}</p>
+            <h1 className="ui-display mt-1">{currentPage.title}</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 max-sm:-ml-2.5">
+            <Tool label={t(pausedAt ? 'Resume' : 'Pause')} icon={pausedAt ? <Play /> : <Pause />} pressed={!!pausedAt} disabled={!running} onClick={togglePause} />
+            <Tool label={t('Large text')} icon={<ALargeSmall />} pressed={large} onClick={() => setLarge(!large)} />
+            <Tool label={t('Quiet view')} icon={<EyeOff />} pressed={quiet} onClick={() => setQuiet(!quiet)} />
+            {!quiet && <Tool label={t('Pace race')} icon={<Flag />} pressed={race} onClick={() => setRace(!race)} />}
+            <IconButton label="Read aloud" className="max-sm:size-10" onClick={(e) => { blurOnClick(e); speakTarget(); }}><Speech aria-hidden="true" /></IconButton>
+            <IconButton label="Restart this page" side="end" className="max-sm:size-10" onClick={(e) => { blurOnClick(e); resetPage(); }}><RotateCcw aria-hidden="true" /></IconButton>
           </div>
         </div>
-        <FingerCoach page={chapterId+"-"+pageIdx} check={fingerCheck} zen={safeZen||drill!==null} layout={layout}/>
-        <section className="practice-coach">
-          <Sprout happy={!!pageDone||keyStreak>=12} mood={pausedAt?"sleep":pageDone?"party":lastWasError?"care":keyStreak>=12?"party":"idle"}/>
-          <div className="coach-words">
-            <h2>{t(pausedAt ? "Paused · Your time is on hold" : coachTitle)}</h2>
-            {pageDone?<p>{t('Accuracy')} {pageDone.accuracy}% · {pageDone.wpm} {t('words per minute')}</p>:
-              <p>{!running?t('Rest your index fingers on F and J.')+' ':''}{nextMapping&&t(nextMapping.label)} <span aria-hidden="true">·</span> <kbd>{nextKey}</kbd></p>}
+
+        <section className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <Sprout size={52} happy={!!pageDone || keyStreak >= 12} mood={pausedAt ? 'sleep' : pageDone ? 'party' : lastWasError ? 'care' : keyStreak >= 12 ? 'party' : 'idle'} />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-ink">{t(pausedAt ? 'Paused · Your time is on hold' : coachTitle)}</h2>
+            {pageDone ? <p className="ui-body">{t('Accuracy')} {pageDone.accuracy}% · {pageDone.wpm} {t('words per minute')}</p> :
+              <p className="ui-body">{!running ? t('Rest your index fingers on F and J.') + ' ' : ''}{nextMapping && t(nextMapping.label)} <span aria-hidden="true">·</span> <kbd className="ui-kbd text-accent-text">{nextKey}</kbd></p>}
           </div>
-          {!quiet&&<dl className="practice-stats">
-            <div><dt>WPM</dt><dd>{pageDone?pageDone.wpm:totalHits?wpm:'–'}</dd></div>
-            <div><dt>{t('Accuracy')}</dt><dd>{totalHits?accuracy+'%':'–'}</dd></div>
-            <div><dt>{t('Streak')}</dt><dd>{keyStreak}</dd></div>
-            <div><dt>{t('Time')}</dt><dd>{formatTimer(elapsedSec)}</dd></div>
-          </dl>}
+          {!quiet && (
+            <dl className="practice-stats">
+              <div><dt>WPM</dt><dd>{pageDone ? pageDone.wpm : totalHits ? wpm : '–'}</dd></div>
+              <div><dt>{t('Accuracy')}</dt><dd>{totalHits ? accuracy + '%' : '–'}</dd></div>
+              <div><dt>{t('Streak')}</dt><dd>{keyStreak}</dd></div>
+              <div><dt>{t('Time')}</dt><dd>{formatTimer(elapsedSec)}</dd></div>
+            </dl>
+          )}
         </section>
-        {race&&!quiet&&<>
-        <div className="duo-card px-4 py-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-mono">
-            <span className="font-bold text-slate-300">
-              <StudioIcon name="⚡"/> Your target · {currentPage.targetWpm} WPM
-            </span>
-            <span className="text-emerald-300 font-bold">
-              <StudioText text={String(progressPct >= ghostPct ? 'On pace' : 'A little behind pace')}/>
-            </span>
-          </div>
-          <div className="relative h-4 rounded-full bg-slate-900/90 border border-white/10 overflow-hidden">
-            <div
-              className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#58CC02]/40 to-[#89e219]/60 transition-all duration-150"
-              style={{ width: `${progressPct}%` }}
-            />
-            <span
-              className="absolute top-1/2 -translate-y-1/2 text-xs transition-all duration-200"
-              style={{ left: `calc(${Math.min(95, ghostPct)}% - 6px)` }}
-              title="Target WPM Ghost"
-            >
-              <StudioIcon name="👻"/>
-            </span>
-            <span
-              className="absolute top-1/2 -translate-y-1/2 text-xs transition-all duration-150"
-              style={{ left: `calc(${Math.min(95, progressPct)}% - 6px)` }}
-              title="You"
-            >
-              <StudioText text={String(safeMascot)}/>
-            </span>
-          </div>
+
+        {race && !quiet && <PaceRace progress={progressPct} ghost={ghostPct} targetWpm={currentPage.targetWpm} mascot={safeMascot} />}
+
+        <TypingSheet
+          text={targetText}
+          typed={typed}
+          large={large}
+          code={isCode}
+          paused={!!pausedAt}
+          steady={isOnFire}
+          backspace={safeBackspace}
+          retry={safeStopOnError}
+          onBackspace={toggleWritingBackspace}
+          onRetry={toggleWritingStopOnError}
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {!quiet && <PageStepper chapterId={data.chapter.id} pages={data.pages} current={pageIdx} stars={safeStars} onPick={setPageIdx} />}
+          {!pageDone && <div className="ml-auto"><LayoutSelect size="md" /></div>}
         </div>
 
-        </>}
-        {/* Character-Tape Typing Card (ON FIRE Aura at 12+ Combo!) */}
-        <div
-          className={`duo-card typing-sheet p-5 min-h-[128px] flex flex-col justify-center gap-3 transition-shadow ${
-            isOnFire
-              ? 'border-amber-400/80 shadow-[0_0_36px_rgba(251,191,36,0.35)]'
-              : 'border-cyan-400/30'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-mono font-bold text-slate-400">
-              {typed.length} / {targetText.length} {t('characters')}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  blurOnClick(e);
-                  toggleWritingBackspace();
-                }}
-                className={`px-2.5 py-0.5 rounded-lg font-bold border flex items-center gap-1 transition ${
-                  safeBackspace
-                    ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-100'
-                    : 'bg-white/5 border-white/10 text-slate-400'
-                }`}
-              >
-                <Delete className="w-3 h-3" /> {t('Backspace')} · {t(safeBackspace ? 'On' : 'Off')}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  blurOnClick(e);
-                  toggleWritingStopOnError();
-                }}
-                className={`px-2.5 py-0.5 rounded-lg font-bold border flex items-center gap-1 transition ${
-                  safeStopOnError
-                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-100'
-                    : 'bg-white/5 border-white/10 text-slate-400'
-                }`}
-              >
-                <Hand className="w-3 h-3" /> {t('Retry mistakes')} · {t(safeStopOnError ? 'On' : 'Off')}
-              </button>
-            </div>
-          </div>
+        <FingerCoach page={chapterId + '-' + pageIdx} check={fingerCheck} zen={safeZen || drill !== null} layout={layout} />
 
-          <progress aria-label="Page progress" className="w-full h-1.5 accent-teal-300" value={typed.length} max={Math.max(1,targetText.length)} />
-          <div className="typing-tape font-mono select-none" data-large={large} data-code={isCode||undefined} data-paused={!!pausedAt}>
-            {targetText.split('').map((ch, idx) => {
-              let cls = 'waiting';
-              if (idx < typed.length) {
-                cls =
-                  typed[idx] === ch
-                    ? 'typed-ok'
-                    : 'typed-miss';
-              } else if (idx === typed.length) {
-                cls =
-                  'typing-current';
-              }
-              if (ch === '\n') return <React.Fragment key={idx}><span className={cls+' typing-enter'}>↵</span>{'\n'}</React.Fragment>;
-              return (
-                <span key={idx} className={cls}>
-                  {ch === ' ' && idx === typed.length ? '␣' : ch}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 10-Page Selector Strip with Stars */}
-        <div className="typing-pages flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Previous page" disabled={pageIdx === 0}
-            onClick={(e) => {
-              blurOnClick(e);
-              setPageIdx((i) => Math.max(0, i - 1));
-            }}
-            className="p-2 rounded-xl bg-white/6 hover:bg-white/12 disabled:opacity-30 border border-white/10 text-slate-200"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          {data.pages.map((p, idx) => {
-            const stars = safeStars[`${data.chapter.id}:p${p.pageNumber}`] ?? 0;
-            const active = idx === pageIdx;
-            return (
-              <button
-                key={p.pageNumber} aria-current={active?"step":undefined} aria-label={"Page "+p.pageNumber+", "+stars+" stars"}
-                type="button"
-                onClick={(e) => {
-                  blurOnClick(e);
-                  setPageIdx(idx);
-                }}
-                className={`min-w-[42px] px-2 py-1.5 rounded-xl border-2 border-b-4 text-center transition ${
-                  active
-                    ? 'bg-[#1CB0F6] border-[#0e6b99] text-slate-950 font-extrabold'
-                    : stars > 0
-                    ? 'bg-[#58CC02]/20 border-[#58CC02]/60 text-emerald-100 font-bold'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white font-semibold'
-                }`}
-              >
-                <div className="text-xs font-mono leading-none">{p.pageNumber}</div>
-                <div className="text-[9px] leading-none mt-1 text-[#FFC800]">
-                  {stars > 0 ? '★'.repeat(stars) : <Star className="w-2.5 h-2.5 mx-auto opacity-25" />}
-                </div>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            aria-label="Next page" disabled={pageIdx >= data.pages.length - 1}
-            onClick={(e) => {
-              blurOnClick(e);
-              setPageIdx((i) => Math.min(data.pages.length - 1, i + 1));
-            }}
-            className="p-2 rounded-xl bg-white/6 hover:bg-white/12 disabled:opacity-30 border border-white/10 text-slate-200"
-          >
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {!pageDone && <div className="flex justify-end"><LayoutSelect /></div>}
         {pageDone ? <TypingReport
           samples={paceSamples(pace, pageDone.seconds)}
           targetWpm={currentPage.targetWpm}
@@ -686,71 +498,37 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
           allMisses={allMisses}
           layout={layout}
           onDrill={weak=>showDrill(buildDrill(weak))}
-        /> : <FingerHandsGuide
-          layout={layout}
-          nextChar={nextChar}
-          mapping={nextMapping}
-          pressedCode={pressedCode}
-          errorCode={errorCode}
-        />}
+        /> : <FingerHandsGuide layout={layout} mapping={nextMapping} pressedCode={pressedCode} errorCode={errorCode} />}
       </main>
 
-      {/* Duolingo Celebratory Bottom Banner on Page Complete */}
       {pageDone && (
-        <div className="sticky bottom-0 z-30 border-t-2 border-[#58CC02]/60 bg-[#0b2410]/95 backdrop-blur-xl px-4 py-3.5">
-          <div className="typing-review max-w-5xl mx-auto">
-            <strong>Best streak · {bestRun}</strong>
-            {errorHits===0 && <span>★ Perfect page</span>}
-            <button onClick={e=>{blurOnClick(e);resetPage()}}>Replay page</button>
-          </div>
-          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="w-9 h-9 text-[#58CC02]" />
-              <div>
-                <div className="text-base font-extrabold text-white flex items-center gap-2">
-                  {drill !== null ? 'Drill done' : `Page ${currentPage.pageNumber} done`}
-                  <span className="text-[#FFC800] tracking-widest">
-                    <StudioText text={String('★'.repeat(pageDone.stars))}/>
-                  </span>
-                  {pageDone.beatGhost && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-[10px] font-mono text-amber-300 flex items-center gap-1">
-                      <Zap className="w-3 h-3 fill-amber-300" /> Above target
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs font-mono text-emerald-200">
-                  {pageDone.wpm} WPM • {pageDone.accuracy}% Accuracy • +{pageDone.xp} XP
-                </div>
-              </div>
-            </div>
-
-            {drill !== null ? (
-              <button type="button" onClick={(e) => { blurOnClick(e); showDrill(null); }} className="duo-btn duo-btn-green px-6 py-3 text-xs uppercase tracking-wider">
-                Back to page {currentPage.pageNumber} (Enter)
-              </button>
-            ) : pageIdx < data.pages.length - 1 ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  blurOnClick(e);
-                  setPageIdx((i) => i + 1);
-                }}
-                className="duo-btn duo-btn-green px-6 py-3 text-xs uppercase tracking-wider"
-              >
-                Continue (Enter) <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <Link href="/" className="duo-btn duo-btn-gold px-6 py-3 text-xs uppercase tracking-wider">
-                {pagesCompletedInChapter===data.pages.length?'Chapter complete · Back to path':'Back to your path'}
-              </Link>
-            )}
-          </div>
-        </div>
+        <FinishBar
+          title={drill !== null ? 'Drill done' : `Page ${currentPage.pageNumber} done`}
+          result={pageDone}
+          bestRun={bestRun}
+          perfect={errorHits === 0}
+          onReplay={resetPage}
+        >
+          {drill !== null ? (
+            <Button variant="primary" size="lg" className="max-sm:flex-1" onClick={(e) => { blurOnClick(e); showDrill(null); }}>
+              Back to page {currentPage.pageNumber} <EnterHint />
+            </Button>
+          ) : pageIdx < data.pages.length - 1 ? (
+            <Button variant="primary" size="lg" className="max-sm:flex-1" onClick={(e) => { blurOnClick(e); setPageIdx((i) => i + 1); }}>
+              Continue <EnterHint />
+            </Button>
+          ) : (
+            <ButtonLink href="/" variant="primary" size="lg" className="max-sm:flex-1">
+              {pagesCompletedInChapter === data.pages.length ? 'Chapter complete · Back to path' : 'Back to your path'}
+            </ButtonLink>
+          )}
+        </FinishBar>
       )}
+
       {heartLostToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-rose-600/95 border border-rose-300/60 text-white text-xs font-extrabold shadow-xl">
-          <StudioIcon name="💔"/> One heart used. Slow down and follow the highlighted key.
-        </div>
+        <StatusCard role="alert" tone="bad" icon={<HeartCrack aria-hidden="true" />} className="fixed left-1/2 top-16 z-50 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 shadow-3">
+          One heart used. Slow down and follow the highlighted key.
+        </StatusCard>
       )}
 
       <OutOfHeartsModal
@@ -759,4 +537,26 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       />
     </div>
   );
+}
+
+function Tool({ label, icon, pressed, disabled, onClick }: { label: string; icon: ReactNode; pressed: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={icon}
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      className="max-sm:min-h-10 max-sm:min-w-10"
+      onClick={(e) => { blurOnClick(e); onClick(); }}
+    >
+      <span className="max-sm:hidden">{label}</span>
+    </Button>
+  );
+}
+
+function EnterHint() {
+  return <kbd className="rounded-md border border-current px-1.5 font-mono text-[11px] font-semibold opacity-75 max-sm:hidden">Enter</kbd>;
 }

@@ -34,12 +34,3 @@ export function findHelpers(search: string): Command[] {
   const text = search.trim().toLowerCase();
   return HELPER_COMMANDS.filter((c) => `${c.label} ${c.type} ${c.help}`.toLowerCase().includes(text));
 }
-
-const TONES: Partial<Record<WorldAction, string>> = {
-  move: 'bg-sky-500/20 border-sky-400/60 text-sky-100',
-  turnLeft: 'bg-violet-500/20 border-violet-400/60 text-violet-100',
-  turnRight: 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100',
-  jump: 'bg-amber-500/20 border-amber-400/60 text-amber-100',
-  collect: 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100',
-};
-export const commandTone = (type: WorldAction) => TONES[type] ?? 'bg-teal-500/15 border-teal-400/40 text-teal-100';

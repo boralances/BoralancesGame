@@ -3,14 +3,17 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Box, Code2, Flame, Gem, Menu, Music, PenTool, Volume2, VolumeX, Workflow, X, Zap } from 'lucide-react';
-import { useGameStore, useHydrated, type TrackId } from '@/store/useGameStore';
-import { useDialogFocus } from '@/hooks/useDialogFocus';
-import { HeartsPill } from '@/components/hearts/HeartStatusModal';
+import { Menu, Music, Volume2, VolumeX, X } from 'lucide-react';
 import { StylizedMascot } from '@/components/brand/StylizedMascot';
+import { COURSE_COLORS, CourseIcon } from '@/components/icons/CourseIcon';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { COURSE_LABELS, isActivePath, studioNavigation } from '@/data/navigation';
-import { useLabels } from '@/lib/i18n';
 import { getStudioRank } from '@/data/ranks';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
+import { useLabels } from '@/lib/i18n';
+import { useGameStore } from '@/store/useGameStore';
+import { StudioStats } from './StudioStats';
 
 const OPEN_EVENT = 'open-studio-nav';
 
@@ -22,19 +25,12 @@ export function MobileNavTrigger() {
       aria-label={t('Open studio navigation')}
       aria-haspopup="dialog"
       onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-      className="lg:hidden shrink-0 size-10 rounded-xl bg-cyan-300 text-slate-950 flex items-center justify-center"
+      className="ui-icon-btn ui-icon-btn-outline size-10 lg:hidden"
     >
-      <Menu className="w-5 h-5" />
+      <Menu aria-hidden />
     </button>
   );
 }
-
-const TRACK_ICONS: Record<TrackId, React.ReactNode> = {
-  blender: <Box className="w-4 h-4 text-orange-400" />,
-  blueprints: <Workflow className="w-4 h-4 text-sky-400" />,
-  coding: <Code2 className="w-4 h-4 text-emerald-400" />,
-  writing: <PenTool className="w-4 h-4 text-pink-400" />,
-};
 
 export function MobileNavDrawer() {
   const pathname = usePathname();
@@ -61,11 +57,9 @@ export function MobileNavDrawer() {
 
 function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }) {
   const router = useRouter();
-  const { t } = useLabels();
-  const hydrated = useHydrated();
+  const { t, language } = useLabels();
   const s = useGameStore();
   const ref = useDialogFocus<HTMLDivElement>(true, onClose);
-  const rank = getStudioRank(s.xp);
   const order = s.learningOrder.filter((track) => s.enabledTracks.includes(track));
   const mac = s.osMode === 'mac';
 
@@ -74,85 +68,80 @@ function Drawer({ pathname, onClose }: { pathname: string; onClose: () => void }
       <div className="absolute inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}
+        lang={language}
         role="dialog"
         aria-modal="true"
         aria-label={t('Studio navigation')}
-        className="kc-drawer absolute inset-y-0 left-0 w-[min(88vw,340px)] overflow-y-auto overscroll-contain bg-[#0f1625] border-r border-white/15 p-4 space-y-5"
+        className="kc-drawer absolute inset-y-0 left-0 flex w-[min(88vw,340px)] flex-col border-r border-line bg-surface-1"
       >
-        <div className="flex items-center gap-3">
-          <StylizedMascot skin={s.mascotSkin} size="md" />
-          <div className="min-w-0 flex-1">
-            <div className="font-extrabold text-white truncate">{s.avatarName}</div>
-            <div className="text-xs text-slate-300">{rank.title}</div>
+        <div className="flex h-15 flex-none items-center gap-3 border-b border-line-subtle px-4">
+          <StylizedMascot skin={s.mascotSkin} size="xs" />
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="truncate font-bold text-ink">{s.avatarName}</div>
+            <div className="text-xs text-ink-3">{getStudioRank(s.xp).title}</div>
           </div>
-          <button type="button" aria-label={t('Close navigation')} onClick={onClose} className="studio-tool size-10 flex items-center justify-center">
-            <X className="w-4 h-4" />
-          </button>
+          <IconButton label={t('Close navigation')} side="end" outline onClick={onClose} className="size-10">
+            <X />
+          </IconButton>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-bold">
-          <span className="flex items-center gap-1 text-orange-300" title="Day streak">
-            <Flame className="w-4 h-4" /> {s.streak}
-          </span>
-          <span className="flex items-center gap-1 text-amber-200" title="Total XP">
-            <Zap className="w-4 h-4" /> {s.xp.toLocaleString('en-US')}
-          </span>
-          <span className="flex items-center gap-1 text-cyan-300" title="Gems">
-            <Gem className="w-4 h-4" /> {s.gems}
-          </span>
-          {hydrated && <HeartsPill compact />}
-        </div>
+        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-4">
+          <StudioStats showFreezes showXp className="flex-wrap justify-between gap-x-3" />
 
-        <section aria-label={t('Courses')} className="grid grid-cols-2 gap-2">
-          {order.map((track) => (
-            <button
-              key={track}
-              type="button"
-              aria-pressed={s.activeTrack === track}
-              onClick={() => {
-                s.setActiveTrack(track);
-                onClose();
-                if (pathname !== '/') router.push('/');
-              }}
-              className="flex items-center gap-2 min-h-11 px-3 rounded-xl border border-white/10 text-[13px] font-semibold text-slate-200 aria-pressed:bg-[#223247] aria-pressed:border-cyan-300/40"
-            >
-              {TRACK_ICONS[track]} {t(COURSE_LABELS[track])}
-            </button>
-          ))}
-        </section>
+          <section aria-label={t('Courses')}>
+            <h2 className="ui-eyebrow px-2.5 pb-1">{t('Courses')}</h2>
+            {order.map((track) => (
+              <button
+                key={track}
+                type="button"
+                aria-pressed={s.activeTrack === track}
+                onClick={() => {
+                  s.setActiveTrack(track);
+                  onClose();
+                  if (pathname !== '/') router.push('/');
+                }}
+                className="kc-nav-link"
+                data-size="touch"
+                style={{ '--accent': COURSE_COLORS[track] } as React.CSSProperties}
+              >
+                <CourseIcon track={track} />
+                {t(COURSE_LABELS[track])}
+                {s.activeTrack === track && <span className="ml-auto size-1.5 rounded-full bg-accent" />}
+              </button>
+            ))}
+          </section>
 
-        <nav aria-label={t('Studio navigation')} className="space-y-4">
-          {studioNavigation(s.activeTrack).map(({ group, items }) => (
-            <div key={group}>
-              <h2 className="px-1 pb-1 text-xs font-bold text-slate-400">{t(group)}</h2>
-              {items.map((item) => {
-                const active = isActivePath(item.id, pathname);
-                return (
+          <nav aria-label={t('Studio navigation')} className="space-y-4">
+            {studioNavigation(s.activeTrack).map(({ group, items }) => (
+              <div key={group}>
+                <h2 className="ui-eyebrow px-2.5 pb-1">{t(group)}</h2>
+                {items.map((item) => (
                   <Link
                     key={item.id}
                     href={item.href}
-                    aria-current={active ? 'page' : undefined}
+                    aria-current={isActivePath(item.id, pathname) ? 'page' : undefined}
                     onClick={onClose}
-                    className="flex items-center gap-3 min-h-11 px-3 rounded-xl text-sm font-semibold text-slate-200 aria-[current=page]:bg-[#173337] aria-[current=page]:text-[#9df3d9]"
+                    className="kc-nav-link"
+                    data-size="touch"
                   >
                     {item.icon} {t(item.label)}
                   </Link>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+                ))}
+              </div>
+            ))}
+          </nav>
+        </div>
 
-        <section aria-label={t('Preferences')} className="grid grid-cols-3 gap-2 pt-4 border-t border-white/10 text-xs font-semibold">
-          <button type="button" className="studio-tool min-h-11" onClick={() => s.setOsMode(mac ? 'windows' : 'mac')}>
+        <section aria-label={t('Preferences')} className="grid flex-none grid-cols-3 gap-2 border-t border-line-subtle p-3">
+          <Button className="min-h-11 px-2 text-[13px]" onClick={() => s.setOsMode(mac ? 'windows' : 'mac')}>
             {t('Keys')}: {mac ? '⌘' : 'Ctrl'}
-          </button>
-          <button type="button" className="studio-tool min-h-11 flex items-center justify-center gap-1.5" aria-pressed={s.soundEnabled} onClick={s.toggleSound}>
-            {s.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />} {t('Sound')}
-          </button>
-          <button type="button" className="studio-tool min-h-11 flex items-center justify-center gap-1.5" aria-pressed={s.ambientSynthEnabled} onClick={s.toggleAmbientSynth}>
-            <Music className="w-4 h-4" /> {t('Focus')}
-          </button>
+          </Button>
+          <Button className="min-h-11 px-2 text-[13px]" aria-pressed={s.soundEnabled} onClick={s.toggleSound} icon={s.soundEnabled ? <Volume2 /> : <VolumeX />}>
+            {t('Sound')}
+          </Button>
+          <Button className="min-h-11 px-2 text-[13px]" aria-pressed={s.ambientSynthEnabled} onClick={s.toggleAmbientSynth} icon={<Music />}>
+            {t('Focus')}
+          </Button>
         </section>
       </div>
     </div>

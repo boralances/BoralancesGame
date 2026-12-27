@@ -2,11 +2,11 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ChevronRight, Flame, Gem, Search, Volume2, VolumeX } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
-import { HeartsPill } from '@/components/hearts/HeartStatusModal';
 import { KeyCraftEmblem } from '@/components/brand/KeyCraftEmblem';
 import { MobileNavTrigger } from './MobileNavDrawer';
+import { SoundToggle, StudioStats } from './StudioStats';
 
 interface StudioPageHeaderProps {
   trackBadge?: string;
@@ -17,57 +17,45 @@ interface StudioPageHeaderProps {
   actions?: ReactNode;
 }
 
+/** The 60px bar and title block of every hub page. The content goes in a `.ui-page` container below. */
 export function StudioPageHeader({ trackBadge, title, subtitle, backHref = '/', backLabel = 'Studio', actions }: StudioPageHeaderProps) {
   const hydrated = useHydrated();
-  const streak = useGameStore((s) => s.streak);
-  const gems = useGameStore((s) => s.gems);
-  const soundEnabled = useGameStore((s) => s.soundEnabled);
-  const toggleSound = useGameStore((s) => s.toggleSound);
   const osMode = useGameStore((s) => s.osMode);
-  const sound = hydrated ? soundEnabled : true;
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0b111f]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-5 h-14 flex items-center gap-3">
+      <header className="sticky top-0 z-40 border-b border-line-subtle bg-surface-1">
+        <div className="ui-page flex h-15 items-center gap-3 py-0">
           <MobileNavTrigger />
-          <Link href="/" aria-label="KeyCraft Studio dashboard" className="shrink-0">
-            <KeyCraftEmblem size={32} />
+          <Link href="/" aria-label="KeyCraft Studio dashboard" className="shrink-0 rounded-lg">
+            <KeyCraftEmblem size={30} />
           </Link>
-          <nav aria-label="Breadcrumb" className="hidden sm:flex min-w-0 items-center gap-1.5 text-sm text-slate-300">
-            <Link href={backHref} className="hover:text-white">{backLabel}</Link>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            <span aria-current="page" className="truncate font-semibold text-white">{title}</span>
+          <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-sm text-ink-2 sm:flex">
+            <Link href={backHref} className="rounded-md hover:text-ink">{backLabel}</Link>
+            <ChevronRight className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+            <span aria-current="page" className="truncate font-semibold text-ink">{title}</span>
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               aria-label="Quick jump"
               onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
-              className="studio-tool min-h-9 flex items-center gap-2"
+              className="ui-btn ui-btn-secondary max-md:size-10 max-md:p-0"
             >
-              <Search className="w-4 h-4" />
+              <Search aria-hidden />
               <span className="hidden md:inline">Quick jump</span>
-              <kbd className="hidden md:inline font-mono text-[11px] text-slate-400">{hydrated && osMode === 'mac' ? '⌘K' : 'Ctrl+K'}</kbd>
+              <kbd className="ui-kbd hidden md:inline">{hydrated && osMode === 'mac' ? '⌘K' : 'Ctrl+K'}</kbd>
             </button>
-            <span className="flex items-center gap-1 text-sm font-bold text-orange-300" title="Day streak">
-              <Flame className="w-4 h-4" /> {hydrated ? streak : 1}
-            </span>
-            <Link href="/shop" className="flex items-center gap-1 text-sm font-bold text-cyan-300" title="Gems">
-              <Gem className="w-4 h-4" /> {hydrated ? gems : 150}
-            </Link>
-            <HeartsPill compact />
-            <button type="button" aria-label="Sound effects" aria-pressed={sound} onClick={toggleSound} className="hidden sm:flex size-9 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10">
-              {sound ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            </button>
+            <StudioStats className="gap-2.5 sm:gap-4" />
+            <SoundToggle className="hidden sm:inline-grid" />
           </div>
         </div>
       </header>
-      <div className="max-w-7xl mx-auto px-4 sm:px-5 pt-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="ui-page flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-0 sm:pt-8">
         <div className="min-w-0 max-w-2xl">
-          {trackBadge && <p className="text-sm font-semibold text-teal-300">{trackBadge}</p>}
-          <h1 className="text-3xl font-extrabold text-white break-words">{title}</h1>
-          {subtitle && <p className="mt-1.5 text-sm text-slate-300">{subtitle}</p>}
+          {trackBadge && <p className="ui-eyebrow mb-1.5">{trackBadge}</p>}
+          <h1 className="ui-display break-words">{title}</h1>
+          {subtitle && <p className="ui-body mt-1.5">{subtitle}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

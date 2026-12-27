@@ -91,7 +91,7 @@ export function practiceLesson(base:Lesson):Lesson{
     f.guide=challenge.hint;
     f.runCases=f.test?.('').map(({label,expected})=>({label,expected}));
     challenge.validate=s=>s.lastShortcut==='runtime-pass';
-    challenge.instruction+=' Submit the function only and select Run code. The runner supplies main for Go and C++.';
+    challenge.instruction+=' Submit the function only and select Run & Test. The runner supplies main for Go and C++.';
   }
   return {...challenge,id:base.id+'-practice-'+i};
  });

@@ -8,7 +8,7 @@ export type DebugSession =
   | { phase: 'starting' }
   /** Python asked for a value. `lines` are the answers so far. */
   | { phase: 'input'; lines: string; label: string; output: string }
-  | { phase: 'paused'; trace: Trace; index: number };
+  | { phase: 'paused'; trace: Trace; index: number; program: string };
 
 interface DebugTarget {
   /** Tells files apart. Every file keeps its own breakpoints. */
@@ -65,7 +65,8 @@ export function useDebugger({ id, language, code, stdin = '', terminal = false }
     latest.current = { id, code, session };
   }, [id, code, session]);
 
-  const start = async (lines = stdin) => {
+  /** `program` is the code with something added below it, for code that nothing calls. */
+  const start = async (lines = stdin, program = code) => {
     if (!canTrace(language)) return;
     job.current?.abort();
     const controller = new AbortController();
@@ -73,13 +74,13 @@ export function useDebugger({ id, language, code, stdin = '', terminal = false }
     setNotice(null);
     setSession({ phase: 'starting' });
     try {
-      const trace = await traceProgram(language, code, { stdin: lines, signal: controller.signal, terminal });
+      const trace = await traceProgram(language, program, { stdin: lines, signal: controller.signal, terminal });
       if (job.current !== controller) return;
       if (terminal && trace.ending === 'error' && /EOFError: no more input\s*$/.test(trace.report)) {
         const output = trace.text.split('\n');
         const label = output.pop() || 'Enter a value';
         setSession({ phase: 'input', lines, label, output: output.join('\n') });
-      } else setSession({ phase: 'paused', trace, index: firstStop(trace.steps, breakpoints) });
+      } else setSession({ phase: 'paused', trace, index: firstStop(trace.steps, breakpoints), program });
     } catch (error) {
       if (job.current === controller) stop(`Step Debug could not start. ${(error as Error).message}`);
     }
@@ -152,7 +153,7 @@ export function useDebugger({ id, language, code, stdin = '', terminal = false }
   }, [view, line, index]);
 
   /** Handles a key while the editor or the debugger has focus. Returns false for keys that are not for the debugger. */
-  const handleKey = (event: React.KeyboardEvent, cursorLine: number): boolean => {
+  const handleKey = (event: React.KeyboardEvent, cursorLine: number, begin: () => void = () => void start()): boolean => {
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
     const { key, shiftKey } = event;
     let action: (() => void) | undefined;
@@ -160,7 +161,7 @@ export function useDebugger({ id, language, code, stdin = '', terminal = false }
       const { target } = event;
       if (target instanceof Element && target.closest('.monaco-editor, [data-source-editor]')) action = () => toggle(cursorLine);
     } else if (key === 'F5' && active) action = shiftKey ? () => stop() : next;
-    else if (key === 'F5' && !shiftKey && breakpoints.length) action = () => void start();
+    else if (key === 'F5' && !shiftKey && breakpoints.length) action = begin;
     else if (key === 'F10' && active) action = () => step(shiftKey ? -1 : 1);
     if (!action) return false;
     event.preventDefault();

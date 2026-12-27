@@ -26,5 +26,6 @@ require('../public/keycraft-runtimes.js');
    console.log(lang,lib,'OK');
   }catch(e){errors++;console.error(lang,lib,String(e).slice(0,160))}
  }
- process.exit(errors?1:0);
+ // process.exit() can crash Node on Windows while WebAssembly threads are closing.
+ process.exitCode=errors?1:0;
 })().catch(e=>{console.error(String(e).slice(0,350));process.exit(1)});

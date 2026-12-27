@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Group } from 'three';
 import { PlayerModel } from '../PlayerModel';
+import { Button } from '@/components/ui/Button';
 import { GameFrame, Message, Stats, useFormulaTable, type GameProps } from '../GameFrame';
 
 const SUN_ANGLES = [40, -75, 130, -160, 95, -20];
@@ -68,17 +69,17 @@ export default function RelayGame({ parts, effects, call, reducedMotion, onWin }
       <Stats items={[['Packets sent', `${sent} of ${packets}`], ['Signal', table ? `${signal}%` : 'Running…'], ['Heading', `${heading}°`]]} />
       <Message>{locked ? 'Signal locked. Hold this heading.' : message}</Message>
       {done ? (
-        <button type="button" className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm" onClick={() => { setSent(0); setHeading(0); setMessage('New orbit. Find the sun again.'); }}>
+        <Button variant="primary" className="min-h-10" onClick={() => { setSent(0); setHeading(0); setMessage('New orbit. Find the sun again.'); }}>
           Play again
-        </button>
+        </Button>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="studio-tool min-h-10" onClick={() => turn(-5)}>Turn left 5°</button>
-          <label className="flex items-center gap-3 text-sm text-slate-200">
+          <Button className="min-h-10" onClick={() => turn(-5)}>Turn left 5°</Button>
+          <label className="flex items-center gap-3 text-sm text-ink-2">
             Heading
-            <input type="range" min={-180} max={180} value={heading} onChange={(e) => setHeading(Number(e.target.value))} className="w-56 accent-teal-300" />
+            <input type="range" min={-180} max={180} value={heading} onChange={(e) => setHeading(Number(e.target.value))} className="w-56 accent-accent" />
           </label>
-          <button type="button" className="studio-tool min-h-10" onClick={() => turn(5)}>Turn right 5°</button>
+          <Button className="min-h-10" onClick={() => turn(5)}>Turn right 5°</Button>
         </div>
       )}
     </GameFrame>

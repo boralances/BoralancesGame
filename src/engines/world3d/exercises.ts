@@ -1,5 +1,5 @@
 import type {World3DLevel,WorldAction,Direction} from '@/data/world3dLevels';
-export const exercises=['Route','Mirror','Navigator'];
+export const exercises=['Core Route','Optimal Par','Mastery Variant'];
 export function exerciseLevel(base:World3DLevel,index:number):World3DLevel{
  const max=base.gridSize-1;
  const flip=({x,z}:{x:number;z:number})=>({x:index?max-x:x,z:index===2?max-z:z});
@@ -18,7 +18,7 @@ export function exerciseLevel(base:World3DLevel,index:number):World3DLevel{
 export function exerciseError(index:number,limit:number,actions:WorldAction[]){
  if(index===2){
   if(actions[0]!=='survey')return 'Start your program with Survey.';
-  if(actions.some(a=>a==='move'||a==='safeMove'))return 'Navigator disallows Move and Safe Move. Try Traverse.';
+  if(actions.some(a=>a==='move'||a==='safeMove'))return 'Mastery Variant does not allow Move and Safe Move. Try Traverse.';
  }
  if(index&&actions.length>limit)return 'Over budget by '+(actions.length-limit)+' actions. Repeats count each step.';
 }

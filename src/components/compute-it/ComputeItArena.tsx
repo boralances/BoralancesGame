@@ -1,39 +1,42 @@
 'use client';
 
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Check,
-  Gem,
+  CircleCheck,
+  CircleX,
+  Infinity as InfinityIcon,
+  LogOut,
   RotateCcw,
   SearchCode,
   Shapes,
-  Sparkles,
-  Zap,
+  Timer,
 } from 'lucide-react';
 import {
   CPU_COUNT,
-  cpuMeta,
-  cpuTiers,
   getCPU,
   traceComputeProgram,
   type ComputeDir,
   type TileColor,
 } from '@/data/computeItLevels';
+import { Button } from '@/components/ui/Button';
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
+import { StatusCard } from '@/components/ui/Status';
 import { useGameStore, useHydrated } from '@/store/useGameStore';
 import { CountUp, RewardBurst } from '@/components/common/RewardBurst';
 import { playError, playLessonComplete, playStepSuccess } from '@/lib/audio';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { blurOnClick } from '@/hooks/useShortcutGuard';
+import { CpuLibrary } from './CpuLibrary';
 
 const TILE_STYLES: Record<TileColor, string> = {
-  slate: 'bg-slate-800/80 border-white/10',
-  pink: 'bg-pink-500/35 border-pink-400/70 shadow-[inset_0_0_16px_rgba(236,72,153,0.35)]',
-  cyan: 'bg-cyan-500/35 border-cyan-400/70 shadow-[inset_0_0_16px_rgba(34,211,238,0.35)]',
-  gold: 'bg-amber-400/35 border-amber-300/75 shadow-[inset_0_0_16px_rgba(251,191,36,0.35)]',
+  slate: 'bg-surface-2 border-line-subtle',
+  pink: 'bg-pink-500/35 border-pink-400/70',
+  cyan: 'bg-cyan-500/35 border-cyan-400/70',
+  gold: 'bg-amber-400/35 border-amber-300/75',
 };
 
 type SymbolColor = Exclude<TileColor, 'slate'>;
@@ -67,7 +70,7 @@ function ColorSwatch({ color, symbols }: { color: SymbolColor; symbols: boolean 
       className={`inline-flex items-center justify-center w-4 h-4 rounded-[4px] border shrink-0 ${SWATCH_STYLES[color]}`}
       title={color}
     >
-      {symbols && <ColorGlyph color={color} className="w-2.5 h-2.5 text-slate-950" />}
+      {symbols && <ColorGlyph color={color} className="w-2.5 h-2.5 text-canvas" />}
     </span>
   );
 }
@@ -108,6 +111,13 @@ function shakeBoard(board: HTMLElement | null) {
     ?.querySelector('[data-fault-wash]')
     ?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
 }
+
+const PAD: { dir: ComputeDir; icon: ReactNode; place: string }[] = [
+  { dir: 'up', icon: <ArrowUp />, place: 'col-start-2' },
+  { dir: 'left', icon: <ArrowLeft />, place: 'col-start-1 row-start-2' },
+  { dir: 'down', icon: <ArrowDown />, place: 'row-start-2' },
+  { dir: 'right', icon: <ArrowRight />, place: 'row-start-2' },
+];
 
 const FAULT_HIGHLIGHT_MS = 6000;
 const GRID_GAP_PX = 8;
@@ -216,7 +226,7 @@ export function ComputeItArena() {
           expectedDir: expected.expectedDir,
           pressedDir: dir,
         });
-        setWrongMsg('Wrong move! CPU reset to start — trace the code carefully.');
+        setWrongMsg('Wrong move. The CPU is back at the start.');
         if (!still) shakeBoard(boardRef.current);
         setStepIdx(0);
         setPos(level.start);
@@ -314,310 +324,253 @@ export function ComputeItArena() {
   const orbOffset = (cell: number) => `calc(${cell} * (100% + ${GRID_GAP_PX}px))`;
   const cellSize = `calc((100% - ${(level.gridSize - 1) * GRID_GAP_PX}px) / ${level.gridSize})`;
 
+  const raceLive = race !== null && !race.end;
+  const best = race ? records[race.key] : undefined;
+
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-        <span className="px-3 py-1.5 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200 font-bold sm:mr-auto">
-          {safeDone.length} / {CPU_COUNT} Cleared
-        </span>
-        <button
-          type="button"
-          disabled={!!race}
-          onClick={(e) => {
-            blurOnClick(e);
-            setGuidedMode((v) => !v);
-          }}
-          className={`studio-tool disabled:opacity-50 ${guidedMode ? 'border-amber-400/60 text-amber-200' : ''}`}
-          title="Switch between Authentic mode and the guided line pointer"
-        >
-          {guidedMode ? 'Step debugger' : 'Authentic'}
-        </button>
-        <button
-          type="button"
-          aria-pressed={symbols}
-          onClick={(e) => {
-            blurOnClick(e);
-            toggleCpuSymbols();
-          }}
-          className="studio-tool flex items-center gap-1.5"
-          title="Show a shape on every colour"
-        >
-          <Shapes className="w-3.5 h-3.5" aria-hidden="true" /> Symbols
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            blurOnClick(e);
-            resetLevel();
-          }}
-          className="studio-tool flex items-center gap-1.5"
-        >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Reset
-        </button>
-      </div>
-
-      <section className="flex flex-wrap gap-3 items-center text-sm font-mono text-sky-100">
-        <button className="studio-tool" onClick={()=>raceStart(true)}>Daily 5</button>
-        <button className="studio-tool" onClick={()=>raceStart(false)}>Endless</button>
-        {race?<><button className="studio-tool" onClick={()=>{setRace(null);resetLevel()}}>Exit run</button>
-        <RaceClock start={race.start} end={race.end}/>
-        {race.count} cleared · ×{1+Math.floor(race.combo/5)} streak · {Math.round(100*race.good/(race.total||1))}% accuracy
-        {records[race.key]!=null&&<span>Best {race.key==='endless'?-records[race.key]:records[race.key]+' ms'}</span>}</>:guidedMode?trace[stepIdx]?.memory:'Follow the program without line hints.'}
-      </section>
-      {/* Main Split: Code Program (Left) + Colored Grid (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Program Panel */}
-        <div className="lg:col-span-5 duo-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="px-2.5 py-0.5 rounded-lg bg-violet-500/20 border border-violet-400/40 text-[11px] font-mono font-bold text-violet-200">
-                Level {level.id} · {level.tier}
-              </span>
-              <span className="text-xs font-mono text-slate-300">
-                Step {Math.min(stepIdx + 1, trace.length)} / {trace.length}
-              </span>
-            </div>
-
-            <div className="text-base font-extrabold text-white">{level.title}</div>
-
-            <div
-              ref={programRef}
-              className="relative max-h-[40vh] overflow-auto rounded-xl bg-[#080d1a] border border-white/10 p-4 font-mono text-sm space-y-1"
-            >
-              {activeBar && (
-                <div
-                  aria-hidden="true"
-                  data-active-line
-                  className={`pointer-events-none absolute inset-x-4 top-0 !m-0 rounded-lg border-l-4 border-amber-400 bg-amber-400/20 ${still ? '' : 'cpu-line-glide'}`}
-                  style={{ height: activeBar.height, transform: `translate3d(0, ${activeBar.top}px, 0)` }}
-                />
-              )}
-              {level.codeLines.map((line, idx) => {
-                const isFault = line.lineId === faultLineId;
-                const isActive = !isFault && line.lineId === activeLineId;
-                return (
-                  <div
-                    key={`${line.lineId}-${idx}`}
-                    data-line={line.lineId}
-                    style={{ paddingLeft: `${line.indent * 18 + 10}px` }}
-                    className={`relative py-1.5 pr-3 rounded-lg flex items-center justify-between ${
-                      isFault
-                        ? 'bg-rose-500/25 border-l-4 border-rose-400 text-rose-100 font-bold'
-                        : isActive
-                        ? 'text-amber-100 font-bold'
-                        : 'text-slate-300'
-                    }`}
-                  >
-                    {renderCodeText(line.text, symbols)}
-                    {isActive && (
-                      <span className="text-[10px] text-amber-300 flex items-center gap-1">
-                        <ArrowLeft className="w-3 h-3" aria-hidden="true" /> EXEC
-                      </span>
-                    )}
-                    {isFault && (
-                      <span className="text-[10px] text-rose-200 flex items-center gap-1">
-                        <ArrowLeft className="w-3 h-3" aria-hidden="true" /> FAULT
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {wrongMsg && (
-              <div
-                role="alert"
-                className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200 space-y-2"
-              >
-                <p>{wrongMsg}</p>
-                {canInspect && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      blurOnClick(e);
-                      highlightFault();
-                    }}
-                    className="studio-tool flex items-center gap-1.5"
-                  >
-                    <SearchCode className="w-3.5 h-3.5" aria-hidden="true" /> Highlight fault line
-                  </button>
-                )}
-                {canInspect && faultShown && (
-                  <p>
-                    Step {fault.failedStep + 1}: you pressed {fault.pressedDir}, but this line
-                    expected {fault.expectedDir}.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {won && (
-              <div className="relative p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/50 space-y-3">
-                <RewardBurst />
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-extrabold text-emerald-200 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4" /> Program Executed!
-                  </span>
-                  <span className="text-xs font-mono text-amber-200 flex items-center gap-2">
-                    <span className="flex items-center gap-0.5"><Zap className="w-3.5 h-3.5" />+<CountUp to={won.earnedXp} /> XP</span>
-                    <span className="flex items-center gap-0.5"><Gem className="w-3.5 h-3.5 text-sky-300" />+<CountUp to={won.earnedGems} /></span>
-                  </span>
-                </div>
-                {levelIdx === CPU_COUNT - 1 && (
-                  <p className="text-sm text-emerald-100">That was the last level. Pick any other one from the library below.</p>
-                )}
-                {levelIdx < CPU_COUNT - 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      blurOnClick(e);
-                      setLevelIdx((i) => i + 1);
-                    }}
-                    className="duo-btn duo-btn-green w-full py-2.5 text-sm"
-                  >
-                    Next Level (Enter) →
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Clickable D-Pad for mouse/touch */}
-          <div className="pt-2 border-t border-white/10 flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              onClick={(e) => { blurOnClick(e); handleMove('up'); }}
-              className="studio-tool w-12 h-10 flex items-center justify-center"
-              aria-label="Move up"
-            >
-              <ArrowUp className="w-4 h-4" />
-            </button>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => { blurOnClick(e); handleMove('left'); }}
-                className="studio-tool w-12 h-10 flex items-center justify-center"
-                aria-label="Move left"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { blurOnClick(e); handleMove('down'); }}
-                className="studio-tool w-12 h-10 flex items-center justify-center"
-                aria-label="Move down"
-              >
-                <ArrowDown className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => { blurOnClick(e); handleMove('right'); }}
-                className="studio-tool w-12 h-10 flex items-center justify-center"
-                aria-label="Move right"
-              >
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+    <main className="ui-page space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={raceLive || won ? 'secondary' : 'primary'} className="max-sm:min-h-10" icon={<Timer />} title="Clear five levels against the clock" onClick={(e) => { blurOnClick(e); raceStart(true); }}>Daily 5</Button>
+          <Button className="max-sm:min-h-10" icon={<InfinityIcon />} title="Clear levels until the first wrong move" onClick={(e) => { blurOnClick(e); raceStart(false); }}>Endless</Button>
+          {race && <Button variant="ghost" className="max-sm:min-h-10" icon={<LogOut />} onClick={(e) => { blurOnClick(e); setRace(null); resetLevel(); }}>Exit run</Button>}
         </div>
-
-        {/* Colored Grid Board */}
-        <div
-          ref={boardRef}
-          className="relative lg:col-span-7 duo-card p-6 flex flex-col items-center justify-center gap-4"
-        >
-          <div
-            data-fault-wash
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] bg-rose-500/20 opacity-0 ring-2 ring-rose-500"
-          />
-          <div
-            className="relative grid w-full max-w-md aspect-square"
-            style={{
-              gap: GRID_GAP_PX,
-              gridTemplateColumns: `repeat(${level.gridSize}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${level.gridSize}, minmax(0, 1fr))`,
+        <div className="flex flex-wrap items-center gap-2">
+          {race ? (
+            <dl aria-label="Run" className="flex flex-wrap items-center gap-x-5 gap-y-1 sm:mr-3">
+              <RunStat label={race.end ? 'Finished' : 'Time'}><RaceClock start={race.start} end={race.end} /></RunStat>
+              <RunStat label="Cleared">{race.count}{race.key !== 'endless' && ' / 5'}</RunStat>
+              <RunStat label="Streak">×{1 + Math.floor(race.combo / 5)}</RunStat>
+              <RunStat label="Accuracy">{Math.round((100 * race.good) / (race.total || 1))}%</RunStat>
+              {best != null && <RunStat label="Best">{race.key === 'endless' ? `${-best} levels` : `${(best / 1000).toFixed(3)} s`}</RunStat>}
+            </dl>
+          ) : (
+            <SegmentedTabs
+              kind="filter"
+              label="Mode"
+              value={guidedMode ? 'debugger' : 'authentic'}
+              onChange={(mode) => setGuidedMode(mode === 'debugger')}
+              items={[
+                { id: 'authentic', label: 'Authentic', title: 'Follow the program without line hints' },
+                { id: 'debugger', label: 'Step debugger', title: 'Point at the line that runs next' },
+              ]}
+            />
+          )}
+          <Button
+            className="max-sm:min-h-10"
+            icon={<Shapes />}
+            aria-pressed={symbols}
+            title="Show a shape on every colour"
+            onClick={(e) => {
+              blurOnClick(e);
+              toggleCpuSymbols();
             }}
           >
-            {/* The wrapper is exactly one cell, so 100% + gap in the transform is one step. */}
-            <div
-              className="absolute left-0 top-0 z-10 flex items-center justify-center pointer-events-none"
-              style={{
-                width: cellSize,
-                height: cellSize,
-                transform: `translate3d(${orbOffset(pos.x)}, ${orbOffset(pos.y)}, 0)`,
-                transition: still ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              <div className="w-[55%] aspect-square rounded-full bg-white shadow-[0_0_22px_white] border-4 border-violet-300 flex items-center justify-center">
-                {/* The orb covers its tile, so it carries that tile's symbol. */}
-                {symbols && hereColor !== 'slate' && (
-                  <ColorGlyph color={hereColor} className="w-[70%] h-[70%] text-slate-900" />
-                )}
-              </div>
-            </div>
-            {level.colors.map((row, y) =>
-              row.map((col, x) => {
-                const isHere = pos.x === x && pos.y === y;
-                const visited = trail.includes(`${x},${y}`);
-                return (
-                  <div
-                    key={`${x}-${y}`}
-                    className={`relative rounded-2xl border-2 flex items-center justify-center ${TILE_STYLES[col]}`}
-                  >
-                    {symbols && col !== 'slate' && !isHere && (
-                      <ColorGlyph color={col} className={`w-[38%] h-[38%] ${GLYPH_TINTS[col]}`} />
-                    )}
-                    {visited && !isHere && (
-                      <span
-                        className={
-                          symbols && col !== 'slate'
-                            ? 'absolute right-1 bottom-1 w-1.5 h-1.5 rounded-full bg-white/80'
-                            : 'w-2.5 h-2.5 rounded-full bg-white/35'
-                        }
-                      />
-                    )}
-                    {isHere && stepIdx > 0 && !still && (
-                      <span key={stepIdx} aria-hidden="true" className="cpu-ripple" />
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="flex items-center gap-4 text-[11px] font-mono text-slate-300">
-            {(['pink', 'cyan', 'gold'] as const).map((color) => (
-              <span key={color} className="flex items-center gap-1.5">
-                <ColorSwatch color={color} symbols={symbols} /> {color}
-              </span>
-            ))}
-          </div>
+            <span className="max-sm:sr-only">Symbols</span>
+          </Button>
+          <Button
+            className="max-sm:min-h-10"
+            icon={<RotateCcw />}
+            onClick={(e) => {
+              blurOnClick(e);
+              resetLevel();
+            }}
+          >
+            <span className="max-sm:sr-only">Reset</span>
+          </Button>
         </div>
       </div>
 
-      <CpuLibrary levelIdx={levelIdx} done={safeDone} select={selectLevel}/>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <section className="ui-card min-w-0 p-5 flex flex-col gap-4 lg:col-span-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="ui-eyebrow">Level {level.id}, {level.tier}</p>
+              <h2 className="ui-title mt-1">{level.title}</h2>
+            </div>
+            <span className="ui-micro shrink-0">Step {Math.min(stepIdx + 1, trace.length)} / {trace.length}</span>
+          </div>
+
+          <div
+            ref={programRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Program"
+            className="ui-well relative max-h-[34vh] lg:max-h-none lg:h-0 lg:min-h-72 lg:grow overflow-auto p-3 font-mono text-sm space-y-0.5"
+          >
+            {activeBar && (
+              <div
+                aria-hidden="true"
+                data-active-line
+                className={`pointer-events-none absolute inset-x-3 top-0 !m-0 rounded-md bg-warn-soft shadow-[inset_3px_0_0_var(--warn)] ${still ? '' : 'cpu-line-glide'}`}
+                style={{ height: activeBar.height, transform: `translate3d(0, ${activeBar.top}px, 0)` }}
+              />
+            )}
+            {level.codeLines.map((line, idx) => {
+              const isFault = line.lineId === faultLineId;
+              const isActive = !isFault && line.lineId === activeLineId;
+              return (
+                <div
+                  key={`${line.lineId}-${idx}`}
+                  data-line={line.lineId}
+                  style={{ paddingLeft: `${line.indent * 18 + 12}px` }}
+                  className={`relative py-1.5 pr-3 rounded-md flex items-center justify-between gap-3 ${
+                    isFault ? 'bg-bad-soft shadow-[inset_3px_0_0_var(--bad)] text-ink font-bold' : isActive ? 'text-ink font-bold' : 'text-ink-2'
+                  }`}
+                >
+                  {renderCodeText(line.text, symbols)}
+                  {(isActive || isFault) && (
+                    <span className={`flex shrink-0 items-center gap-1 text-[11px] font-bold ${isFault ? 'text-bad' : 'text-warn'}`}>
+                      <ArrowLeft className="size-3" aria-hidden="true" /> {isFault ? 'Fault' : 'Next'}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section ref={boardRef} aria-label="Board" className="ui-card relative p-5 flex flex-col items-center gap-4 lg:col-span-7">
+          <div data-fault-wash aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] bg-bad/20 opacity-0 ring-2 ring-bad" />
+          <div className="ui-well w-full p-4 flex flex-col items-center gap-4">
+            <div
+              className="relative grid w-full max-w-[min(26rem,50vh)] aspect-square"
+              style={{
+                gap: GRID_GAP_PX,
+                gridTemplateColumns: `repeat(${level.gridSize}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${level.gridSize}, minmax(0, 1fr))`,
+              }}
+            >
+              {/* The wrapper is exactly one cell, so 100% + gap in the transform is one step. */}
+              <div
+                className="absolute left-0 top-0 z-10 flex items-center justify-center pointer-events-none"
+                style={{
+                  width: cellSize,
+                  height: cellSize,
+                  transform: `translate3d(${orbOffset(pos.x)}, ${orbOffset(pos.y)}, 0)`,
+                  transition: still ? 'none' : 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <div className="w-[55%] aspect-square rounded-full bg-white border-4 border-accent flex items-center justify-center">
+                  {/* The orb covers its tile, so it carries that tile's symbol. */}
+                  {symbols && hereColor !== 'slate' && <ColorGlyph color={hereColor} className="w-[70%] h-[70%] text-canvas" />}
+                </div>
+              </div>
+              {level.colors.map((row, y) =>
+                row.map((col, x) => {
+                  const isHere = pos.x === x && pos.y === y;
+                  const visited = trail.includes(`${x},${y}`);
+                  return (
+                    <div key={`${x}-${y}`} className={`relative rounded-control border flex items-center justify-center ${TILE_STYLES[col]}`}>
+                      {symbols && col !== 'slate' && !isHere && <ColorGlyph color={col} className={`w-[38%] h-[38%] ${GLYPH_TINTS[col]}`} />}
+                      {visited && !isHere && (
+                        <span
+                          className={
+                            symbols && col !== 'slate'
+                              ? 'absolute right-1 bottom-1 w-1.5 h-1.5 rounded-full bg-white/80'
+                              : 'w-2.5 h-2.5 rounded-full bg-white/35'
+                          }
+                        />
+                      )}
+                      {isHere && stepIdx > 0 && !still && <span key={stepIdx} aria-hidden="true" className="cpu-ripple" />}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <div className="flex items-center gap-5 text-[13px] text-ink-2">
+              {(['pink', 'cyan', 'gold'] as const).map((color) => (
+                <span key={color} className="flex items-center gap-1.5">
+                  <ColorSwatch color={color} symbols={symbols} /> {color}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid w-full items-center gap-x-6 gap-y-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+            <div role="group" aria-label="Move" className="mx-auto grid grid-cols-3 gap-1.5">
+              {PAD.map(({ dir, icon, place }) => (
+                <Button key={dir} aria-label={`Move ${dir}`} className={`w-13 min-h-11 !px-0 ${place}`} icon={icon} onClick={(e) => { blurOnClick(e); handleMove(dir); }} />
+              ))}
+            </div>
+            <div className="min-w-0 sm:min-h-24 flex flex-col justify-center">
+              <div role="status">
+                {won && (
+                  <StatusCard tone="ok" icon={<CircleCheck />} className="relative">
+                    <RewardBurst />
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-bold text-ink">Program executed</p>
+                        <p className="tabular-nums">+<CountUp to={won.earnedXp} /> XP, +<CountUp to={won.earnedGems} /> gems</p>
+                      </div>
+                      {levelIdx < CPU_COUNT - 1 ? (
+                        <Button
+                          variant="primary"
+                          className="min-h-10"
+                          onClick={(e) => {
+                            blurOnClick(e);
+                            setLevelIdx((i) => i + 1);
+                          }}
+                        >
+                          Next level (Enter) <ArrowRight />
+                        </Button>
+                      ) : (
+                        <p>That was the last level. Pick any other one from the library below.</p>
+                      )}
+                    </div>
+                  </StatusCard>
+                )}
+              </div>
+              {won ? null : wrongMsg ? (
+                <StatusCard role="alert" tone="bad" icon={<CircleX />}>
+                  <p>{wrongMsg}</p>
+                  {canInspect && faultShown && (
+                    <p className="mt-1">Step {fault.failedStep + 1}: you pressed {fault.pressedDir}, but this line expected {fault.expectedDir}.</p>
+                  )}
+                  {canInspect && !faultLit && (
+                    <Button
+                      size="sm"
+                      className="mt-2 max-sm:min-h-10"
+                      icon={<SearchCode />}
+                      onClick={(e) => {
+                        blurOnClick(e);
+                        highlightFault();
+                      }}
+                    >
+                      Highlight fault line
+                    </Button>
+                  )}
+                </StatusCard>
+              ) : (
+                <p className="ui-body max-sm:text-center">
+                  {guidedMode ? <>Loops and variables now: <span className="ui-num text-ink">{trace[stepIdx]?.memory || 'none'}</span></> : <>Move with the arrow keys or <kbd className="ui-kbd">W</kbd> <kbd className="ui-kbd">A</kbd> <kbd className="ui-kbd">S</kbd> <kbd className="ui-kbd">D</kbd>. A wrong move sends you back to the start.</>}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <CpuLibrary levelIdx={levelIdx} done={safeDone} select={selectLevel} />
+    </main>
+  );
+}
+
+function RunStat({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <dt className="text-[13px] text-ink-3">{label}</dt>
+      <dd className="ui-num text-sm font-semibold text-ink">{children}</dd>
     </div>
   );
 }
-/** Memoised: its fifty buttons must not re-render on every move. */
-const CpuLibrary=memo(function CpuLibrary({levelIdx,done,select}:{levelIdx:number;done:number[];select:(idx:number)=>void}){
- const [q,search]=useState(''),[tier,choose]=useState(Math.floor(levelIdx/50));
- useEffect(()=>{choose(Math.floor(levelIdx/50));search('')},[levelIdx]);
- const results=useMemo(()=>Array.from({length:CPU_COUNT},(_,i)=>cpuMeta(i+1)).filter(l=>q.trim()?(/^\d+$/.test(q.trim())?l.id===+q:l.title.toLowerCase().includes(q.toLowerCase())):l.tier===cpuTiers[tier]),[q,tier]);
- const [page,go]=useState(0);
- useEffect(()=>go(0),[q,tier,levelIdx]);
- return <section className="duo-card p-5 space-y-4"><div className="catalog-bar">
- <strong>CPU library · {CPU_COUNT}</strong>
- <input aria-label="Find CPU level" placeholder="Jump to number or find title" value={q} onChange={e=>search(e.target.value)}/>
- <select aria-label="CPU tier" value={tier} onChange={e=>{choose(+e.target.value);search('')}}>{cpuTiers.map((name,i)=><option key={name} value={i}>{i*50+1}–{i*50+50} · {name}</option>)}</select>
- {results.length>50&&<><button disabled={!page} onClick={()=>go(page-1)}>Previous</button><button disabled={(page+1)*50>=results.length} onClick={()=>go(page+1)}>Next</button></>}
- </div>
- <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">{results.slice(page*50,page*50+50).map(l=><button key={l.id} title={l.title} onClick={()=>select(l.id-1)} className={'rounded-lg py-2 text-sm border '+(l.id===levelIdx+1?'bg-violet-600 border-violet-300':done.includes(l.id)?'border-emerald-500 text-emerald-200':l.id%25===0?'border-amber-400 text-amber-200':'bg-slate-800 border-slate-600')}>{done.includes(l.id)&&<Check className="inline w-3"/>}{l.id}</button>)}</div>{!results.length&&'No matching levels'}</section>
-});
 
-function RaceClock({start,end}:{start:number;end:number}){
- const [now,tick]=useState(start);
- useEffect(()=>{if(end)return;const timer=setInterval(()=>tick(performance.now()),32);return ()=>clearInterval(timer)},[start,end]);
- return <strong className="tabular-nums">{end?'Finished · ':''}{((end||Math.max(0,now-start))/1000).toFixed(3)} s</strong>
+function RaceClock({ start, end }: { start: number; end: number }) {
+  const [now, setNow] = useState(start);
+  useEffect(() => {
+    if (end) return;
+    const timer = setInterval(() => setNow(performance.now()), 32);
+    return () => clearInterval(timer);
+  }, [start, end]);
+  return <>{((end || Math.max(0, now - start)) / 1000).toFixed(3)} s</>;
 }

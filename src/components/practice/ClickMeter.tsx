@@ -1,10 +1,13 @@
 'use client';
 
 import React,{useEffect,useRef,useState} from 'react';
-import {MousePointerClick, RotateCcw, Activity} from 'lucide-react';
+import {MousePointerClick, RotateCcw} from 'lucide-react';
+import {Button} from '@/components/ui/Button';
+import {SegmentedTabs} from '@/components/ui/SegmentedTabs';
 import {clickReward,clickRhythm} from '@/lib/aim';
 import {playKeyClick,playLessonComplete} from '@/lib/audio';
 import {useGameStore} from '@/store/useGameStore';
+import {StatStrip} from './StatStrip';
 
 type Score = {seconds:number; clicks:number; when:number};
 const key = 'keycraft.cps.v1';
@@ -13,6 +16,7 @@ const rate = (r:Score)=>r.clicks/r.seconds;
 /** Clicks closer together than this keep the combo alive. */
 const COMBO_GAP_MS = 260;
 const FULL_GLOW = 40;
+const DURATIONS = [1,5,10,15,30];
 
 export function ClickMeter(){
   const sound=useGameStore(s=>s.soundEnabled);
@@ -89,37 +93,65 @@ export function ClickMeter(){
   const best=runs.reduce((b,r)=>Math.max(b,rate(r)),0);
   const peak=Math.max(1,...bins.current);
   const rhythm=clickRhythm(times.current);
-  return <div className="space-y-6">
-    <div>
-      <div className="flex gap-1">{[1,5,10,15,30].map(n=><button className="studio-tool" key={n} aria-pressed={seconds===n} disabled={phase==='running'} onClick={()=>reset(n)}>{n}s</button>)}</div>
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs
+          kind="filter"
+          label="Round length"
+          items={DURATIONS.map(n=>({id:String(n),label:n+'s',disabled:phase==='running'}))}
+          value={String(seconds)}
+          onChange={id=>reset(Number(id))}
+        />
+        {/* Away from the pad, where the last fast clicks still land. */}
+        <Button variant={phase==='done'?'primary':'ghost'} className="max-sm:min-h-10" icon={<RotateCcw aria-hidden="true"/>} disabled={phase==='ready'} onClick={()=>reset(seconds)}>
+          {phase==='done'?'Try again':'Reset'}
+        </Button>
+      </div>
+      <StatStrip stats={[
+        {label:'Time left',value:(seconds-elapsed).toFixed(2),unit:'s'},
+        {label:'Clicks',value:count},
+        {label:'Average CPS',value:(count/Math.max(phase==='done'?seconds:elapsed,1)).toFixed(2)},
+        {label:'Rhythm',value:rhythm?rhythm.steadiness+'%':'–',unit:rhythm?'even':undefined},
+        {label:'Personal best',value:best.toFixed(2)},
+      ]}/>
+      {phase==='done'?
+        <div className="cps-pad" role="status">
+          <span className="ui-eyebrow">{seconds}s round finished</span>
+          <strong className="ui-num text-5xl font-bold">{(count/seconds).toFixed(2)}<span className="ml-2 text-xl text-ink-2">CPS</span></strong>
+          <span className="ui-body tabular-nums">{count} clicks{reward?.xp?`, +${reward.xp} XP${reward.gems?`, +${reward.gems} ${reward.gems===1?'gem':'gems'}`:''}`:''}</span>
+        </div>:
+        <button type="button" className="cps-pad" style={{'--combo':Math.min(1,combo/FULL_GLOW)} as React.CSSProperties}
+          onPointerDown={e=>{if(e.isPrimary && e.button===0) hit()}}
+          onClick={e=>{if(e.detail===0) hit()}}
+          onKeyDown={e=>{if(e.repeat)e.preventDefault()}}>
+          <MousePointerClick className="size-10 text-accent" aria-hidden="true"/>
+          <span className="ui-display" aria-live="polite">{phase==='ready'?'Click to begin':'Keep clicking'}</span>
+          <span className="ui-body tabular-nums h-6">{phase==='ready'?`${seconds} seconds from your first click`:combo>4?combo+' in a row':''}</span>
+          <span className="absolute bottom-0 left-0 h-1 bg-accent" style={{width:100*elapsed/seconds+'%'}}/>
+        </button>}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="ui-card p-5">
+          <h2 className="ui-title">Clicks by second</h2>
+          {count===0&&<p className="ui-body mt-2">Each second of a round gets a bar.</p>}
+          <div className="mt-4 flex h-32 items-end gap-px border-b border-line sm:gap-1">
+            {Array.from({length:seconds},(_,i)=><div key={i} className="flex h-full min-w-0 flex-1 items-end justify-center">
+              <div className="relative w-full max-w-20 rounded-t-[4px] bg-accent" style={{height:(bins.current[i]??0)/peak*80+'%'}}>
+                <span className={`ui-num absolute -top-5 left-1/2 -translate-x-1/2 text-xs text-ink-2 ${seconds>15?'hidden xl:block':''}`}>{bins.current[i]}</span>
+              </div></div>)}
+          </div>
+          <div className="ui-micro mt-2 flex justify-between"><span>1s</span>{seconds>1&&<span>{seconds}s</span>}</div>
+        </section>
+        <section className="ui-card p-5">
+          <h2 className="ui-title">Recent {seconds}s runs</h2>
+          {!saved&&<p className="ui-body mt-2">Local history is unavailable.</p>}
+          {!runs.length&&<p className="ui-body mt-2">Finish a round to record your first score.</p>}
+          <ul className="mt-2 divide-y divide-line-subtle">
+            {runs.slice(0,5).map(r=><li key={r.when} className="ui-num grid grid-cols-3 py-2 text-[13px] text-ink-2">
+              <span>{new Date(r.when).toLocaleTimeString()}</span><span className="text-right">{r.clicks} clicks</span><b className="text-right text-ink">{rate(r).toFixed(2)} CPS</b></li>)}
+          </ul>
+        </section>
+      </div>
     </div>
-    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-      {[['Time left',(seconds-elapsed).toFixed(2)+'s'],['Clicks',count],['Average CPS',(count/Math.max(phase==='done'?seconds:elapsed,1)).toFixed(2)],['Rhythm',rhythm?rhythm.steadiness+'% even':'–'],['Personal best',best.toFixed(2)]].map(([label,value])=>
-        <div key={label} className="duo-card p-4"><div className="text-xs text-slate-300">{label}</div><div className="text-xl sm:text-2xl font-bold tabular-nums mt-1">{value}</div></div>)}
-    </div>
-    <button className="cps-pad" style={{'--combo':Math.min(1,combo/FULL_GLOW)} as React.CSSProperties} disabled={phase==='done'}
-      onPointerDown={e=>{if(e.isPrimary && e.button===0) hit()}}
-      onClick={e=>{if(e.detail===0) hit()}}
-      onKeyDown={e=>{if(e.repeat)e.preventDefault()}}>
-      <MousePointerClick size={42}/>
-      <span className="text-2xl font-extrabold" aria-live="polite">{phase==='ready'?'Click to begin':phase==='running'?'Keep clicking':(count/seconds).toFixed(2)+' CPS'}</span>
-      <span className="text-sm h-5">{phase==='running'&&combo>4?combo+' in a row':phase==='done'&&reward?.xp?`+${reward.xp} XP${reward.gems?`, +${reward.gems} gems`:''}`:''}</span>
-      <span className="absolute bottom-0 left-0 h-1 bg-cyan-300" style={{width:100*elapsed/seconds+'%'}}/>
-    </button>
-    <div className="flex justify-between items-center">
-      <h2 className="flex items-center gap-2 font-bold"><Activity className="text-cyan-300" size={18}/> Clicks by second</h2>
-      <button className="studio-tool flex items-center gap-2" onClick={()=>reset(seconds)}><RotateCcw size={14}/>{phase==='done'?'Try again':'Reset'}</button>
-    </div>
-    <div className="flex items-end gap-1 h-28 border-b border-white/20">
-      {Array.from({length:seconds},(_,i)=><div key={i} className="flex-1 flex justify-center h-full items-end">
-        <div className="w-full max-w-20 rounded-t bg-gradient-to-t from-sky-600 to-cyan-300 relative" style={{height:(bins.current[i]??0)/peak*80+'%'}}>
-          <span className="absolute -top-5 w-full text-center tabular-nums text-xs">{bins.current[i]??0}</span>
-        </div></div>)}
-    </div>
-    <h2 className="font-bold">Recent {seconds}s runs</h2>
-    {!saved&&<p>Local history is unavailable.</p>}
-    {!runs.length&&<p className="text-sm text-slate-400">Finish a round to record your first score.</p>}
-    {runs.slice(0,5).map(r=><div key={r.when} className="flex justify-between border-b border-white/10 pb-3 text-sm">
-      <span>{new Date(r.when).toLocaleTimeString()}</span><span>{r.clicks} clicks</span><b className="text-cyan-300">{rate(r).toFixed(2)} CPS</b></div>)}
-  </div>
+  );
 }

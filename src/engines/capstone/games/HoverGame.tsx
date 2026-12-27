@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Group } from 'three';
 import { PlayerModel } from '../PlayerModel';
+import { Button } from '@/components/ui/Button';
 import { Floor, GameFrame, Message, Stats, useFormulaTable, type GameProps } from '../GameFrame';
 
 /** Each ring sits at the height a pod with this load reaches at `speed`. */
@@ -83,26 +84,26 @@ export default function HoverGame({ parts, effects, call, onWin }: GameProps) {
       />
       <Message>{message}</Message>
       {done ? (
-        <button type="button" className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm" onClick={() => { setRing(0); setMessage('Back to the first ring.'); }}>
+        <Button variant="primary" className="min-h-10" onClick={() => { setRing(0); setMessage('Back to the first ring.'); }}>
           Play again
-        </button>
+        </Button>
       ) : (
         <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-3 text-sm text-slate-200">
+          <label className="flex items-center gap-3 text-sm text-ink-2">
             Power {power}%
-            <input type="range" min={MIN_POWER} max={100} value={power} disabled={flight !== null} onChange={(e) => setPower(Number(e.target.value))} className="w-48 accent-teal-300" />
+            <input type="range" min={MIN_POWER} max={100} value={power} disabled={flight !== null} onChange={(e) => setPower(Number(e.target.value))} className="w-48 accent-accent" />
           </label>
-          <button
-            type="button"
+          <Button
             disabled={!speeds || flight !== null}
-            className="duo-btn duo-btn-orange px-5 py-2.5 text-sm"
+            variant="primary"
+            className="min-h-10"
             onClick={() => {
               setMessage('Pod away.');
               setFlight(speed);
             }}
           >
             Launch pod
-          </button>
+          </Button>
         </div>
       )}
     </GameFrame>

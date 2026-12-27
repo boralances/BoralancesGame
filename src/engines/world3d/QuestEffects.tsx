@@ -5,9 +5,9 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { seeded } from '@/data/seed';
 import type { World3DLevel } from '@/data/world3dLevels';
-import { placeInstances, useDisposable } from './kit';
+import { bracketShape, mergeParts, placeInstances, useDisposable } from './kit';
 import { LiveShader } from './LiveShader';
-import { PARTICLE_FRAGMENT, PARTICLE_VERTEX } from './shaders';
+import { HOLO_FRAGMENT, HOLO_VERTEX, PARTICLE_FRAGMENT, PARTICLE_VERTEX } from './shaders';
 import { useCalm } from './useCalm';
 
 interface Weather {
@@ -44,7 +44,7 @@ function weatherFor(level: World3DLevel): Weather {
   }
 }
 
-const PARTICLES = 110;
+const PARTICLES = 90;
 
 /** Leaves, petals, snow, embers or bubbles: one draw call, animated in the vertex shader. */
 export const BiomeParticles = memo(function BiomeParticles({ level }: { level: World3DLevel }) {
@@ -123,51 +123,54 @@ export const DriftingClouds = memo(function DriftingClouds({ color }: { color: s
   );
 });
 
-/** Footprints on every visited tile, in one draw call. */
+function footprintShape() {
+  return mergeParts([
+    { shape: new THREE.CircleGeometry(0.052, 20).rotateX(-Math.PI / 2), color: '#ffffff' },
+    { shape: new THREE.RingGeometry(0.115, 0.14, 32).rotateX(-Math.PI / 2), color: '#7ddcff' },
+  ]);
+}
+
+/** A mark on every visited tile, in one draw call. */
 export const Trail = memo(function Trail({ sig, offset, capacity }: { sig: string; offset: number; capacity: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const geometry = useDisposable(() => new THREE.RingGeometry(0.14, 0.22, 20).rotateX(-Math.PI / 2), []);
+  const geometry = useDisposable(footprintShape, []);
   useLayoutEffect(() => {
     const spots = sig.split('|').filter(Boolean).slice(0, capacity).map((key) => {
       const [x, z] = key.split(',').map(Number);
-      return { x: x - offset, y: 0.24, z: z - offset };
+      return { x: x - offset, y: 0.241, z: z - offset };
     });
     placeInstances(ref.current, spots);
   }, [sig, offset, capacity]);
   return (
-    <instancedMesh ref={ref} args={[geometry, undefined, capacity]} visible={sig !== ''}>
-      <meshBasicMaterial color="#38bdf8" transparent opacity={0.55} depthWrite={false} />
+    <instancedMesh ref={ref} args={[geometry, undefined, capacity]} visible={sig !== ''} renderOrder={2}>
+      <meshBasicMaterial vertexColors transparent opacity={0.85} depthWrite={false} toneMapped={false} />
     </instancedMesh>
   );
 });
 
-/** Pulses the tile that ended the run. It may lie one step outside the island. */
+/** Marks the tile that ended the run: a red frame and a curtain of light. It may lie one step outside the island. */
 export function FaultMarker({ x, z }: { x: number; z: number }) {
   const calm = useCalm();
-  const column = useRef<THREE.MeshBasicMaterial>(null);
   const frame = useRef<THREE.Mesh>(null);
+  const brackets = useDisposable(() => bracketShape(0.5, 0.3, 0.065), []);
+  // Open at the top and bottom, so the tile and whatever stands on it stay visible.
+  const curtain = useDisposable(() => new THREE.CylinderGeometry(0.66, 0.66, 0.85, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.425, 0), []);
+  const uniforms = useMemo(() => ({ time: { value: 0 }, power: { value: 0.7 }, density: { value: 0.7 }, ink: { value: new THREE.Color('#ff3b52') } }), []);
   useFrame(({ clock }) => {
-    const beat = calm ? 0.6 : 0.5 + 0.5 * Math.sin(clock.elapsedTime * 6);
-    if (column.current) column.current.opacity = 0.14 + 0.24 * beat;
-    if (frame.current) frame.current.scale.setScalar(1 + 0.08 * beat);
+    const beat = calm ? 0.6 : 0.5 + 0.5 * Math.sin(clock.elapsedTime * 5);
+    uniforms.time.value = calm ? 0 : clock.elapsedTime * 0.5;
+    uniforms.power.value = 0.75 + 0.35 * beat;
+    if (frame.current) frame.current.scale.setScalar(1 + 0.05 * beat);
   });
   return (
     <group position={[x, 0.25, z]}>
-      <mesh position={[0, 0.45, 0]}>
-        <boxGeometry args={[0.98, 0.95, 0.98]} />
-        <meshBasicMaterial ref={column} color="#ff4d5e" transparent depthWrite={false} />
+      <mesh geometry={curtain}>
+        <LiveShader uniforms={uniforms} vertexShader={HOLO_VERTEX} fragmentShader={HOLO_FRAGMENT} transparent depthWrite={false} side={THREE.DoubleSide} />
       </mesh>
-      <TileFrame innerRef={frame} color="#ff5c6c" />
+      <mesh ref={frame} geometry={brackets} renderOrder={3}>
+        <meshBasicMaterial color="#ff4a5f" toneMapped={false} transparent depthWrite={false} />
+      </mesh>
     </group>
-  );
-}
-
-function TileFrame({ color, innerRef }: { color: string; innerRef?: React.Ref<THREE.Mesh> }) {
-  const geometry = useDisposable(() => new THREE.RingGeometry(0.63, 0.71, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), []);
-  return (
-    <mesh ref={innerRef} geometry={geometry}>
-      <meshBasicMaterial color={color} transparent opacity={0.95} depthWrite={false} />
-    </mesh>
   );
 }
 
@@ -224,9 +227,10 @@ export const TilePicker = memo(function TilePicker({ level, onPick }: {
 });
 
 export function HoverFrame({ x, z, low }: { x: number; z: number; low: boolean }) {
+  const geometry = useDisposable(() => bracketShape(0.485, 0.2, 0.038), []);
   return (
-    <group position={[x, low ? 0.05 : 0.225, z]}>
-      <TileFrame color="#ffffff" />
-    </group>
+    <mesh geometry={geometry} position={[x, low ? 0.1 : 0.215, z]} renderOrder={3}>
+      <meshBasicMaterial color="#ffffff" toneMapped={false} transparent depthWrite={false} />
+    </mesh>
   );
 }

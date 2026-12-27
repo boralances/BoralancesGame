@@ -1,14 +1,23 @@
-import {useReport} from "@/components/lesson/liveFeed";
-import {codeAdvice} from "@/data/lessons/liveCoach";
-import Coach from './Coach';
-import React,{useEffect,useImperativeHandle,useRef,useState} from 'react';
-import {ChevronDown,CircleCheck,CircleDashed,CircleX,Play,Square} from 'lucide-react';
-import {execute,usesWasm,type RunError,type Runtime} from '@/lib/codeRunner';
-import {explainError,parseDiagnostics,splitRunError,type Diagnostic} from '@/lib/diagnostics';
+import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {BookOpen,ChevronDown,CircleCheck,CircleX,Download,Eye,FlaskConical,LoaderCircle,Play,Square,Terminal} from 'lucide-react';
 import {CODE_CHANGED,ErrorPanel} from '@/components/ide/ErrorPanel';
 import {IDLE,RunStatusPill,type RunState} from '@/components/ide/RunStatus';
-import {useGameStore} from '@/store/useGameStore';
+import {useReport} from '@/components/lesson/liveFeed';
+import {Badge} from '@/components/ui/Badge';
+import {Button} from '@/components/ui/Button';
+import {IconButton} from '@/components/ui/IconButton';
+import {SegmentedTabs,type SegmentedItem} from '@/components/ui/SegmentedTabs';
+import {useSize} from '@/components/ide/useIdeLayout';
+import {SplitHandle} from '@/components/ui/SplitHandle';
+import {EmptyState,StatusCard} from '@/components/ui/Status';
+import {codeAdvice} from '@/data/lessons/liveCoach';
 import {playCompileStart,playError,playTestResults} from '@/lib/audio';
+import {execute,usesWasm,type RunError,type Runtime} from '@/lib/codeRunner';
+import {explainError,parseDiagnostics,splitRunError,type Diagnostic} from '@/lib/diagnostics';
+import {useGameStore} from '@/store/useGameStore';
+import Coach from './Coach';
+import {passed,scoreText,TestResults,type CaseResult} from './TestResults';
 import type {CodingInitialFile} from './types';
 
 const SITE_TIMEOUT_MS=8000;
@@ -110,10 +119,10 @@ const soundOn=()=>useGameStore.getState().soundEnabled;
 /** Lines that makeProgram puts above the learner's code. */
 const linesAbove=(lang:Runtime)=>lang==='cpp'||lang==='go'?2:0;
 
-interface CaseResult{label:string;expected:string;actual?:string;ms?:number}
 interface Report{cases:CaseResult[];stdout:string;error?:{message:string;hint:string;raw:string;at?:Diagnostic;noLine?:string}}
 type Case={label:string;expected:number};
-const passed=(c:CaseResult)=>c.actual===c.expected;
+/** The calls this file is checked with, or undefined when it is judged by its output or not at all. */
+export const casesOf=(file:CodingInitialFile):Case[]|undefined=>file.runCases??file.test?.('').map(({label,expected})=>({label,expected}));
 
 /** Splits marked output into results and the learner's own output. The worker wrote a time after every mark. */
 function readResults(text:string,mark:string,cases:Case[]):Pick<Report,'cases'|'stdout'>{
@@ -131,21 +140,40 @@ function readResults(text:string,mark:string,cases:Case[]):Pick<Report,'cases'|'
  }
  return {cases:results,stdout:stdout+text.slice(from)};
 }
-const duration=(ms:number)=>ms<0.1?'<0.1 ms':ms<10?ms.toFixed(1)+' ms':Math.round(ms)+' ms';
+const durationText=(state:RunState)=>state.phase==='finished'?' · '+state.ms+' ms':'';
 
-export interface RunLabHandle{run:()=>void}
+type Tab='tests'|'output'|'preview'|'guide';
+const MIN_HEIGHT=120;
+const MAX_HEIGHT=560;
+const HEIGHT=240;
+/** The part of the workbench the results may take. */
+const SHARE=0.6;
+export interface RunLabHandle{
+ run:()=>void;
+ /** The first call that failed in the last run, for the debugger. */
+ failing:()=>string|undefined;
+ close:()=>void;
+}
 interface RunLabProps{
  file:CodingInitialFile;
  code:string;
  pass:()=>void;
+ /** Where the run button goes: the toolbar above the editor. */
+ slot:HTMLElement|null;
  /** Run errors to underline. Empty when a run starts or succeeds. */
  onDiagnostics:(items:Diagnostic[])=>void;
  onJump:(item:Diagnostic)=>void;
+ /** Height of the whole workbench. */
+ room:number;
+ /** The panel height the learner chose, or null. */
+ height:number|null;
+ onHeight:(height:number)=>void;
  ref?:React.Ref<RunLabHandle>;
 }
-export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabProps){
+export default function RunLab({file,code,pass,slot,onDiagnostics,onJump,room,height,onHeight,ref}:RunLabProps){
  const [message,setMessage]=useState('Write your program, then run it to see results.');
  const [solved,setSolved]=useState(false);
+ const [siteError,setSiteError]=useState('');
  useEffect(()=>{setSolved(false)},[code]);
  const [runState,setRunState]=useState<RunState>(IDLE);
  const busy=runState.phase==='running';
@@ -156,6 +184,12 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
  const [report,setReport]=useState<Report>();
  const [reported,setReported]=useState('');
  const [open,setOpen]=useState(false);
+ const cases=useMemo(()=>casesOf(file),[file]);
+ const checked=!website&&(Boolean(cases)||file.output!==undefined);
+ const [tab,setTab]=useState<Tab>(website?'preview':checked?'tests':'output');
+ const [bar,{height:barHeight}]=useSize<HTMLDivElement>();
+ const most=room?Math.max(0,Math.min(MAX_HEIGHT,Math.floor(room*SHARE-barHeight))):MAX_HEIGHT;
+ const shown=Math.min(most,height??HEIGHT);
  const complete=()=>{setSolved(true);pass()};
  const finish=(start:number)=>setRunState({phase:'finished',ms:Math.round(performance.now()-start)});
 
@@ -181,7 +215,9 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
   const timer=setTimeout(()=>{
    show(undefined);
    setRunState({phase:'failed'});
-   setMessage('The page did not finish loading. Check for an endless loop or an unclosed tag.');
+   const problem='The page did not finish loading. Check for an endless loop or an unclosed tag.';
+   setMessage(problem);
+   setSiteError(problem);
   },SITE_TIMEOUT_MS);
   return ()=>clearTimeout(timer);
  },[website,busy,preview]);
@@ -190,7 +226,7 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
    if(!preview?.check||preview.source!==code||e.source!==frame.current?.contentWindow||e.data?.kind!=='site-check')return;
    finish(preview.id);
    playTestResults(soundOn(),e.data.passed?1:0,1);
-   if(e.data.passed){setMessage('Browser checks passed');complete()}else setMessage(String(e.data.error));
+   if(e.data.passed){setMessage('Browser checks passed');complete()}else{setMessage(String(e.data.error));setSiteError(String(e.data.error).replace(/^Error: /,''))}
   };
   window.addEventListener('message',receive);
   return ()=>window.removeEventListener('message',receive);
@@ -209,7 +245,9 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
    playCompileStart(soundOn());
    onDiagnostics([]);
    setReport(undefined);
+   if(website){setTab('preview');setOpen(true)}
    setReported(code);
+   setSiteError('');
    setRunState({phase:'running',wasm:!website&&usesWasm(file.language as Runtime)});
    if(website){
     const checking=check&&file.site!==undefined;
@@ -217,7 +255,6 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
     setMessage(checking?'Checking your page…':'Loading preview…');
     return;
    }
-   const cases:Case[]|undefined=file.runCases??file.test?.('').map(({label,expected})=>({label,expected}));
    const ctrl=new AbortController();job.current=ctrl;setMessage('Running…');
    const lang=file.language as Runtime;
    const mark=cases?'kc'+crypto.getRandomValues(new Uint32Array(2)).join('x')+':':'';
@@ -228,10 +265,11 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
     if(job.current!==ctrl)return;
     finish(start);
     setOpen(true);
+    setTab(checked?'tests':'output');
     if(!cases){
       if(file.output===undefined){setReport({cases:[],stdout:text});setMessage(text||'No output.');return}
       const row={label:'Program output',expected:file.output,actual:text.trim()};
-      setReport({cases:[row],stdout:''});
+      setReport({cases:[row],stdout:text});
       playTestResults(soundOn(),passed(row)?1:0,1);
       if(passed(row)){setMessage('Output matched');complete()}
       else setMessage('Your output\n'+(text||'(empty)')+'\nExpected\n'+file.output);
@@ -255,73 +293,91 @@ export default function RunLab({file,code,pass,onDiagnostics,onJump,ref}:RunLabP
      const inTest=!at&&program!==code&&parseDiagnostics(lang,raw,program).length>0;
      setRunState({phase:'failed'});
      setOpen(true);
+     setTab(checked?'tests':'output');
      setReport({...(cases?readResults(stdout,mark,cases):{cases:[],stdout}),error:{message:at?.message??reason,hint:at?.hint??hint,raw:cases?raw.replace(new RegExp(mark+'[\\d.]*\\|?','g'),''):raw,at,noLine:inTest?'This happened when a test called your function, not on a line of your code.':undefined}});
      if(at)onDiagnostics([at]);
      setMessage((at?'Line '+at.line+' · ':'')+(at?.message??reason)+(hint?'\n'+(at?.hint??hint):''));
    }
    if(job.current===ctrl)job.current=null;
  };
- useImperativeHandle(ref,()=>({run:()=>{run(!website||file.site!==undefined)}}));
- const stale=report&&reported!==code;
- const score=report?.cases.filter(passed).length??0;
- const caseCount=report?.cases.length??0;
- return <div className="shrink-0 bg-slate-900 border-b border-white/10 p-2 flex flex-wrap items-start gap-2">
-  <Coach file={file} code={code}/>
-  <button
+ useImperativeHandle(ref,()=>({run:()=>{run(!website||file.site!==undefined)},failing:()=>report?.cases.find(c=>!passed(c))?.label,close:()=>setOpen(false)}));
+ const stale=(website?runState.phase==='finished'||runState.phase==='failed':Boolean(report))&&reported!==code;
+ const good=report&&!report.error&&report.cases.every(passed);
+ const summary=busy||!report?message.split('\n')[0].replace(/^Error: /,''):
+  report.error&&!report.cases.some(c=>c.actual!==undefined)?'The program stopped with an error.':
+  report.cases.length?scoreText(report.cases):'Finished.';
+ const tone=busy||runState.phase==='idle'||runState.phase==='stopped'||website&&stale?'plain':website?siteError?'bad':'ok':good?'ok':'bad';
+ const Mark=busy?LoaderCircle:{plain:FlaskConical,ok:CircleCheck,bad:CircleX}[tone];
+ const printed=report?.stdout.trimEnd()??'';
+ const controls='run-panel';
+ const tabs:SegmentedItem<Tab>[]=[
+  ...(website?[{id:'preview' as const,label:'Preview',icon:<Eye aria-hidden/>,controls}]:[]),
+  ...(checked?[{id:'tests' as const,label:'Tests',icon:<FlaskConical aria-hidden/>,controls}]:[]),
+  ...(website?[]:[{id:'output' as const,label:<>Console output{printed&&<span className="ui-num text-xs text-ink-3">{printed.split('\n').length}</span>}</>,icon:<Terminal aria-hidden/>,controls}]),
+  {id:'guide',label:'How it works',icon:<BookOpen aria-hidden/>,controls},
+ ];
+ const openTab=(id:Tab)=>{setTab(id);setOpen(true)};
+ const label=busy?'Stop':website?file.site===undefined?'Preview':'Check website':checked?'Run & Test':'Run code';
+ const error=report?.error&&<ErrorPanel message={report.error.message} hint={report.error.hint} raw={report.error.raw} line={stale?undefined:report.error.at?.line} column={report.error.at?.column} noLine={stale&&report.error.at?CODE_CHANGED:report.error.noLine} onJump={()=>{
+  // On a phone the open list leaves the editor only a few lines.
+  if(window.innerWidth<768)setOpen(false);
+  onJump(report.error!.at!);
+ }}/>;
+ return <>
+  {slot&&createPortal(<Button
    data-guide="run"
-   className="kc-run-lesson inline-flex items-center gap-1.5"
-   style={busy?{background:'#e11d48',color:'#fff',boxShadow:'0 4px #881337'}:undefined}
-   title={busy?'Stop':'Ctrl + Enter or F5'}
+   data-tip={busy?'Stop':'Ctrl + Enter or F5'}
+   data-side="end"
+   variant={busy?'danger':solved?'secondary':'primary'}
+   size="sm"
+   className="relative min-h-[34px] max-sm:min-h-10 @max-xl:w-10 @max-xl:px-0"
+   icon={busy?<Square className="fill-current" aria-hidden/>:<Play className="fill-current" aria-hidden/>}
    onClick={()=>busy?stop('Stopped.'):run(!website||file.site!==undefined)}
   >
-   {busy?<Square className="w-3.5 h-3.5 fill-current"/>:!solved&&<Play className="w-3.5 h-3.5 fill-current"/>}
-   {busy?'Stop':solved?'Passed':website?file.site===undefined?'Preview':'Check website':'Run code'}
-  </button>
-  <RunStatusPill state={runState}/>
-  {website&&file.site!==undefined&&<button className="studio-tool" disabled={busy} onClick={()=>run(false)}>Preview</button>}
-  <button className="studio-tool" disabled={!code} onClick={()=>{
-    const a=document.createElement('a');a.download=file.filename;
-    a.href=URL.createObjectURL(new Blob([code],{type:website?'text/html':'text/plain'}));
-    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
-  }}>Download</button>
-  <p role="status" className="text-xs text-teal-100 whitespace-pre-wrap break-words flex-1 max-h-28 overflow-auto self-center" style={{minWidth:'min(100%,14rem)'}}>{report?.error?'The program stopped with an error.':report?caseCount?score+' / '+caseCount+' passed':'Finished.':message}</p>
-  {report&&<div data-test-explorer="" className="w-full rounded-lg border border-white/10 bg-slate-950 text-xs">
-   <button type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)} className="w-full flex items-center gap-2 px-3 py-2 text-left font-semibold text-slate-100">
-    <ChevronDown aria-hidden="true" className={'w-4 h-4 shrink-0 '+(open?'':'-rotate-90')}/>
-    {caseCount?'Tests · '+score+' / '+caseCount+' passed':'Results'}
-    {stale&&<span className="ml-auto font-normal text-amber-200">Code changed since this run</span>}
-   </button>
-   {open&&<div tabIndex={0} role="group" aria-label="Run results" className="max-h-[30vh] overflow-auto px-3 pb-3 space-y-2">
-    {report.error&&<ErrorPanel message={report.error.message} hint={report.error.hint} raw={report.error.raw} line={stale?undefined:report.error.at?.line} noLine={stale&&report.error.at?CODE_CHANGED:report.error.noLine} onJump={()=>{
-     // On a phone the open list leaves the editor only a few lines.
-     if(window.innerWidth<768)setOpen(false);
-     onJump(report.error!.at!);
-    }}/>}
-    {caseCount>0&&<ul className="divide-y divide-white/10">
-     {report.cases.map(c=>{
-      const ok=passed(c),ran=c.actual!==undefined;
-      const Icon=ok?CircleCheck:ran?CircleX:CircleDashed;
-      return <li key={c.label} data-case={ok?'pass':ran?'fail':'not-run'} className="flex flex-wrap items-start gap-x-4 gap-y-1 py-1.5 font-mono">
-       <Icon role="img" aria-label={ok?'Passed':ran?'Failed':'Not run'} className={'w-4 h-4 mt-0.5 shrink-0 '+(ok?'text-emerald-300':ran?'text-rose-300':'text-slate-300')}/>
-       <span className="flex-1 min-w-[9rem] break-words text-slate-100">{c.label}</span>
-       <span className="min-w-0 whitespace-pre-wrap break-words text-slate-200"><span className="text-slate-400">expected </span>{c.expected}</span>
-       <span className={'min-w-0 whitespace-pre-wrap break-words '+(ok?'text-emerald-200':'text-rose-200')}><span className="text-slate-400">actual </span>{ran?c.actual||'(empty)':'no result'}</span>
-       {c.ms!==undefined&&<span className="ml-auto text-slate-300">{duration(c.ms)}</span>}
-      </li>})}
-    </ul>}
-    {(report.stdout.trim()||!caseCount&&!report.error)&&<section aria-label="Program output">
-     <h3 className="font-semibold text-slate-300 mb-1">Output</h3>
-     <pre className="whitespace-pre-wrap break-words text-teal-100">{report.stdout.trimEnd()||'(no output)'}</pre>
-    </section>}
-   </div>}
-  </div>}
-  {preview&&<div className="w-full relative">
-   <button className="studio-tool absolute top-1 right-1" onClick={()=>busy?stop('Stopped.'):show(undefined)}>Close preview</button>
-   <iframe ref={frame} onLoad={()=>{
-    if(preview.check||!busy)return;
-    finish(preview.id);
-    setMessage('Preview refreshed.');
-   }} title="Website preview" key={preview.id} sandbox="allow-scripts" className="w-full bg-white h-[26vh] resize-y" srcDoc={'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">'+preview.source+(preview.check?'<script>window.addEventListener("load",()=>('+assess.toString()+')('+file.site+'))</script>':'')}/>
-  </div>}
- </div>
+   <span className="@max-xl:sr-only">{label}</span>
+   {!busy&&<kbd aria-hidden className="text-xs opacity-75 @max-4xl:hidden">Ctrl ↵</kbd>}
+  </Button>,slot)}
+  {open&&<SplitHandle axis="y" label="Panel height" value={shown} min={Math.min(MIN_HEIGHT,most)} max={most} initial={HEIGHT} onChange={onHeight}/>}
+  <section data-test-explorer="" aria-label="Run results" className={'@container flex shrink-0 flex-col bg-surface-1 '+(open?'':'border-t border-line')}>
+   <div ref={bar} className="shrink-0">
+   <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5">
+    <SegmentedTabs label="Run panel" items={tabs} value={open?tab:'' as Tab} onChange={openTab} className="max-sm:w-full"/>
+    <p role="status" className="flex min-w-0 flex-1 basis-40 items-center gap-2 text-[13px] font-medium text-ink">
+     <Mark aria-hidden className={'size-4 shrink-0 '+(busy?'animate-spin text-warn':{plain:'text-ink-3',ok:'text-ok',bad:'text-bad'}[tone])}/>
+     <span className="min-w-0 truncate tabular-nums" title={summary}>{summary}{report&&report.cases.length>0&&<span className="text-ink-3">{durationText(runState)}</span>}</span>
+    </p>
+    {stale&&<Badge tone="warn">Code changed since this run</Badge>}
+    {(busy||!report?.cases.length)&&runState.phase!=='idle'&&!siteError&&<RunStatusPill state={runState} className="@max-lg:hidden"/>}
+    {website&&file.site!==undefined&&<Button size="sm" disabled={busy} onClick={()=>run(false)}>Preview only</Button>}
+    <IconButton label={'Download '+file.filename} side="end" disabled={!code} onClick={()=>{
+     const a=document.createElement('a');a.download=file.filename;
+     a.href=URL.createObjectURL(new Blob([code],{type:website?'text/html':'text/plain'}));
+     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    }}><Download aria-hidden/></IconButton>
+    <IconButton label={open?'Close panel':'Open panel'} side="end" aria-expanded={open} aria-controls="run-panel" className="aria-expanded:border-transparent aria-expanded:bg-transparent aria-expanded:text-ink-2" onClick={()=>setOpen(v=>!v)}>
+     <ChevronDown aria-hidden className={open?'':'rotate-180'}/>
+    </IconButton>
+   </div>
+   </div>
+   <div id="run-panel" role="tabpanel" hidden={!open} tabIndex={0} aria-label={{tests:'Tests',output:'Console output',preview:'Preview',guide:'How it works'}[tab]} className="min-h-0 overflow-auto border-t border-line-subtle bg-canvas" style={{height:shown}}>
+    {tab==='tests'&&(report?<div className="space-y-2 p-2">{error}{report.cases.length>0&&<TestResults key={runState.phase==='finished'?runState.ms:0} cases={report.cases}/>}</div>:
+     <EmptyState icon={<FlaskConical aria-hidden/>} title={busy?'Running the tests':'No test results yet'}>{cases?'Every call the tests make shows up here with its expected and actual value.':'Your output is compared with the target output here.'}</EmptyState>)}
+    {tab==='output'&&(report?<div className="space-y-2 p-3">
+     {!checked&&error}
+     {(printed||!report.error)&&<pre aria-label="Program output" className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-ink">{printed||<span className="text-ink-3">(no output)</span>}</pre>}
+     {checked&&!printed&&<p className="text-[13px] text-ink-3">Your own print lines show up here, apart from the tests.</p>}
+    </div>:<EmptyState icon={<Terminal aria-hidden/>} title={busy?'Running':'No output yet'}>What your program prints shows up here.</EmptyState>)}
+    {tab==='guide'&&<Coach file={file} code={code}/>}
+    {website&&<div className={'h-full flex-col '+(tab==='preview'?'flex':'hidden')}>
+     {siteError&&<StatusCard tone={stale?'neutral':'bad'} icon={<CircleX aria-hidden/>} className="m-2">{siteError}</StatusCard>}
+     {preview?<iframe ref={frame} onLoad={()=>{
+      if(preview.check||!busy)return;
+      finish(preview.id);
+      setMessage('Preview refreshed.');
+     }} title="Website preview" key={preview.id} sandbox="allow-scripts" className="min-h-0 w-full flex-1 bg-white" srcDoc={'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">'+preview.source+(preview.check?'<script>window.addEventListener("load",()=>('+assess.toString()+')('+file.site+'))</script>':'')}/>:
+      !siteError&&<EmptyState icon={<Eye aria-hidden/>} title="No preview yet">Your page opens here when you run it.</EmptyState>}
+    </div>}
+   </div>
+  </section>
+ </>
 }

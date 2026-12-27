@@ -44,8 +44,15 @@ import {
   Terminal,
   Trash2,
   Undo2,
+  X,
   XCircle,
 } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
+import { IconButton } from '@/components/ui/IconButton';
+import { Meter } from '@/components/ui/Progress';
+import { getTrackMeta } from '@/data/lessons';
 import { BlueprintNode } from './BlueprintNode';
 import { CommentNode } from './CommentNode';
 import { createBlueprintNode, variableNode, NODE_CATALOG } from './nodeCatalog';
@@ -111,7 +118,7 @@ import { useWorkspaceAccess } from '@/lib/creations';
 const BlueprintPieViewport = dynamic(() => import('./BlueprintPieViewport'), {
   ssr: false,
   loading: () => (
-    <div className="grid h-full place-items-center bg-[#0a0f1c] text-xs text-slate-300">Opening the 3D view...</div>
+    <div className="grid h-full place-items-center bg-well text-[13px] text-ink-3">Opening the 3D view...</div>
   ),
 });
 
@@ -120,6 +127,7 @@ const GAME_TITLE = 'My KeyCraft game';
 const FILE_TYPES = ['.json', '.kcblueprint', '.t3d', '.txt'];
 const MAX_FILE_BYTES = 4_000_000;
 /** Below this width the 3D view opens under the graph instead of beside it. */
+const ACCENT = getTrackMeta('blueprints').accentHex;
 const SIDE_DOCK_WIDTH = 820;
 
 type SandboxDialog =
@@ -231,6 +239,7 @@ function BlueprintCanvasInner({
   const [searchQuery, setSearchQuery] = useState('');
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const flowRef = useRef<HTMLDivElement>(null);
   const heldKeyRef = useRef<string | null>(null);
   const resume=useRef<(()=>void)|null>(null),step=useRef(false),runId=useRef(0);
   const [paused,pause]=useState(false),[watch,setWatch]=useState('Ready'),[wire,setWire]=useState('');
@@ -825,7 +834,7 @@ function BlueprintCanvasInner({
     let tries = 0;
     const attempt = () => {
       const { width, height } = flowStore.getState();
-      const canvas = containerRef.current;
+      const canvas = flowRef.current;
       const ready =
         width === canvas?.clientWidth &&
         height === canvas?.clientHeight &&
@@ -834,10 +843,9 @@ function BlueprintCanvasInner({
         setTimeout(attempt, 40);
         return;
       }
-      // Keep clear of the toolbar, which wraps to two rows on a narrow canvas, and of the bottom row.
-      const top = width < 960 ? '108px' : '64px';
+      // Keep clear of the bottom row.
       void fitView({
-        padding: { top, bottom: '64px', left: '32px', right: '32px' },
+        padding: { top: '32px', bottom: '64px', left: '32px', right: '32px' },
         maxZoom: 1.2,
         duration: reducedMotion ? 0 : 250,
       });
@@ -988,11 +996,12 @@ function BlueprintCanvasInner({
   return (
     <div
       ref={shellRef}
-      className={`graph-room relative flex w-full h-full bg-[#111521] select-none ${pie?.dock === 'bottom' ? 'flex-col' : ''}`}
+      style={{ '--accent': ACCENT } as React.CSSProperties}
+      className={`graph-room relative flex h-full w-full select-none ${pie?.dock === 'bottom' ? 'flex-col' : ''}`}
     >
     <div
       ref={containerRef}
-      className="relative min-h-0 min-w-0 flex-1"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col [container-type:inline-size]"
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return;
         // Without this the browser would leave the page to show the file.
@@ -1011,84 +1020,76 @@ function BlueprintCanvasInner({
         if (file && canOpen) void openFile(file);
       }}
     >
-      {/* UE5 Blueprint Top Toolbar */}
-      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-2 pointer-events-auto max-w-full overflow-x-auto py-1 [&>*]:shrink-0 [&>*]:whitespace-nowrap">
-          <button
-            type="button"
+      <div className="work-toolbar">
+        <div>
+          <Button
+            size="sm"
+            data-compiled={compiled}
+            icon={compiled ? <CheckCircle2 className="text-ok" aria-hidden /> : <Hammer className="text-warn" aria-hidden />}
+            title={compiled ? 'Compiled' : 'Check the graph for mistakes'}
             onClick={(e) => {
               blurOnClick(e);
               handleCompile();
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
-              compiled
-                ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
-                : 'liquid-glass-strong text-amber-200 border-amber-400/45 hover:bg-amber-500/20'
-            }`}
           >
-            {compiled ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <Hammer className="w-3.5 h-3.5 text-amber-400" />
-            )}
             Compile
-          </button>
+          </Button>
 
           {!isPlaying ? graded && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant={testResults?.length && testResults.every((r) => r.passed) ? 'secondary' : 'primary'}
+              data-guide="play"
+              icon={<Play aria-hidden />}
               onClick={(e) => {
                 blurOnClick(e);
                 handlePlay();
               }}
-              data-guide="play" className="duo-btn duo-btn-emerald px-3.5 py-1.5 text-xs rounded-xl"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
               Play
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="danger"
+              icon={<Square aria-hidden />}
               onClick={(e) => {
                 blurOnClick(e);
                 handleStop();
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold flex items-center gap-1.5 transition"
             >
-              <Square className="w-3 h-3 fill-current" />
               Stop
-            </button>
+            </Button>
           )}
 
-          <button
-            type="button"
+          <Button
+            size="sm"
+            data-guide="test"
+            icon={<FlaskConical aria-hidden />}
             onClick={(e) => {
               blurOnClick(e);
               handlePlay();
             }}
-            data-guide="test" className="duo-btn duo-btn-cyan px-3 py-1.5 text-xs rounded-xl"
           >
-            <FlaskConical className="w-3.5 h-3.5" />
             Test &amp; Check
-          </button>
+          </Button>
 
           {canPlay3d && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant={graded ? 'secondary' : 'primary'}
+              icon={<Box aria-hidden />}
               disabled={isPlaying}
               title={graded ? 'Try the graph in a live 3D view. This does not check the lesson.' : 'Run the graph in a live 3D view'}
               onClick={playIn3d}
-              className={graded
-                ? 'liquid-glass-strong px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/20 flex items-center gap-1.5 transition disabled:opacity-50'
-                : 'duo-btn duo-btn-emerald px-3.5 py-1.5 text-xs rounded-xl disabled:opacity-50'}
             >
-              <Box className="w-3.5 h-3.5" />
               Play in 3D
-            </button>
+            </Button>
           )}
-
-          <button
-            type="button"
+          <span className="ui-divider" aria-hidden />
+          <Button
+            size="sm"
+            icon={<Plus aria-hidden />}
             onClick={(e) => {
               blurOnClick(e);
               playMenuOpen(soundEnabled);
@@ -1100,66 +1101,44 @@ function BlueprintCanvasInner({
                 flowPos: { x: 340 + (existingCount - 1) * 40, y: 135 + ((existingCount - 1) % 3) * 45 },
               });
             }}
-            className="liquid-glass-strong px-3 py-1.5 rounded-xl text-xs font-bold text-cyan-200 border-cyan-400/40 hover:bg-cyan-500/20 flex items-center gap-1 transition"
           >
-            <Plus className="w-3.5 h-3.5" />
             Add Node
-          </button>
+          </Button>
         </div>
 
-        <div className="flex items-center gap-1.5 pointer-events-auto max-w-full overflow-x-auto py-1 [&>*]:shrink-0 [&>*]:whitespace-nowrap">
-          <button
-            type="button"
-            className="studio-tool disabled:opacity-40"
-            aria-label="Undo"
-            title={`Undo (${shortcutKey}+Z)`}
-            disabled={historyLocked || historyDepth.undo === 0}
-            onClick={() => travelHistory('undo')}
-          >
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            className="studio-tool disabled:opacity-40"
-            aria-label="Redo"
-            title={`Redo (${shortcutKey}+Shift+Z)`}
-            disabled={historyLocked || historyDepth.redo === 0}
-            onClick={() => travelHistory('redo')}
-          >
-            <Redo2 className="w-4 h-4" />
-          </button>
-          <button
+        <div>
+          <IconButton label="Undo" shortcut={`${shortcutKey}+Z`} disabled={historyLocked || historyDepth.undo === 0} onClick={() => travelHistory('undo')}><Undo2 aria-hidden /></IconButton>
+          <IconButton label="Redo" shortcut={`${shortcutKey}+Shift+Z`} disabled={historyLocked || historyDepth.redo === 0} onClick={() => travelHistory('redo')}><Redo2 aria-hidden /></IconButton>
+          <span className="ui-divider" aria-hidden />
+          <Button
             ref={fileButtonRef}
-            type="button"
-            className="studio-tool flex items-center gap-1.5"
+            size="sm"
+            variant="ghost"
+            icon={<FileText aria-hidden />}
             aria-expanded={fileMenuOpen}
             aria-controls="blueprint-file-menu"
             onClick={() => setFileMenuOpen((open) => !open)}
           >
-            <FileText className="w-4 h-4" /> File <ChevronDown className="w-3 h-3" />
-          </button>
-          {execMs !== null && (
-            <span className="hidden sm:inline px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-mono text-emerald-200">
-              {execMs} ms
-            </span>
-          )}
-          <button type="button" className="studio-tool" aria-label="Find node" title="Find node" aria-pressed={navigatorOpen} onClick={()=>setNavigatorOpen(v=>!v)}><Search className="w-4 h-4" /></button>
-          <button type="button" className="studio-tool" aria-label="Frame all" title="Frame all nodes" onClick={frameSoon}><Scan className="w-4 h-4" /></button>
-          <button
-            type="button"
+            File <ChevronDown aria-hidden />
+          </Button>
+          <IconButton label="Find node" aria-pressed={navigatorOpen} onClick={()=>setNavigatorOpen(v=>!v)}><Search aria-hidden /></IconButton>
+          <IconButton label="Frame all" onClick={frameSoon}><Scan aria-hidden /></IconButton>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Terminal aria-hidden />}
+            aria-pressed={logOpen}
             onClick={(e) => {
               blurOnClick(e);
               setLogOpen((v) => !v);
             }}
-            className="liquid-glass px-2.5 py-1.5 rounded-lg text-xs font-semibold text-cyan-200 flex items-center gap-1.5 hover:bg-white/10 transition"
           >
-            <Terminal className="w-3.5 h-3.5" />
-            Output Log ({logs.length})
-          </button>
-          <button
-            type="button"
-            title="Reset Blueprint Graph"
-            aria-label="Reset Blueprint Graph"
+            Output Log <span className="ui-num text-xs">({logs.length})</span>
+          </Button>
+          {execMs !== null && <Badge tone="ok" title="Time of the last run" className="ui-num hidden sm:inline-flex">{execMs} ms</Badge>}
+          <IconButton
+            label="Reset Blueprint Graph"
+            side="end"
             onClick={(e) => {
               blurOnClick(e);
               handleStop();setTestResults(null);setWatch("Ready");
@@ -1172,10 +1151,9 @@ function BlueprintCanvasInner({
               setCompiled(false);
               setLogs([]);
             }}
-            className="liquid-glass p-1.5 rounded-lg text-slate-300 hover:text-white transition"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+            <RotateCcw aria-hidden />
+          </IconButton>
         </div>
       </div>
 
@@ -1186,8 +1164,11 @@ function BlueprintCanvasInner({
           onAction={runFileAction}
           onClose={() => setFileMenuOpen(false)}
           templates={
-            <select
-              disabled={!canOpen} aria-label="Blueprint Templates"
+            <Select
+              label="Blueprint Templates"
+              size="sm"
+              className="w-full"
+              disabled={!canOpen}
               defaultValue=""
               onChange={(e) => {
                 const tpl = e.target.value;
@@ -1240,14 +1221,13 @@ function BlueprintCanvasInner({
                 frameSoon();
                 showToast('Template loaded');
               }}
-              className="studio-tool w-full bg-slate-900/90 text-slate-200 cursor-pointer disabled:opacity-50"
             >
-              <option value="">Templates...</option>
+              <option value="">Templates</option>
               {!testSpecs&&[1,12,17,25,33,44,51].map(i=><option key={i} value={"demo"+i}>{scenarios[i].lesson.unitTitle}</option>)}<option value="hello">Hello World</option>
               <option value="branch">Health Branch</option>
               <option value="jump">Jump &amp; Print</option>
               {ARENAS.slice(1).map(({ id, label }) => <option key={id} value={'arena-' + id}>3D: {label}</option>)}
-            </select>
+            </Select>
           }
         />
       )}
@@ -1271,92 +1251,87 @@ function BlueprintCanvasInner({
           onClose={() => setVariablesOpen(false)}
         />
       )}
-      {navigatorOpen && <div className="absolute top-24 right-3 w-64 max-h-[58%] overflow-auto z-30 bg-slate-950/95 rounded-xl border border-sky-300/30 shadow-xl p-3">
-        <div className="flex items-center justify-between text-xs font-bold mb-2">Event graph · {nodes.length} nodes
-          <button aria-label="Close node search" onClick={()=>setNavigatorOpen(false)}>✕</button>
+      {navigatorOpen && <div className="work-panel right-3 top-14 max-h-[58%] w-72">
+        <div className="work-panel-head"><span className="tabular-nums">Event graph · {nodes.length} nodes</span>
+          <IconButton label="Close node search" side="left" onClick={()=>setNavigatorOpen(false)}><X aria-hidden /></IconButton>
         </div>
-        <input autoFocus className="text-xs w-full p-2 bg-slate-800 rounded-lg mb-2" placeholder="Search placed nodes" value={filter}
+        <input autoFocus aria-label="Search placed nodes" className="ui-input work-field mb-2" placeholder="Search placed nodes" value={filter}
           onChange={e=>setFilter(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setNavigatorOpen(false)}}/>
         {nodes.filter(n=>String(n.data.title).toLowerCase().includes(filter.toLowerCase())).map(n=>{
           const links=edges.filter(e=>e.source===n.id||e.target===n.id).length;
-          return <button key={n.id} className="text-left w-full flex justify-between items-center gap-2 text-xs hover:bg-white/10 p-2 rounded"
+          return <button type="button" key={n.id} className="menu-item"
             onClick={()=>{
               setNodes(prev=>prev.map(item=>({...item,selected:item.id===n.id})));
               fitView({nodes:[{id:n.id}],duration:300,maxZoom:1.15,padding:0.5});
               setNavigatorOpen(false);
             }}>
             <span className="truncate">{String(n.data.title)}</span>
-            <span className={'shrink-0 text-[10px] '+(links?'text-cyan-300':'text-amber-300')}>{links?links+' links':'Isolated'}</span>
+            <span className={'shrink-0 text-xs tabular-nums '+(links?'text-ink-3':'text-warn')}>{links?links+(links===1?' link':' links'):'Isolated'}</span>
           </button>
         })}
       </div>}
-      {traceOpen && <aside className="absolute bottom-16 left-14 z-30 w-60 max-h-[50%] overflow-y-auto rounded-xl border border-cyan-300/25 bg-slate-950/95 p-3 shadow-xl">
-        <div className="flex items-center justify-between text-xs font-bold text-cyan-200">Execution trace · {trace.length}
-          <button aria-label="Close trace" onClick={()=>setTraceOpen(false)}>✕</button>
+      {traceOpen && <aside className="work-panel bottom-16 left-14 max-h-[50%] w-64">
+        <div className="work-panel-head"><span className="tabular-nums">Execution trace · {trace.length}</span>
+          <IconButton label="Close trace" side="left" onClick={()=>setTraceOpen(false)}><X aria-hidden /></IconButton>
         </div>
-        {!trace.length && <p className="mt-3 text-xs text-slate-300">Choose Test &amp; Check to trace the graph from BeginPlay.</p>}
+        {!trace.length && <p>Choose Test &amp; Check to trace the graph from BeginPlay.</p>}
         {trace.map((id,i)=>{
           const node=nodes.find(n=>n.id===id);
-          return <button key={i} disabled={!node} className="flex w-full items-center gap-2 rounded-lg p-2 text-xs text-left hover:bg-white/10 disabled:opacity-50"
+          return <button type="button" key={i} disabled={!node} className="menu-item"
             onClick={()=>fitView({nodes:[{id}],duration:250,maxZoom:1.15})}>
-            <span className="font-mono text-slate-400">{i+1}</span>
-            <span className={isPlaying && i===trace.length-1?'text-emerald-300':'text-white'}>{String(node?.data.title??'Removed node')}</span>
+            <span className="ui-micro w-5 shrink-0 text-right">{i+1}</span>
+            <span className={'min-w-0 flex-1 truncate '+(isPlaying && i===trace.length-1?'text-ok':'')}>{String(node?.data.title??'Removed node')}</span>
           </button>
         })}
       </aside>}
-      {/* Held Hotkey Banner */}
       {heldKeyDisplay && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-300/60 text-cyan-100 text-xs font-mono font-bold shadow-lg">
+        <Badge tone="accent" className="absolute left-1/2 top-16 z-30 -translate-x-1/2 px-3 py-1 shadow-2">
           Click empty grid to spawn {heldKeyDisplay} node
-        </div>
+        </Badge>
       )}
 
-      {/* Toast Feedback */}
       {toast && (
         <div
           role="status"
-          className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full text-xs font-semibold border shadow-xl ${
-            toast.tone === 'error'
-              ? 'bg-rose-950/90 border-rose-400/60 text-rose-100'
-              : 'liquid-glass-strong border-cyan-400/50 text-cyan-100'
-          }`}
+          data-tone={toast.tone === 'error' ? 'bad' : 'neutral'}
+          className="ui-status pointer-events-none absolute left-1/2 top-16 z-40 w-max max-w-[min(34rem,94%)] -translate-x-1/2 py-2 text-[13px] font-medium shadow-2"
         >
           {toast.text}
         </div>
       )}
 
-      {/* Right-Click Context-Sensitive Action Menu */}
       {contextMenu && (
         <div
           style={{
             left: Math.min(contextMenu.screenX, (containerRef.current?.clientWidth ?? 600) - 250),
             top: Math.max(8, Math.min(contextMenu.screenY, (containerRef.current?.clientHeight ?? 400) - 310)),
           }}
-          className="absolute z-30 w-60 liquid-glass-strong rounded-2xl p-2 shadow-2xl border-cyan-400/40"
+          className="ui-floating absolute z-30 w-60 p-1.5"
         >
-          <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-black/40 border border-white/10 mb-1.5">
-            <Search className="w-3.5 h-3.5 text-cyan-400" />
+          <div className="ui-field mb-1.5 w-full">
+            <Search aria-hidden />
             <input
               type="text"
               autoFocus
-              placeholder="Search Blueprint Actions..."
+              aria-label="Search Blueprint actions"
+              placeholder="Search actions"
               data-guide="search" value={searchQuery}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 if (e.key === 'Escape') setContextMenu(null);
               }}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              className="ui-input min-h-9"
             />
           </div>
           {menuPin && (
-            <p className="px-2 pb-1.5 text-[11px] text-slate-300 flex items-center gap-1.5">
+            <p className="flex items-center gap-1.5 px-2 pb-1.5 text-xs text-ink-2">
               <i className="size-2 rounded-full" style={{ background: PIN_COLORS[menuPin.pinType] }} />
               {menuPin.direction === 'out' ? 'Accepts' : 'Provides'} {menuPin.pinType}
             </p>
           )}
-          <div className="max-h-52 overflow-y-auto space-y-0.5">
-            {!filteredCatalog.length && !variableActions.length && <p className="p-3 text-xs text-slate-400">No matching actions</p>}
+          <div className="max-h-56 overflow-y-auto">
+            {!filteredCatalog.length && !variableActions.length && <p className="p-3 text-[13px] text-ink-3">No matching actions</p>}
             {filteredCatalog.map((item) => (
               <button
                 data-guide={"node-"+item.kind} key={item.kind}
@@ -1366,10 +1341,10 @@ function BlueprintCanvasInner({
                   spawnNodeAt(item.kind, contextMenu.flowPos, `spawn-${item.kind}`, menuPin);
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-100 hover:bg-cyan-500/25 transition"
+                className="menu-item"
               >
-                <span className="font-semibold"><i className="inline-block size-2 rounded-full mr-2" style={{background:{event:'#fb7185',pure:'#34d399',flow:'#c4b5fd',function:'#60a5fa'}[item.category]}}/>{item.title}</span>
-                <span className="text-[10px] font-mono text-slate-400">
+                <span><i className="inline-block size-2 rounded-full mr-2" style={{background:{event:'#fb7185',pure:'#34d399',flow:'#c4b5fd',function:'#60a5fa'}[item.category]}}/>{item.title}</span>
+                <span className="ui-micro shrink-0">
                   {item.shortcut ?? item.category}
                 </span>
               </button>
@@ -1386,16 +1361,16 @@ function BlueprintCanvasInner({
                   );
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-100 hover:bg-cyan-500/25 transition"
+                className="menu-item"
               >
-                <span className="font-semibold">
+                <span>
                   <i
                     className="inline-block size-2 rounded-full mr-2"
                     style={{ background: PIN_COLORS[type] }}
                   />
                   {setter ? 'Set' : 'Get'} {name}
                 </span>
-                <span className="text-[10px] font-mono text-slate-400">variable</span>
+                <span className="ui-micro shrink-0">variable</span>
               </button>
             ))}
           </div>
@@ -1405,148 +1380,119 @@ function BlueprintCanvasInner({
       {game&&bindings&&<Playable map={String(game.value)} bindings={bindings} close={()=>bind(null)} win={entries=>{
         bind(null);emitState(nodesRef.current,edgesRef.current,true,entries,'course-won',[],true);
       }}/>}
-      {task&&!testResults&&!contextMenu&&<aside className="absolute right-3 bottom-4 z-10 w-60 rounded-xl bg-slate-950/95 border border-slate-700 text-xs p-3">
-        <button className="w-full flex justify-between items-center font-semibold text-cyan-200" aria-expanded={showCoach} onClick={()=>setCoach(v=>!v)}>
-          <span>Graph coach</span><span>{showCoach?'Hide':'Show'}</span>
+      {task&&!testResults&&!contextMenu&&<aside className="work-panel bottom-4 right-3 z-10 w-64 py-1.5">
+        <button type="button" className="flex min-h-9 w-full items-center justify-between font-semibold text-ink" aria-expanded={showCoach} onClick={()=>setCoach(v=>!v)}>
+          <span>Graph coach</span><span className="text-xs font-medium text-ink-3">{showCoach?'Hide':'Show'}</span>
         </button>
-        {showCoach&&<div className="mt-2 text-slate-200 space-y-1">
+        {showCoach&&<div className="space-y-1.5 pb-1.5">
           {!nodes.length?<p>Right-click the grid and add Event BeginPlay. Connect its white output to the first action.</p>:
             !playback.length?<p>{!nodes.some(n=>n.data.kind==='event_begin_play')?'Add BeginPlay as the entry point.':!edges.length?'Add your next node and drag between matching pins.':'Play the graph to compare its execution with the brief.'}</p>:
             <>
-              <div>{cursor} of {expectedActions.length} events matched</div>
-              <progress className="w-full accent-cyan-300" max={expectedActions.length} value={cursor}/>
-              <div className="break-words">{expectedActions[cursor]?'Next · '+expectedActions[cursor]:'End of sequence'}</div>
-              {mismatch>=0&&<div className="text-amber-200 break-words">Received · {playback[cursor].message}</div>}
+              <div className="tabular-nums">{cursor} of {expectedActions.length} events matched</div>
+              <Meter label="Events matched" max={expectedActions.length} value={cursor}/>
+              <div className="break-words">{expectedActions[cursor]?'Next: '+expectedActions[cursor]:'End of sequence'}</div>
+              {mismatch>=0&&<div className="break-words text-warn">Received: {playback[cursor].message}</div>}
             </>}
         </div>}
       </aside>}
-      {/* Live Test & Check Assertions + Mini PIE Actor Preview */}
-      {map && <section className="absolute left-3 top-24 z-10 rounded-xl bg-slate-950/95 p-3 border border-cyan-300/25 pointer-events-none">
-        <div className="text-xs font-bold text-cyan-200 mb-2">Game preview · {runner.detail}</div>
+      {map && <section className="work-panel pointer-events-none left-3 top-14 z-10">
+        <div className="mb-2 font-semibold text-ink">Game preview · {runner.detail}</div>
         <div className="relative flex gap-1 pt-5">
-          <div className="absolute top-0 text-amber-300 text-lg transition-[left] duration-150" style={{left:6+Math.min(map.length-1,runner.position)*32}}>◆</div>
-          {[...map].map((t,i)=><span key={i} className={'w-7 h-7 text-center rounded font-bold '+(t==='~'?'text-red-300 bg-red-950':'bg-slate-700 border-t-2 border-cyan-400 text-cyan-200')}>
+          <div className="absolute top-0 text-warn transition-[left] duration-150" style={{left:7+Math.min(map.length-1,runner.position)*32}} aria-hidden>◆</div>
+          {[...map].map((t,i)=><span key={i} className={'ui-num grid size-7 place-items-center rounded-md text-xs font-bold '+(t==='~'?'bg-bad-soft text-bad':'bg-surface-3 text-ink')}>
             {runner.gems.has(i)?'✦':t==='F'?'⚑':t==='~'?'×':i+1}
           </span>)}
         </div>
       </section>}
       {testResults && !map && (
-        <div className="absolute top-24 right-3 z-20 max-h-[calc(100%-7rem)] w-72 max-w-[calc(100%-1.5rem)] overflow-y-auto liquid-glass-strong rounded-2xl p-3 border-cyan-400/35 shadow-2xl space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-              <FlaskConical className="w-3.5 h-3.5" />
-              Blueprint Test Check
-            </span>
-            <button
-              type="button"
+        <div className="work-panel right-3 top-14 z-20 max-h-[calc(100%-7.5rem)] w-80">
+          <div className="work-panel-head">
+            Test results
+            <Button
+              size="sm"
+              variant="ghost"
               onClick={(e) => {
                 blurOnClick(e);
                 setTestResults(null);
               }}
-              className="text-[10px] text-slate-400 hover:text-white"
             >
               Hide
-            </button>
+            </Button>
           </div>
 
-          {/* Mini PIE Actor Stage */}
-          <div className="rounded-xl bg-black/45 border border-white/10 p-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div
-                className={`w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-500 border border-white/40 transition-transform duration-300 ${
-                  actorSim.jumped ? '-translate-y-2 scale-110' : ''
-                } ${actorSim.moved ? 'translate-x-3' : ''}`}
-              />
-              <div className="text-[10px] font-mono text-slate-300 leading-tight">
-                <div className="font-bold text-white">PIE Actor</div>
-                <div>
-                  {actorSim.jumped
-                    ? 'Impulse Fired!'
-                    : actorSim.moved
-                    ? 'Teleported!'
-                    : actorSim.lastPrint
-                    ? 'Logged Output'
-                    : 'Idle'}
-                </div>
-              </div>
+          <div className="ui-inset mb-2 flex items-center gap-3 px-3 py-2">
+            <div
+              className={`size-6 rounded-md bg-accent transition-transform duration-300 ${
+                actorSim.jumped ? '-translate-y-2 scale-110' : ''
+              } ${actorSim.moved ? 'translate-x-3' : ''}`}
+            />
+            <div className="ml-2">
+              <span className="font-semibold text-ink">Actor</span>{' '}
+              {actorSim.jumped
+                ? 'jumped'
+                : actorSim.moved
+                ? 'moved'
+                : actorSim.lastPrint
+                ? 'printed a message'
+                : 'is idle'}
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <ul className="divide-y divide-line-subtle">
             {testResults.map((r) => (
-              <div
-                key={r.id}
-                className={`px-2.5 py-1.5 rounded-xl border text-[11px] flex items-start gap-2 ${
-                  r.passed
-                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
-                    : 'bg-rose-500/15 border-rose-400/45 text-rose-100'
-                }`}
-              >
+              <li key={r.id} className="flex items-start gap-2.5 py-2">
                 {r.passed ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" aria-label="Passed" />
                 ) : (
-                  <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                  <XCircle className="mt-0.5 size-4 shrink-0 text-bad" aria-label="Failed" />
                 )}
-                <div className="min-w-0">
-                  <div className="font-bold leading-tight">{r.label}</div>
-                  <div className="text-[10px] opacity-80">{r.detail}</div>
+                <div className="min-w-0 break-words">
+                  <div className="font-semibold text-ink">{r.label}</div>
+                  <div className="text-xs text-ink-2">{r.detail}</div>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 
-      {/* Collapsible UE5 Output Log Overlay */}
       {logOpen && (
-        <div className="absolute bottom-16 right-3 z-20 w-80 sm:w-96 max-w-[90%] liquid-glass-strong rounded-2xl overflow-hidden border-white/15 shadow-2xl">
-          <div className="px-3 py-1.5 bg-black/40 border-b border-white/10 flex items-center justify-between">
-            <span className="text-[11px] font-mono font-bold text-cyan-300 flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5" />
-              UE5 Output Log
-            </span>
-            <button
-              type="button"
+        <section aria-label="Output log" className="work-panel bottom-16 right-3 z-20 w-96 pb-0">
+          <div className="work-panel-head">
+            Output log
+            <IconButton
+              label="Clear log"
+              side="left"
               onClick={(e) => {
                 blurOnClick(e);
                 setLogs([]);
               }}
-              className="text-slate-400 hover:text-white transition"
-              title="Clear Log"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div><div className="p-2 bg-slate-950 text-xs text-cyan-100 break-words">Watch / Call stack · {watch}
-              {paused&&[true,false].map(single=><button key={String(single)} className="studio-tool" onClick={()=>{step.current=single;pause(false);resume.current?.();resume.current=null}}>{single?'Step Next':'Resume'}</button>)}</div>
-          <div className="p-2.5 max-h-32 overflow-y-auto font-mono text-[11px] space-y-1">
+              <Trash2 aria-hidden />
+            </IconButton>
+          </div>
+          <div className="break-words text-xs"><span className="text-ink-3">Watch:</span> <span className="font-mono">{watch}</span>
+            {paused&&<div className="mt-2 flex gap-1.5">{[true,false].map(single=><Button size="sm" key={String(single)} onClick={()=>{step.current=single;pause(false);resume.current?.();resume.current=null}}>{single?'Step next':'Resume'}</Button>)}</div>}
+          </div>
+          <div className="-mx-3 mt-2 max-h-36 space-y-1 overflow-y-auto border-t border-line-subtle bg-well px-3 py-2.5 font-mono text-xs">
             {logs.length === 0 ? (
-              <div className="text-slate-500 italic">
-                Choose Test &amp; Check to run Event BeginPlay...
-              </div>
+              <p className="font-sans text-[13px] text-ink-3">Choose Test &amp; Check to run Event BeginPlay.</p>
             ) : (
               logs.map((entry) => (
                 <div
                   key={entry.id}
-                  className={
-                    entry.type === 'print'
-                      ? 'text-cyan-200 font-semibold'
-                      : entry.type === 'warn'
-                      ? 'text-amber-300'
-                      : entry.type === 'exec'
-                      ? 'text-emerald-300'
-                      : 'text-slate-400'
-                  }
+                  className={`break-words ${{ print: 'font-semibold text-ink', warn: 'text-warn', exec: 'text-ok' }[entry.type as string] ?? 'text-ink-3'}`}
                 >
-                  <span className="text-slate-500 mr-1.5">[{entry.timestamp}]</span>
+                  <span className="mr-1.5 text-ink-3">[{entry.timestamp}]</span>
                   {entry.message}
                 </div>
               ))
             )}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* React Flow Blueprint Graph */}
+      <div ref={flowRef} className="min-h-0 flex-1">
       <ReactFlow
         nodes={nodes}
         edges={shownEdges}
@@ -1573,38 +1519,34 @@ function BlueprintCanvasInner({
         minZoom={0.25}
         deleteKeyCode={null}
       >
-        <Background
-          variant={BackgroundVariant.Lines}
-          id="minor" gap={16}
-          size={1}
-          color="rgba(148, 163, 184, 0.09)"
-        />
-        <Background id="major" variant={BackgroundVariant.Lines} gap={128} color="#394455" />
+        <Background variant={BackgroundVariant.Lines} id="minor" gap={16} size={1} color="var(--border-subtle)" style={{ opacity: 0.55 }} />
+        <Background id="major" variant={BackgroundVariant.Lines} gap={128} color="var(--border-default)" />
         <Controls position="bottom-left" />
-        <Panel position="bottom-left" className="!ml-14 flex items-center gap-1 max-w-[calc(100%-72px)] overflow-x-auto [&>*]:shrink-0 [&>*]:whitespace-nowrap">
-          <button type="button" className="studio-tool" data-guide="variables" aria-expanded={variablesOpen} aria-pressed={variablesOpen} onClick={() => { setVariablesOpen(!variablesOpen); setTraceOpen(false); setMapOpen(false); }}>Variables &amp; graph</button>
-          <button className="studio-tool" aria-pressed={snap} onClick={() => setSnap(v => !v)}>Snap</button>
-          <button className="studio-tool" aria-pressed={mapOpen} onClick={() => { setMapOpen(!mapOpen); setTraceOpen(false); setVariablesOpen(false); }}>Minimap</button>
-          <button className="studio-tool" aria-pressed={traceOpen} onClick={()=>{setTraceOpen(!traceOpen);setMapOpen(false);setVariablesOpen(false)}}>Trace</button>
-          <button className="studio-tool" disabled={isPlaying} onClick={()=>{
+        <Panel position="bottom-left" className="no-scrollbar !ml-[60px] flex max-w-[calc(100%-76px)] items-center gap-0.5 overflow-x-auto rounded-control border border-line bg-surface-1 p-[3px] shadow-2">
+          <Button size="sm" variant="ghost" data-guide="variables" aria-expanded={variablesOpen} aria-pressed={variablesOpen} onClick={() => { setVariablesOpen(!variablesOpen); setTraceOpen(false); setMapOpen(false); }}>Variables &amp; graph</Button>
+          <Button size="sm" variant="ghost" aria-pressed={snap} onClick={() => setSnap(v => !v)}>Snap</Button>
+          <Button size="sm" variant="ghost" aria-pressed={mapOpen} onClick={() => { setMapOpen(!mapOpen); setTraceOpen(false); setVariablesOpen(false); }}>Minimap</Button>
+          <Button size="sm" variant="ghost" aria-pressed={traceOpen} onClick={()=>{setTraceOpen(!traceOpen);setMapOpen(false);setVariablesOpen(false)}}>Trace</Button>
+          <Button size="sm" variant="ghost" disabled={isPlaying} onClick={()=>{
             setPriorLayout(new Map(nodes.map(n=>[n.id,n.position])));
             setNodes(arrangeGraph(nodes,edges));
             requestAnimationFrame(()=>fitView({duration:300,padding:0.3}));
-          }}>Arrange</button>
-          {priorLayout && <button className="studio-tool" onClick={()=>{
+          }}>Arrange</Button>
+          {priorLayout && <Button size="sm" variant="ghost" onClick={()=>{
             setNodes(prev=>prev.map(n=>({...n,position:priorLayout.get(n.id)??n.position})));
             setPriorLayout(null);
             requestAnimationFrame(()=>fitView({duration:300,padding:0.3}));
-          }}>Restore</button>}
-          <span className="hidden xl:inline whitespace-nowrap text-xs font-mono text-slate-300 ml-2">{nodes.length} nodes / {edges.length} links</span>
+          }}>Restore</Button>}
+          <span className="ui-micro hidden whitespace-nowrap px-2 xl:inline">{nodes.length} nodes / {edges.length} links</span>
         </Panel>
         {mapOpen && <MiniMap position="bottom-left" pannable zoomable
-          style={{marginLeft:56, marginBottom:96, width:176, height:110, background:'#101827'}}
-          maskColor="#02061799" nodeColor={node => node.selected ? '#fbbf24' :
+          style={{marginLeft:60, marginBottom:64, width:176, height:110}}
+          maskColor="color-mix(in srgb, var(--bg-canvas) 60%, transparent)" nodeColor={node => node.selected ? 'var(--accent)' :
             node.data.category === 'event' ? '#fb7185' : node.data.category === 'pure' ? '#34d399' : '#60a5fa'} />}
       </ReactFlow>
+      </div>
       {dropping && (
-        <div className="pointer-events-none absolute inset-2 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-cyan-300 bg-slate-950/80 p-4 text-center text-sm font-bold text-cyan-100">
+        <div className="drop-hint">
           {canOpen ? 'Drop to open this graph' : 'Lessons keep their own graph. Open files in the free sandbox.'}
         </div>
       )}
@@ -1615,8 +1557,8 @@ function BlueprintCanvasInner({
           pie.expanded
             ? 'absolute inset-0 z-50'
             : pie.dock === 'right'
-              ? 'w-[44%] max-w-[600px] shrink-0 border-l border-slate-700'
-              : 'h-1/2 shrink-0 border-t border-slate-700'
+              ? 'w-[44%] max-w-[600px] shrink-0 border-l border-line'
+              : 'h-1/2 shrink-0 border-t border-line'
         }
       >
         <BlueprintPieViewport

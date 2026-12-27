@@ -4,6 +4,10 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { Check, Copy, Download, ExternalLink, FolderOpen, Play, Square, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
+import { StatusCard } from '@/components/ui/Status';
+import { getTrackMeta } from '@/data/lessons';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { execute } from '@/lib/codeRunner';
 import { downloadBlob } from '@/lib/download';
@@ -47,7 +51,8 @@ function Dialog({ title, wide = false, onClose, children }: {
   const titleId = useId();
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] grid place-items-center bg-black/65 p-3"
+      className="fixed inset-0 z-[80] grid place-items-center bg-canvas/75 p-3"
+      style={{ '--accent': getTrackMeta('blueprints').accentHex } as React.CSSProperties}
       onPointerDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <div
@@ -56,17 +61,15 @@ function Dialog({ title, wide = false, onClose, children }: {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`studio-panel flex max-h-[calc(100dvh-24px)] w-full min-w-0 flex-col gap-3 bg-[#121c2e] p-4 text-sm text-slate-100 ${
+        className={`ui-floating ui-modal flex max-h-[calc(100dvh-24px)] w-full min-w-0 flex-col gap-4 p-5 text-sm text-ink-2 ${
           wide ? 'max-w-4xl' : 'max-w-lg'
         }`}
       >
         <header className="flex items-center justify-between gap-3">
-          <h2 id={titleId} className="text-base font-bold">
+          <h2 id={titleId} className="ui-title-lg">
             {title}
           </h2>
-          <button type="button" className="studio-tool !p-1.5" aria-label="Close" onClick={onClose}>
-            <X className="size-4" />
-          </button>
+          <IconButton label="Close" side="left" onClick={onClose}><X aria-hidden /></IconButton>
         </header>
         {children}
       </div>
@@ -78,13 +81,15 @@ function Dialog({ title, wide = false, onClose, children }: {
 function WarningList({ warnings }: { warnings: string[] }) {
   if (!warnings.length) return null;
   return (
-    <ul className="max-h-40 shrink-0 list-disc space-y-1 overflow-y-auto rounded-xl border border-amber-400/50 bg-amber-950/40 py-2 pl-7 pr-3 text-amber-100">
-      {[...new Set(warnings)].map((warning) => (
-        <li key={warning} className="break-words">
-          {warning}
-        </li>
-      ))}
-    </ul>
+    <StatusCard tone="warn" className="max-h-40 shrink-0 overflow-y-auto">
+      <ul className="list-disc space-y-1 pl-4">
+        {[...new Set(warnings)].map((warning) => (
+          <li key={warning} className="break-words">
+            {warning}
+          </li>
+        ))}
+      </ul>
+    </StatusCard>
   );
 }
 
@@ -99,9 +104,7 @@ export function NoticeDialog({ title, message, warnings = [], onClose }: {
     <Dialog title={title} onClose={onClose}>
       {message && <p className="break-words">{message}</p>}
       <WarningList warnings={warnings} />
-      <button type="button" data-autofocus className="duo-btn duo-btn-cyan self-end px-4 py-2 text-sm" onClick={onClose}>
-        OK
-      </button>
+      <Button variant="primary" data-autofocus className="min-h-10 self-end px-5" onClick={onClose}>OK</Button>
     </Dialog>
   );
 }
@@ -135,22 +138,18 @@ export function PasteGraphDialog({ onOpen, onClose }: {
               setText(event.target.value);
               setError(null);
             }}
-            className="h-52 min-h-24 w-full resize-y rounded-xl border border-slate-600 bg-slate-950 p-3 font-mono text-xs"
+            className="ui-input h-52 min-h-24 resize-y p-3 font-mono text-xs"
           />
         </label>
         {error && (
-          <p id={errorId} role="alert" className="break-words text-rose-200">
+          <p id={errorId} role="alert" className="break-words text-bad">
             {error}
           </p>
         )}
-        <p className="text-slate-300">This replaces the graph on the canvas. Undo brings it back.</p>
+        <p className="text-[13px] text-ink-3">This replaces the graph on the canvas. Undo brings it back.</p>
         <div className="flex justify-end gap-2">
-          <button type="button" className="studio-tool" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" disabled={!text.trim()} className="duo-btn duo-btn-cyan px-4 py-2 text-sm disabled:opacity-50">
-            <FolderOpen className="size-4" /> Open graph
-          </button>
+          <Button variant="ghost" className="min-h-10" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" className="min-h-10" disabled={!text.trim()} icon={<FolderOpen aria-hidden />}>Open graph</Button>
         </div>
       </form>
     </Dialog>
@@ -168,7 +167,7 @@ export function ManualCopyDialog({ text, onClose }: { text: string; onClose: () 
         value={text}
         aria-label="Text to copy"
         onFocus={(event) => event.currentTarget.select()}
-        className="h-60 w-full rounded-xl border border-slate-600 bg-slate-950 p-3 font-mono text-xs"
+        className="ui-input h-60 p-3 font-mono text-xs"
       />
     </Dialog>
   );
@@ -182,15 +181,14 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     return () => clearTimeout(timer);
   }, [state]);
   return (
-    <button
-      type="button"
-      className="studio-tool flex items-center gap-1.5"
+    <Button
+      size="sm"
+      icon={state === 'copied' ? <Check className="text-ok" aria-hidden /> : <Copy aria-hidden />}
       aria-label={state === 'idle' ? label : undefined}
       onClick={async () => setState((await copyText(text)) ? 'copied' : 'failed')}
     >
-      {state === 'copied' ? <Check className="size-4" /> : <Copy className="size-4" />}
       <span aria-live="polite">{{ idle: 'Copy', copied: 'Copied', failed: 'Blocked, select the text' }[state]}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -198,23 +196,23 @@ function CodeFile({ name, code }: { name: string; code: string }) {
   return (
     <section aria-label={name} className="flex min-w-0 flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-mono text-xs font-bold text-cyan-200">{name}</h3>
+        <h3 className="ui-num text-[13px] font-semibold text-ink">{name}</h3>
         <div className="flex gap-1.5">
           <CopyButton text={code} label={`Copy ${name}`} />
-          <button
-            type="button"
-            className="studio-tool flex items-center gap-1.5"
+          <Button
+            size="sm"
+            icon={<Download aria-hidden />}
             aria-label={`Download ${name}`}
             onClick={() => downloadBlob(new Blob([code], { type: 'text/plain;charset=utf-8' }), name)}
           >
-            <Download className="size-4" /> Download
-          </button>
+            Download
+          </Button>
         </div>
       </div>
       <pre
         tabIndex={0}
         aria-label={`${name} code`}
-        className="max-h-72 select-text overflow-auto rounded-xl border border-slate-600 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-100"
+        className="ui-inset max-h-72 select-text overflow-auto p-3 font-mono text-xs leading-relaxed text-ink"
       >
         {code}
       </pre>
@@ -265,31 +263,25 @@ function SimulationTab({ code, onSave }: { code: string; onSave: () => void }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-slate-300">A plain C++ program that acts out this graph in the console. It needs no Unreal Engine.</p>
+      <p>A plain C++ program that acts out this graph in the console. It needs no Unreal Engine.</p>
       <CodeFile name="KeyCraftActor.cpp" code={code} />
       <div className="flex flex-wrap items-center gap-2">
         {run.status === 'running' ? (
-          <button type="button" className="studio-tool flex items-center gap-1.5 text-rose-200" onClick={() => controller.current?.abort()}>
-            <Square className="size-3.5 fill-current" /> Stop
-          </button>
+          <Button variant="danger" className="min-h-10" icon={<Square aria-hidden />} onClick={() => controller.current?.abort()}>Stop</Button>
         ) : (
-          <button type="button" className="duo-btn duo-btn-emerald px-4 py-2 text-sm" onClick={start}>
-            <Play className="size-4 fill-current" /> Run live
-          </button>
+          <Button variant="primary" className="min-h-10" icon={<Play aria-hidden />} onClick={start}>Run live</Button>
         )}
-        <button type="button" className="studio-tool flex items-center gap-1.5" onClick={openInIde}>
-          <ExternalLink className="size-4" /> Open in KeyCraft IDE
-        </button>
+        <Button className="min-h-10" icon={<ExternalLink aria-hidden />} onClick={openInIde}>Open in KeyCraft IDE</Button>
       </div>
-      <p className="text-xs text-slate-300">
+      <p className="text-[13px] text-ink-3">
         The IDE is another page. To keep this graph,{' '}
-        <button type="button" className="font-semibold text-cyan-200 underline" onClick={onSave}>
+        <button type="button" className="font-semibold text-accent-text underline underline-offset-2" onClick={onSave}>
           save the graph file
         </button>{' '}
         first.
       </p>
       {handoffError && (
-        <p role="alert" className="text-rose-200">
+        <p role="alert" className="text-bad">
           {handoffError}
         </p>
       )}
@@ -297,15 +289,13 @@ function SimulationTab({ code, onSave }: { code: string; onSave: () => void }) {
         {run.status === 'running' && <p>Running...</p>}
         {(run.status === 'done' || run.status === 'failed') && (
           <>
-            <p className={`text-xs font-bold ${run.status === 'done' ? 'text-emerald-300' : 'text-rose-200'}`}>
+            <p className={`ui-num text-xs font-semibold ${run.status === 'done' ? 'text-ok' : 'text-bad'}`}>
               {run.status === 'done' ? 'Finished' : 'Stopped'} in {run.ms} ms
             </p>
             <pre
               tabIndex={0}
               aria-label="Program output"
-              className={`mt-1 max-h-56 select-text overflow-auto whitespace-pre-wrap break-words rounded-xl border bg-slate-950 p-3 font-mono text-xs ${
-                run.status === 'done' ? 'border-slate-600 text-cyan-100' : 'border-rose-400/60 text-rose-100'
-              }`}
+              className={`ui-inset mt-1.5 max-h-56 select-text overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs ${run.status === 'done' ? 'text-ink' : 'text-bad'}`}
             >
               {run.text || 'The program printed nothing.'}
             </pre>
@@ -333,7 +323,7 @@ export function CppDialog({ doc, onSave, onClose }: {
       <div
         role="tablist"
         aria-label="Generated code"
-        className="flex gap-1.5"
+        className="ui-tabs self-start"
         onKeyDownCapture={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
@@ -354,9 +344,7 @@ export function CppDialog({ doc, onSave, onClose }: {
             aria-selected={tab === i}
             aria-controls={`${id}-panel`}
             tabIndex={tab === i ? 0 : -1}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
-              tab === i ? 'border-cyan-300 bg-cyan-950 text-cyan-100' : 'border-slate-600 text-slate-200'
-            }`}
+            className="ui-tab"
             onClick={() => setTab(i)}
           >
             {label}

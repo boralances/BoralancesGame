@@ -249,13 +249,12 @@ export function FileNotice({ notice, onDismiss }: { notice: Notice; onDismiss: (
   return (
     <div
       role={isError ? 'alert' : 'status'}
-      className={`absolute bottom-24 left-1/2 z-20 flex w-max max-w-[min(28rem,94%)] -translate-x-1/2 items-start gap-2 rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg ${
-        isError ? 'border-rose-400/60 bg-rose-950 text-rose-100' : 'border-teal-400/50 bg-slate-950 text-teal-100'
-      }`}
+      data-tone={isError ? 'bad' : 'ok'}
+      className="ui-status absolute bottom-24 left-1/2 z-20 w-max max-w-[min(28rem,94%)] -translate-x-1/2 text-[13px] shadow-2"
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">{notice.text}</span>
-      <button type="button" className="-m-1 rounded p-1 hover:bg-white/10" aria-label="Dismiss message" onClick={onDismiss}>
-        <X className="h-3.5 w-3.5" aria-hidden />
+      <button type="button" className="-m-1 rounded-md p-1 hover:bg-surface-3" aria-label="Dismiss message" onClick={onDismiss}>
+        <X className="size-4" aria-hidden />
       </button>
     </div>
   );
@@ -263,8 +262,8 @@ export function FileNotice({ notice, onDismiss }: { notice: Notice; onDismiss: (
 
 export function DropHint({ locked }: { locked: boolean }) {
   return (
-    <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-300/70 bg-slate-950/85 p-6 text-center text-sm font-bold text-sky-100">
-      <FolderOpen className="h-6 w-6" aria-hidden />
+    <div className="drop-hint">
+      <FolderOpen className="size-6" aria-hidden />
       {locked ? LOCKED_TEXT : 'Drop a .kcscene.json to open it, or a .glb or .gltf to import it'}
     </div>
   );

@@ -15,14 +15,13 @@ const COURSES: [string, RegExp][] = [
   ['world3d', /^\/world3d/],
 ];
 
-/** Three soft lights. The theme picks their colours, and a course page tints the first one with its own. */
+/** The canvas with a soft light. The theme picks its colour, and a course page uses its own. */
 export function AmbientBackdrop() {
   const path = usePathname() ?? '/';
   const course = COURSES.find(([, match]) => match.test(path))?.[0];
   return (
     <div aria-hidden="true" data-course={course} className="kc-aurora pointer-events-none fixed inset-0 -z-10">
-      <i /><i /><i />
-      <div className="absolute inset-0 bg-studio-grid opacity-40" />
+      <i />
       <div className="absolute inset-0" style={{ backgroundImage: GRAIN, opacity: 0.024 }} />
     </div>
   );

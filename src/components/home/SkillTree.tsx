@@ -2,26 +2,26 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  ArrowUpRight, Award, Box, Code2, FlaskConical, Gauge, Hammer, Keyboard, Layers, Map as MapIcon, Play, Target, Trophy, Workflow,
-} from 'lucide-react';
-import { isBossLevel } from '@/components/world3d/questFilters';
+import { ArrowUpRight, FlaskConical, Hammer, Map as MapIcon } from 'lucide-react';
 import { LanguageLogo } from '@/components/icons/LanguageLogo';
 import Sprout from '@/components/icons/Sprout';
+import { Meter } from '@/components/ui/Progress';
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { WritingAcademyView } from '@/components/writing/WritingAcademyView';
 import { CAPSTONES } from '@/data/capstones';
 import { getCodingLessonsByLanguage, getLessonsByTrack, getStudioRank, getTrackMeta, TOTAL_LEVELS_COUNT } from '@/data/lessons';
 import { tracks as projectTracks } from '@/data/lessons/studioProjects';
 import type { Lesson } from '@/data/lessons/types';
 import { WRITING_PARTS } from '@/data/writingCurriculum';
-import { blurOnClick } from '@/hooks/useShortcutGuard';
 import { readQuery, replaceQuery } from '@/lib/urlState';
 import {
   computeAccuracy, computeAvgReactionMs, useGameStore, useHydrated, type CodingLanguage, type TrackId,
 } from '@/store/useGameStore';
 import { CodingRoadmap } from './CodingRoadmap';
+import { CourseHero } from './CourseHero';
+import { CourseSwitcher, useQuestProgress } from './CourseSwitcher';
 import { GuidedProjects } from './GuidedProjects';
-import { LessonPath } from './LessonPath';
+import { LessonPath, levelTitle } from './LessonPath';
 import { Workshops } from './Workshops';
 
 const CODING_LANGS: { id: CodingLanguage; label: string }[] = [
@@ -32,12 +32,17 @@ const CODING_LANGS: { id: CodingLanguage; label: string }[] = [
 ];
 const codingTotal = (lang: CodingLanguage) => getCodingLessonsByLanguage(lang).length + projectTracks[lang].length;
 
+const ALL_TRACKS: TrackId[] = ['blender', 'blueprints', 'coding', 'writing'];
+const CHAPTERS = WRITING_PARTS.filter((p) => p.partNumber <= 8).flatMap((p) => p.chapters);
+const PAGES = 10;
+
+type HomeTab = 'tree' | 'projects' | 'labs';
 const HOME_TABS = [
   { id: 'tree', label: 'Skill Tree', Icon: MapIcon },
   { id: 'projects', label: 'Guided Projects', Icon: Hammer },
-  { id: 'labs', label: 'Workshops & Labs', Icon: FlaskConical },
-] as const;
-type HomeTab = (typeof HOME_TABS)[number]['id'];
+  { id: 'labs', label: 'Workshops', Icon: FlaskConical },
+] as const satisfies readonly { id: HomeTab; label: string; Icon: unknown }[];
+const firstTab = (track: TrackId): HomeTab => (track === 'blender' || track === 'blueprints' ? 'projects' : 'tree');
 
 export function SkillTree() {
   const hydrated = useHydrated();
@@ -47,45 +52,21 @@ export function SkillTree() {
   const setCodingLanguage = useGameStore((s) => s.setCodingLanguage);
   const learningOrder = useGameStore((s) => s.learningOrder);
   const enabledTracks = useGameStore((s) => s.enabledTracks);
-  const xp = useGameStore((s) => s.xp);
-  const todayXp = useGameStore((s) => s.todayXp);
-  const dailyXpGoal = useGameStore((s) => s.dailyXpGoal);
-  const totalAttempts = useGameStore((s) => s.totalAttempts);
-  const correctAttempts = useGameStore((s) => s.correctAttempts);
-  const reactionTimesMs = useGameStore((s) => s.reactionTimesMs);
   const completedLessonIds = useGameStore((s) => s.completedLessonIds);
   const lessonBestScores = useGameStore((s) => s.lessonBestScores);
+  const writingPageStars = useGameStore((s) => s.writingPageStars);
+  const checkpoints = useGameStore((s) => s.codingProgress);
+  const capstoneStages = useGameStore((s) => s.capstoneStages);
+  const quest = useQuestProgress(useGameStore((s) => s.world3dStars), hydrated);
 
-  const safeTrack: TrackId = hydrated ? activeTrack : 'blender';
-  const safeCodingLang: CodingLanguage = hydrated ? codingLanguage : 'python';
-  const safeOrder: TrackId[] =
-    hydrated && learningOrder?.length
-      ? learningOrder
-      : ['blender', 'blueprints', 'coding', 'writing'];
-  const safeEnabled: TrackId[] =
-    hydrated && enabledTracks?.length
-      ? enabledTracks
-      : ['blender', 'blueprints', 'coding', 'writing'];
-  const questStars = useGameStore(s => s.world3dStars);
-  const questLevels = Array.from({length:2000},(_,i)=>i+1);
-  const questDone = hydrated ? questLevels.filter(n=>questStars[n]>0) : [];
-  const nextQuest = hydrated ? questLevels.find(n=>!questStars[n]) : 1;
-  const questScore = questDone.reduce((sum,n)=>sum+questStars[n],0);
-  const safeXp = hydrated ? xp : 0;
-  const safeTodayXp = hydrated ? todayXp : 0;
-  const safeGoal = hydrated ? dailyXpGoal : 250;
-  const safeCompleted = useMemo(
-    () => (hydrated ? completedLessonIds : []),
-    [hydrated, completedLessonIds]
-  );
-  const safeBest = hydrated ? lessonBestScores : {};
-  const accuracy = hydrated ? computeAccuracy(correctAttempts, totalAttempts) : 100;
-  const avgMs = hydrated ? computeAvgReactionMs(reactionTimesMs) : 0;
-  const rank = getStudioRank(safeXp);
-  const goalPct = Math.min(100, Math.round((safeTodayXp / Math.max(1, safeGoal)) * 100));
+  const track: TrackId = hydrated ? activeTrack : 'blender';
+  const lang: CodingLanguage = hydrated ? codingLanguage : 'python';
+  const order = hydrated && learningOrder?.length ? learningOrder : ALL_TRACKS;
+  const enabled = hydrated && enabledTracks?.length ? enabledTracks : ALL_TRACKS;
+  const writing = track === 'writing';
 
   const [selectedTab, setTab] = useState<HomeTab | null>(null);
-  const tab = selectedTab ?? (safeTrack === 'blender' || safeTrack === 'blueprints' ? 'projects' : 'tree');
+  const tab = selectedTab ?? firstTab(track);
   useEffect(() => {
     const wanted = readQuery().get('tab');
     const known = HOME_TABS.find((t) => t.id === wanted);
@@ -95,33 +76,27 @@ export function SkillTree() {
     setTab(id);
     replaceQuery({ tab: id });
   };
-  const moveTab = (e: React.KeyboardEvent) => {
-    const at = HOME_TABS.findIndex((t) => t.id === tab);
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: HOME_TABS.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const { id } = HOME_TABS[(to + HOME_TABS.length) % HOME_TABS.length];
-    openTab(id);
-    document.getElementById(`home-tab-${id}`)?.focus();
-  };
 
-  const track = getTrackMeta(safeTrack);
-  const lessons =
-    safeTrack === 'coding'
-      ? getCodingLessonsByLanguage(safeCodingLang)
-      : getLessonsByTrack(safeTrack);
+  const done = useMemo(() => new Set(hydrated ? completedLessonIds : []), [hydrated, completedLessonIds]);
+  const lessonsOf = (id: TrackId) => (id === 'coding' ? getCodingLessonsByLanguage(lang) : getLessonsByTrack(id));
+  const projectsOf = (id: TrackId) => (id === 'writing' ? [] : projectTracks[id === 'coding' ? lang : id]);
+  const lessons = lessonsOf(track);
+  const projects = projectsOf(track);
 
-  const stars = useGameStore(s => s.writingPageStars);
-  const chapters = WRITING_PARTS.filter(p => p.partNumber <= 8).flatMap(p => p.chapters);
-  const pageCount = (id: string) => Array.from({length:10}, (_,i) =>
-    hydrated && (stars?.[id + ':p' + (i+1)] ?? 0) > 0).filter(Boolean).length;
-  const writing = safeTrack === 'writing';
-  const completedPages = useMemo(() => chapters.reduce((n,c) => n + pageCount(c.id),0), [stars, hydrated]);
-  const completedIds = useMemo(() => new Set(safeCompleted), [safeCompleted]);
-  const chapter = writing && (chapters.find(c => pageCount(c.id) < 10) ?? chapters[0]);
-  const checkpoints = useGameStore((s) => s.codingProgress);
-  const capstoneStages = useGameStore((s) => s.capstoneStages);
-  const labs = safeTrack === 'writing' ? [] : projectTracks[safeTrack === 'coding' ? safeCodingLang : safeTrack];
+  const pagesDone = useMemo(() => {
+    const stars = hydrated ? writingPageStars ?? {} : {};
+    return new Map(CHAPTERS.map((c) => [c.id, Array.from({ length: PAGES }, (_, i) => stars[`${c.id}:p${i + 1}`] ?? 0).filter((n) => n > 0).length]));
+  }, [writingPageStars, hydrated]);
+  const allPagesDone = [...pagesDone.values()].reduce((sum, n) => sum + n, 0);
+
+  const courses = order.filter((id) => enabled.includes(id)).map((id) => {
+    if (id === 'writing') return { id, done: allPagesDone, total: CHAPTERS.length * PAGES };
+    const all = [...lessonsOf(id), ...projectsOf(id)];
+    return { id, done: all.filter((l) => done.has(l.id)).length, total: all.length };
+  });
+  const total = writing ? CHAPTERS.length * PAGES : lessons.length + projects.length;
+  const completed = writing ? allPagesDone : [...lessons, ...projects].filter((l) => done.has(l.id)).length;
+
   // Guided steps save under a prefixed key and studio builds under the lesson id.
   const savedStep = (l: Lesson) => {
     if (!hydrated || writing) return undefined;
@@ -129,213 +104,148 @@ export function SkillTree() {
     const saved = guided ?? checkpoints[l.id];
     return saved && { step: saved.step, of: guided || l.id.startsWith('lab-') ? l.challenges.length : 3 };
   };
-  const partial = [...lessons, ...labs].find((l) => savedStep(l) && !completedIds.has(l.id));
+  const partial = [...lessons, ...projects].find((l) => savedStep(l) && !done.has(l.id));
+  const nextProject = projects.find((p) => !done.has(p.id));
+  const passed = projects.filter((p) => done.has(p.id)).length;
+  const target = partial ?? nextProject ?? lessons.find((l) => !done.has(l.id)) ?? lessons[0];
+  const chapter = CHAPTERS.find((c) => pagesDone.get(c.id)! < PAGES) ?? CHAPTERS[0];
+
   const roadmapDone = useMemo(
-    () => new Set([...completedIds, ...CAPSTONES.filter((c) => hydrated && capstoneStages[c.id]?.length === 4).map((c) => `capstone-${c.id}`)]),
-    [completedIds, capstoneStages, hydrated]
+    () => new Set([...done, ...CAPSTONES.filter((c) => hydrated && capstoneStages[c.id]?.length === 4).map((c) => `capstone-${c.id}`)]),
+    [done, capstoneStages, hydrated]
   );
   const roadmapSaved = new Set(Object.keys(hydrated ? checkpoints : {}).map((key) => key.replace(/^legacy:/, '')));
-  const total = writing ? chapters.length * 10 : lessons.length+labs.length;
-  const completedInTrack = writing ? completedPages : [...lessons,...labs].filter((l) => safeCompleted.includes(l.id)).length;
-  const projects = labs;
-  const nextProject=projects.find(p=>!completedIds.has(p.id));
-  const passed = projects.filter((p) => completedIds.has(p.id)).length;
-  const nextLesson =
-    lessons.find((l) => !safeCompleted.includes(l.id)) ?? lessons[0];
+
+  const meta = getTrackMeta(track);
+  const action = partial
+    ? `Resume exercise ${(savedStep(partial)?.step ?? 0) + 1}`
+    : nextProject
+      ? passed ? 'Continue path' : 'Start guided path'
+      : completed === total ? 'Review course' : completed ? 'Resume course' : 'Start course';
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <div className="home-column mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-7 lg:py-8" style={{ '--accent': meta.accentHex } as React.CSSProperties}>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="welcome-note"><Sprout size={56} happy={passed>0}/><div><h2>{passed||completedPages?'Welcome back':'What would you like to learn?'}</h2><p>{safeTrack==='writing'?'Find a comfortable pace. Accuracy comes first.':nextProject?'Up next: '+nextProject.title:'Pick a project to revisit or try a new skill.'}</p></div></div>
-        <div className="flex gap-2"><Link href="/cps" className="studio-tool">CPS tester</Link>
-        <Link href="/capstone" className="studio-tool inline-flex gap-2 items-center">Capstones<ArrowUpRight size={14}/></Link></div>
+        <div className="flex items-center gap-3">
+          <Sprout size={48} happy={passed > 0} />
+          <h1 className="ui-display">{passed || completed ? 'Welcome back' : 'What would you like to learn?'}</h1>
+        </div>
+        <div className="hidden gap-4 text-sm font-semibold text-ink-2 sm:flex">
+          <Link href="/cps" className="rounded-md hover:text-ink">CPS tester</Link>
+          <Link href="/capstone" className="inline-flex items-center gap-1 rounded-md hover:text-ink">Capstones <ArrowUpRight size={14} aria-hidden /></Link>
+        </div>
       </header>
-      <nav aria-label="Courses" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        {safeOrder.filter(id => safeEnabled.includes(id)).map(id => {
-          const meta = getTrackMeta(id);
-          const Icon = {blender:Box,blueprints:Workflow,coding:Code2,writing:Keyboard}[id];
-          const list = id === 'coding' ? [...getCodingLessonsByLanguage(safeCodingLang),...projectTracks[safeCodingLang]] : [...getLessonsByTrack(id), ...(id==='writing'?[]:projectTracks[id])];
-          const done = id === 'writing' ? completedPages : list.filter(l => completedIds.has(l.id)).length;
-          const count = id === 'writing' ? chapters.length*10 : list.length;
-          return <button key={id} className="course-tile" aria-pressed={id === safeTrack}
-            style={{'--accent':meta.accentHex} as React.CSSProperties}
-            onClick={() => { setActiveTrack(id); openTab(id === "blender" || id === "blueprints" ? "projects" : "tree"); }}>
-            <div className="flex items-center justify-between">
-              <Icon size={20} color={meta.accentHex}/>
-              <span className="font-mono text-[11px] text-slate-300">{done}/{count}</span>
-            </div>
-            <div className="font-bold text-sm mt-3">{meta.shortName}</div>
-            <div className="h-1 mt-2 rounded bg-white/10"><div className="h-full rounded" style={{width:100*done/Math.max(1,count)+'%',background:meta.accentHex}}/></div>
-          </button>
-        })}
-        <Link href="/world3d" className="course-tile block" aria-label={'3D Quest, '+questDone.length+' of 2000 levels'}>
-          <div className="flex items-center justify-between gap-1"><Layers size={20} className="text-sky-300"/><span className="text-xs">{questDone.length}/2000</span></div>
-          <div className="font-bold text-sm mt-3">3D Quest</div>
-          <div className="h-1 mt-2 rounded bg-white/10"><div className="h-full bg-sky-300 rounded" style={{width:questDone.length/20+'%'}}/></div>
-        </Link>
-      </nav>
-      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-sky-300/25 bg-sky-950/40 px-4 py-3">
-        <Sprout size={46} happy={questDone.length>0}/>
-        <div className="flex-1 min-w-40"><strong>3D Quest 2K</strong>
-          <p className="text-sm text-sky-100">{questScore} stars {nextQuest ? ' / Boss at level '+questLevels.find(n=>n>=nextQuest&&isBossLevel(n)) : ' / All levels cleared'}</p>
-        </div>
-        <Link className="studio-tool" href={nextQuest?'/world3d/'+nextQuest:'/world3d'}>{nextQuest?'Play level '+nextQuest:'Review map'}</Link>
-      </section>
-      {/* Executive Studio Telemetry Strip (Mobile/Tablet only — desktop uses DuoRightRail) */}
-      <div className="hidden sm:grid sm:grid-cols-4 gap-3 xl:hidden">
-        <div className="liquid-glass rounded-2xl p-3.5 space-y-1">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1">
-            <Trophy className="w-3 h-3 text-amber-400" />
-            Academy Mastery
-          </div>
-          <div className="text-lg font-extrabold text-white">
-            {safeCompleted.length+questDone.length}{' '}
-            <span className="text-xs font-mono text-slate-400">/ {TOTAL_LEVELS_COUNT+2000}</span>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-amber-400 to-orange-400"
-              style={{
-                width: `${Math.min(100, Math.round(((safeCompleted.length+questDone.length) / (TOTAL_LEVELS_COUNT+2000)) * 100))}%`,
-              }}
-            />
-          </div>
-        </div>
 
-        <div className="liquid-glass rounded-2xl p-3.5 space-y-1">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1">
-            <Award className="w-3 h-3 text-cyan-400" />
-            Studio Rank
-          </div>
-          <div className="text-base font-extrabold text-cyan-200 truncate">{rank.title}</div>
-          <div className="text-[11px] font-mono text-slate-400">
-            {safeXp} / {rank.nextXp} XP
-          </div>
-        </div>
+      <CourseHero
+        name={meta.name}
+        tagline={meta.tagline}
+        next={writing ? 'Find a comfortable pace. Accuracy comes first.' : completed === total ? 'Pick a project to revisit or try a new skill.' : `Up next: ${levelTitle(target)}`}
+        done={completed}
+        total={total}
+        unit={writing ? 'pages' : 'levels'}
+        href={writing ? `/writing/${chapter.id}` : `/lesson/${target.id}`}
+        action={action}
+        practice={track === 'coding' ? { href: `/ide?lang=${lang}`, label: 'Open IDE' } : { href: `/sandbox/${track}`, label: 'Free practice' }}
+      />
 
-        <div className="liquid-glass rounded-2xl p-3.5 space-y-1">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1">
-            <Gauge className="w-3 h-3 text-emerald-400" />
-            Precision &amp; Speed
-          </div>
-          <div className="text-lg font-extrabold text-emerald-300">{accuracy}%</div>
-          <div className="text-[11px] font-mono text-slate-400">
-            {avgMs > 0 ? `${avgMs}ms avg reaction` : 'Ready to train'}
-          </div>
-        </div>
+      <CourseSwitcher
+        courses={courses}
+        active={track}
+        quest={quest}
+        onChoose={(id) => {
+          setActiveTrack(id);
+          openTab(firstTab(id));
+        }}
+      />
 
-        <div className="liquid-glass rounded-2xl p-3.5 space-y-1">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1">
-            <Target className="w-3 h-3 text-pink-400" />
-            Daily XP Target
-          </div>
-          <div className="text-lg font-extrabold text-white">
-            {safeTodayXp}{' '}
-            <span className="text-xs font-mono text-slate-400">/ {safeGoal} XP</span>
-          </div>
-          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400"
-              style={{ width: `${goalPct}%` }}
-            />
-          </div>
-        </div>
-      </div>
+      <StudioNumbers levels={done.size + quest.done} />
 
-      <section className="course-cover" style={{'--accent':track.accentHex} as React.CSSProperties}>
-        <svg aria-hidden="true" viewBox="0 0 240 230">
-          <g fill="none" stroke="currentColor" opacity=".4">
-            <ellipse cx="120" cy="115" rx="118" ry="53" transform="rotate(-32 120 115)" />
-            <circle cx="120" cy="115" r="100" strokeDasharray="2 6"/>
-          </g>
-          {[0,1,2].map(i => <g key={i} transform={'translate(120 '+(139-i*34)+')'} stroke="currentColor" strokeLinejoin="round">
-            <path d="M-68 0 0 36 68 0V22L0 58 -68 22Z" fill="#121829"/>
-            <path d="M-68 0 0 36V58L-68 22Z" fill="currentColor" opacity=".42"/>
-            <path d="M-68 0 0 -36 68 0 0 36Z" fill="currentColor" fillOpacity={i===2?.95:.3}/>
-          </g>)}
-        </svg>
-        <div className="relative">
-          <div className="text-xs font-bold tracking-widest uppercase" style={{color:track.accentHex}}>
-            {completedInTrack} / {total} {writing ? 'pages' : 'levels'} complete
-          </div>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight">{track.name}</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-300">{track.tagline}</p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Link href={chapter ? '/writing/'+chapter.id : '/lesson/'+(partial??nextProject??nextLesson).id}
-              className={'duo-btn px-4 py-3 text-sm '+track.btnClass}>
-              <Play size={15} fill="currentColor"/>
-              {partial?'Resume exercise '+((savedStep(partial)?.step ?? 0)+1):nextProject ? (passed?'Continue path':'Start guided path') : completedInTrack === total ? 'Review course' : completedInTrack ? 'Resume course' : 'Start course'}
-            </Link>
-            <Link href={safeTrack === 'coding' ? '/ide?lang='+safeCodingLang : '/sandbox/'+safeTrack}
-              className="duo-btn duo-btn-slate px-4 py-3 text-sm">
-              <FlaskConical size={16}/> {safeTrack === 'coding' ? 'Open IDE' : 'Free practice'}
-            </Link>
-          </div>
-        </div>
-        <div className="absolute inset-x-0 bottom-0 h-1 bg-white/10">
-          <div className="h-full" style={{width:100*completedInTrack/total+'%', background:track.accentHex}}/>
-        </div>
-      </section>
-
-      {safeTrack === 'coding' && (
-        <div role="group" aria-label="Programming language" className="liquid-glass rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-            Language
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {CODING_LANGS.map((lt) => (
-              <button
-                key={lt.id}
-                type="button"
-                aria-pressed={safeCodingLang === lt.id}
-                onClick={(e) => {
-                  blurOnClick(e);
-                  setCodingLanguage(lt.id);
-                }}
-                className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold border transition ${
-                  safeCodingLang === lt.id
-                    ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <LanguageLogo lang={lt.id}/>{lt.label} <span className="font-normal text-slate-300">{codingTotal(lt.id)}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {safeTrack === 'writing' ? (
+      {writing ? (
         <WritingAcademyView />
       ) : (
-        <>
-          <div role="tablist" aria-label="Ways to learn" className="home-tabs" onKeyDown={moveTab}>
-            {HOME_TABS.map(({ id, label, Icon }) => (
-              <button key={id} type="button" role="tab" id={`home-tab-${id}`} aria-controls="home-panel" aria-selected={tab === id}
-                tabIndex={tab === id ? 0 : -1} onClick={() => openTab(id)}>
-                <Icon size={16} aria-hidden /> {label}
-              </button>
-            ))}
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <SegmentedTabs
+              label="Ways to learn"
+              size="lg"
+              className="max-sm:w-full max-sm:[&>.ui-tab]:flex-1 max-sm:[&>.ui-tab]:px-2"
+              value={tab}
+              onChange={openTab}
+              items={HOME_TABS.map(({ id, label, Icon }) => ({ id, label, controls: 'home-panel', icon: <Icon className="max-sm:hidden" aria-hidden /> }))}
+            />
+            {track === 'coding' && (
+              <SegmentedTabs
+                kind="filter"
+                label="Programming language"
+                className="sm:ml-auto"
+                value={lang}
+                onChange={setCodingLanguage}
+                items={CODING_LANGS.map((l) => ({
+                  id: l.id,
+                  title: `${codingTotal(l.id)} lessons`,
+                  icon: <LanguageLogo lang={l.id} size={15} className="" />,
+                  label: l.label,
+                }))}
+              />
+            )}
           </div>
-          <div role="tabpanel" id="home-panel" aria-labelledby={`home-tab-${tab}`} className="space-y-5 pb-12">
-            {tab === 'projects' && <GuidedProjects key={safeTrack + safeCodingLang} projects={projects} track={safeTrack} done={completedIds} />}
-            {tab === 'labs' && <Workshops key={safeTrack + safeCodingLang} lessons={lessons} track={safeTrack} done={completedIds} />}
-            {tab === 'tree' && safeTrack === 'coding' && (
-              <CodingRoadmap key={safeCodingLang} lang={safeCodingLang} langLabel={CODING_LANGS.find((l) => l.id === safeCodingLang)!.label} done={roadmapDone} saved={roadmapSaved} />
+          <div role="tabpanel" id="home-panel" aria-label={HOME_TABS.find((t) => t.id === tab)!.label} className="space-y-5 pb-6">
+            {tab === 'projects' && <GuidedProjects key={track + lang} projects={projects} track={track} done={done} />}
+            {tab === 'labs' && <Workshops key={track + lang} lessons={lessons} track={track} done={done} />}
+            {tab === 'tree' && track === 'coding' && (
+              <CodingRoadmap key={lang} lang={lang} langLabel={CODING_LANGS.find((l) => l.id === lang)!.label} done={roadmapDone} saved={roadmapSaved} />
             )}
             {tab === 'tree' && (
-              <LevelBrowser folded={safeTrack === 'coding'} count={lessons.length}>
-                <LessonPath key={safeTrack + safeCodingLang} lessons={lessons} track={safeTrack} done={completedIds} best={safeBest}
+              <LevelBrowser folded={track === 'coding'} count={lessons.length}>
+                <LessonPath
+                  key={track + lang}
+                  lessons={lessons}
+                  track={track}
+                  done={done}
+                  best={hydrated ? lessonBestScores : {}}
                   savedSteps={(l) => {
                     const saved = savedStep(l);
                     return saved && `Resume · ${saved.step} of ${saved.of} steps done`;
-                  }} />
+                  }}
+                />
               </LevelBrowser>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
+  );
+}
+
+/** Tablets only: the right rail shows these on wide screens, and phones have them in the top bar. */
+function StudioNumbers({ levels }: { levels: number }) {
+  const hydrated = useHydrated();
+  const s = useGameStore();
+  const xp = hydrated ? s.xp : 0;
+  const today = hydrated ? s.todayXp : 0;
+  const goal = hydrated ? s.dailyXpGoal : 250;
+  const avgMs = hydrated ? computeAvgReactionMs(s.reactionTimesMs) : 0;
+  const rank = getStudioRank(xp);
+  const all = TOTAL_LEVELS_COUNT + 2000;
+  const cells = [
+    { label: 'Levels cleared', value: levels.toLocaleString('en-US'), note: `of ${all.toLocaleString('en-US')}`, part: levels / all },
+    { label: 'Studio rank', value: rank.title, note: `${xp.toLocaleString('en-US')} / ${rank.nextXp.toLocaleString('en-US')} XP`, part: xp / rank.nextXp },
+    { label: 'Accuracy', value: `${hydrated ? computeAccuracy(s.correctAttempts, s.totalAttempts) : 100}%`, note: avgMs > 0 ? `${avgMs} ms average reaction` : 'No reaction times yet' },
+    { label: 'Daily XP target', value: today.toLocaleString('en-US'), note: `of ${goal} XP`, part: today / Math.max(1, goal) },
+  ];
+  return (
+    <dl className="ui-card hidden grid-cols-4 divide-x divide-line-subtle sm:grid xl:hidden">
+      {cells.map(({ label, value, note, part }) => (
+        <div key={label} className="min-w-0 p-4">
+          <dt className="text-[13px] text-ink-2">{label}</dt>
+          <dd>
+            <span className="mt-1 block truncate text-base font-bold tabular-nums text-ink">{value}</span>
+            <span className="ui-micro mt-0.5 block">{note}</span>
+            {part !== undefined && <Meter label={label} value={Math.min(100, Math.round(part * 100))} className="mt-2.5" />}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -343,9 +253,9 @@ export function SkillTree() {
 function LevelBrowser({ folded, count, children }: { folded: boolean; count: number; children: React.ReactNode }) {
   if (!folded) return <>{children}</>;
   return (
-    <details className="studio-panel p-4">
-      <summary className="cursor-pointer text-sm font-bold text-cyan-200">Browse all {count} levels</summary>
-      <div className="mt-4">{children}</div>
+    <details className="route-fold ui-card p-2">
+      <summary>Browse all {count} levels</summary>
+      <div className="p-3 pt-4">{children}</div>
     </details>
   );
 }

@@ -7,7 +7,7 @@ export const contentType = 'image/png';
 export default function OpenGraphImage() {
   return new ImageResponse(
     (
-      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', gap: 70, padding: 90, background: '#070a14', color: 'white' }}>
+      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', gap: 70, padding: 90, background: '#080c16', color: '#f3f6fc' }}>
         <svg width="300" height="300" viewBox="0 0 32 32">
           <path d="M16 2 29 9v14l-13 7L3 23V9Z" fill="#0f766e" />
           <path d="M16 16 29 9v14l-13 7Z" fill="#134e4a" />
@@ -17,7 +17,7 @@ export default function OpenGraphImage() {
         </svg>
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div style={{ fontSize: 76, fontWeight: 700 }}>KeyCraft Studio</div>
-          <div style={{ fontSize: 34, marginTop: 22, color: '#b6c6dc', lineHeight: 1.4 }}>
+          <div style={{ fontSize: 34, marginTop: 22, color: '#c5d0e2', lineHeight: 1.4 }}>
             Learn 3D design, Unreal Blueprints, coding and touch typing by building real projects.
           </div>
         </div>

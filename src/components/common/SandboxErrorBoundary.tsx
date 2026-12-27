@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { RotateCcw, TriangleAlert } from 'lucide-react';
+import { Button, buttonClass } from '@/components/ui/Button';
 
 interface Props {
   /** What stopped, in the player's words: "Blender viewport". */
@@ -65,18 +66,16 @@ export class SandboxErrorBoundary extends React.Component<Props, State> {
         {problem === null ? (
           <React.Fragment key={nonce}>{this.props.children}</React.Fragment>
         ) : (
-          <div role="alert" className="w-full h-full min-h-64 p-6 flex flex-col items-center justify-center gap-4 text-center bg-[#0b1020]">
-            <TriangleAlert className="w-9 h-9 text-amber-300" />
+          <div role="alert" className="flex h-full min-h-64 w-full flex-col items-center justify-center gap-5 bg-canvas p-6 text-center">
+            <TriangleAlert className="size-8 text-warn" aria-hidden />
             <div>
-              <h2 className="text-lg font-bold text-white">{this.props.label} stopped</h2>
-              <p className="mt-1 max-w-md text-sm text-slate-300 break-words">{problem}</p>
+              <h2 className="ui-title">{this.props.label} stopped</h2>
+              <p className="ui-body mt-1 max-w-md break-words">{problem}</p>
             </div>
             <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" onClick={this.restart} className="duo-btn duo-btn-cyan px-4 py-2.5 text-sm">
-                <RotateCcw className="w-4 h-4" /> Restart sandbox engine
-              </button>
+              <Button variant="primary" icon={<RotateCcw />} onClick={this.restart} className="min-h-10">Restart sandbox engine</Button>
               {this.props.homeLink !== false && (
-                <a href="/" target="_top" className="duo-btn duo-btn-slate px-4 py-2.5 text-sm">Return to dashboard</a>
+                <a href="/" target="_top" className={buttonClass('secondary', 'md', 'min-h-10')}>Return to dashboard</a>
               )}
             </div>
           </div>

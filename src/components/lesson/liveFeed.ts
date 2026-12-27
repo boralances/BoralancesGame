@@ -18,7 +18,8 @@ export const currentReader=(track:string)=>channels.get(track);
 export function useReportReader(track:string){
  return useSyncExternalStore(subscribe,()=>track==='blueprints'&&channels.get('course')||channels.get(track),()=>undefined);
 }
-export function useGuide(target:string,wrong:boolean){
+/** Marks the target. `reveal` also scrolls it into view inside its panel. */
+export function useGuide(target:string,wrong:boolean,reveal:boolean){
  useEffect(()=>{
   if(!target)return;
   const selector=target.split('|').map(t=>t==='pane'?'.react-flow__pane':'[data-guide="'+CSS.escape(t)+'"]').join(',');
@@ -26,7 +27,7 @@ export function useGuide(target:string,wrong:boolean){
   const update=()=>document.querySelectorAll(selector).forEach(el=>{
    if(marked.has(el))return;
    marked.add(el);el.setAttribute('data-guided',wrong?'fix':'next');
-   if(!el.closest('.react-flow')&&!['editor','program'].includes(target)){
+   if(reveal&&!el.closest('.react-flow')&&!['editor','program'].includes(target)){
     for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){
      if(!/(scroll|auto)/.test(getComputedStyle(p).overflowY))continue;
      const r=el.getBoundingClientRect(),b=p.getBoundingClientRect();
@@ -39,5 +40,5 @@ export function useGuide(target:string,wrong:boolean){
   const observer=new MutationObserver(update);
   observer.observe(document.body,{childList:true,subtree:true});
   return ()=>{observer.disconnect();marked.forEach(el=>el.removeAttribute('data-guided'))};
- },[target,wrong]);
+ },[target,wrong,reveal]);
 }

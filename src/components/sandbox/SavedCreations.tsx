@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FolderOpen, Save, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { addCreation, readCreations, requestCreation, workspaceAccess, writeCreations, type Creation } from '@/lib/creations';
 import { useLabels } from '@/lib/i18n';
@@ -59,34 +61,43 @@ export function SavedCreations({ track, onClose }: SavedCreationsProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-[80]">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('Saved creations')} className="absolute inset-y-0 right-0 w-[min(92vw,380px)] overflow-y-auto overscroll-contain bg-[#0f1625] border-l border-white/15 p-4 space-y-4">
+    <div className="fixed inset-0 z-[80] grid place-items-center p-3">
+      <div className="absolute inset-0 bg-canvas/70" onClick={onClose} aria-hidden="true" />
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={t('Saved creations')} className="ui-floating ui-modal relative flex max-h-full w-full max-w-lg flex-col p-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-white">{t('Saved creations')}</h2>
-          <button type="button" aria-label={t('Close')} onClick={onClose} className="studio-tool size-10 flex items-center justify-center"><X className="w-4 h-4" /></button>
+          <h2 className="ui-title-lg">{t('Saved creations')}</h2>
+          <IconButton label={t('Close')} side="left" onClick={onClose}><X aria-hidden /></IconButton>
         </div>
-        <form onSubmit={save} className="flex gap-2">
+        <form onSubmit={save} className="mt-4 flex gap-2">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={60}
             aria-label={t('Name')}
             placeholder={t('Name')}
-            className="min-w-0 flex-1 rounded-xl bg-black/40 border border-white/20 px-3 py-2 text-base text-white"
+            className="ui-input flex-1"
           />
-          <button className="studio-tool inline-flex items-center gap-1.5"><Save className="w-4 h-4" /> {t('Save')}</button>
+          <Button type="submit" variant="primary" className="min-h-10" icon={<Save aria-hidden />}>{t('Save')}</Button>
         </form>
-        <p role="status" className="text-sm text-teal-200 min-h-5">{message}</p>
-        {!creations.length && <p className="text-sm text-slate-300">{t('Nothing saved yet. Name your work and save it to keep it in this browser.')}</p>}
-        <ul className="space-y-2">
+        <p role="status" className="my-2 min-h-5 text-[13px] text-ink-2 break-words">{message}</p>
+        {!creations.length && (
+          <div className="ui-empty py-6">
+            <FolderOpen aria-hidden />
+            <p className="max-w-[44ch]">{t('Nothing saved yet. Name your work and save it to keep it in this browser.')}</p>
+          </div>
+        )}
+        <ul className="-mx-1 min-h-0 divide-y divide-line-subtle overflow-y-auto overscroll-contain px-1">
           {creations.map((c) => (
-            <li key={c.id} className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
-              <div className="font-semibold text-white break-words">{c.name}</div>
-              <div className="text-xs text-slate-300">{TRACK_NAMES[c.track]} · {new Date(c.savedAt).toLocaleString(language)}</div>
-              <div className="flex gap-2">
-                <button type="button" className="studio-tool inline-flex items-center gap-1.5" onClick={() => open(c)}><FolderOpen className="w-4 h-4" /> {t('Open')}</button>
-                <button type="button" className="studio-tool inline-flex items-center gap-1.5" onClick={() => remove(c.id)}><Trash2 className="w-4 h-4" /> {t(deleting === c.id ? 'Delete for good?' : 'Delete')}</button>
+            <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+              <div className="min-w-0 flex-1 basis-48">
+                <div className="text-sm font-semibold text-ink break-words">{c.name}</div>
+                <div className="text-[13px] text-ink-3 tabular-nums">{TRACK_NAMES[c.track]} · {new Date(c.savedAt).toLocaleString(language)}</div>
+              </div>
+              <div className="flex gap-1.5">
+                <Button size="sm" icon={<FolderOpen aria-hidden />} onClick={() => open(c)}>{t('Open')}</Button>
+                <Button size="sm" variant={deleting === c.id ? 'danger' : 'ghost'} icon={<Trash2 aria-hidden />} onClick={() => remove(c.id)}>
+                  {t(deleting === c.id ? 'Delete for good?' : 'Delete')}
+                </Button>
               </div>
             </li>
           ))}

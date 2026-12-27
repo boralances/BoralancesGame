@@ -81,7 +81,7 @@ export function MapPainter({ cells, brush, nameOf, onPaint, onStroke }: MapPaint
       ref={grid}
       role="group"
       aria-label="Map tiles. Arrow keys move, Space paints."
-      className="grid grid-cols-7 rounded-lg overflow-hidden touch-none select-none cursor-crosshair"
+      className="quest-map"
       onPointerDown={(e) => {
         const index = tileAt(e);
         if (e.button !== 0 || !e.isPrimary || index === null) return;
@@ -109,10 +109,9 @@ export function MapPainter({ cells, brush, nameOf, onPaint, onStroke }: MapPaint
             // Pointer strokes are handled by the grid; this is the keyboard's click.
             if (e.detail === 0) paintOnce(i);
           }}
-          className="aspect-square border border-black/25 focus-visible:relative focus-visible:z-10"
           style={{ background: tileTop(tile) }}
         >
-          <svg viewBox="-18 -18 36 36" className="w-full h-full pointer-events-none" aria-hidden="true">
+          <svg viewBox="-18 -18 36 36" className="pointer-events-none size-full" aria-hidden="true">
             {!'.P'.includes(tile) && <TileFeature tile={tile} />}
           </svg>
         </button>

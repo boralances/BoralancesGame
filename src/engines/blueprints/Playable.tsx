@@ -1,5 +1,9 @@
 import {useReport} from "@/components/lesson/liveFeed";
 import {tip} from "@/data/lessons/liveCoach";
+import {ArrowLeft,Play} from 'lucide-react';
+import {Button} from '@/components/ui/Button';
+import {Meter} from '@/components/ui/Progress';
+import {StatusCard} from '@/components/ui/Status';
 import CourseStage from './CourseStage';
 import React,{useEffect,useState} from 'react';
 import {playCourse,courseRoute} from './runner';
@@ -28,7 +32,7 @@ export default function Playable({map:brief,bindings,close,win}:{map:string;bind
    const labels:Record<string,string>={'.':'Floor','*':'Gem','~':'Gap','#':'Wall','>':'Slide'};
    return tip(i-1,steps[i-1].body+' One layout uses '+labels[brief[j]]+' at tile '+(j+1)+'.','tile-'+j);
   }
-  if(level.won)return tip(i,'Every crystal collected. Finish your project!','finish');
+  if(level.won)return tip(i,'Every crystal collected. Finish your project.','finish');
   if(ended||level.position===map.length-1)return tip(i,level.detail+'. Undo your last move.','back',true);
   const j=level.position,dist=map.slice(j+1,j+3)==='~~'?3:map[j+1]==='~'?2:1;
   const goal=j+dist;
@@ -53,33 +57,42 @@ export default function Playable({map:brief,bindings,close,win}:{map:string;bind
    window.addEventListener('keydown',key,true);
    return ()=>window.removeEventListener('keydown',key,true);
  });
- return <div role="dialog" aria-label="Play your game" className="absolute inset-0 overflow-y-auto z-50 grid place-items-center bg-slate-950/95">
- <section className="min-w-0 w-full max-w-3xl p-5 space-y-4">
-  <header className="flex justify-between items-center text-teal-200"><strong>{editing?'Course designer':'Playtest · '+level.detail}</strong><button className="studio-tool" onClick={close}>Edit graph</button></header>
+ return <div role="dialog" aria-label="Play your game" className="absolute inset-0 z-50 overflow-y-auto bg-canvas">
+ <section className="mx-auto w-full min-w-0 max-w-3xl space-y-4 p-4 sm:p-6">
+  <header className="flex items-center justify-between gap-3">
+   <h2 className="ui-title-lg">{editing?'Course designer':'Playtest · '+level.detail}</h2>
+   <Button size="sm" variant="ghost" icon={<ArrowLeft aria-hidden/>} onClick={close}>Edit graph</Button>
+  </header>
   <CourseStage map={map} lanes={advanced?lanes:map.split('').map(()=>0)} advanced={advanced} index={level.position} lane={level.lane} jump={['runner_jump','runner_dash'].includes(log.at(-1)?.message??'')} gems={level.gems} won={level.won} variant={ice&&dash?5:ice?4:dash?3:advanced?(brief.length===8?3:brief.length===9?4:5):(brief.length-7)/2}/>
-  {editing&&<p className="text-xs text-cyan-200">{dash?'Required dash ·':'Optional graph upgrades ·'} Input Dash → Dash three tiles (D) · Input Back → Step backward (Left)</p>}
-  {editing?<div className="space-y-3">
-    <p className="text-sm">Choose each tile to cycle between ground, crystal and gap. Place {need('*')} crystals and {need('~')} gaps. {dash?'Place both gaps together. Dash across with D.':'Keep gaps apart.'} {ice&&'Place one slide pad. Landing on it moves you one tile forward.'} {advanced&&<>Place {need('#')} walls. Set lanes below. Q changes lanes before a wall or pickup.</>}</p>
-    <div className="flex gap-1">{[...map].map((t,i)=><button className="studio-tool flex-1 min-w-0" data-guide={"tile-"+i} key={i} disabled={t==='S'||t==='F'}
+  {editing?<div className="space-y-4">
+    <div className="space-y-1">
+     <p className="max-w-[68ch] text-ink-2">Choose each tile to cycle between ground, crystal and gap. Place {need('*')} crystals and {need('~')} gaps. {dash?'Place both gaps together. Dash across with D.':'Keep gaps apart.'} {ice&&'Place one slide pad. Landing on it moves you one tile forward.'} {advanced&&<>Place {need('#')} walls. Set lanes below. Q changes lanes before a wall or pickup.</>}</p>
+     <p className="text-[13px] text-ink-3">{dash?'Required dash:':'Optional graph upgrades:'} Input Dash → Dash three tiles (D) · Input Back → Step backward (Left)</p>
+    </div>
+    <div className="space-y-1.5">
+     <div className="grid auto-cols-fr grid-flow-col gap-1 sm:gap-1.5">{[...map].map((t,i)=><button type="button" data-guide={"tile-"+i} data-tile={t} key={i} disabled={t==='S'||t==='F'} className="course-pick"
       onClick={()=>setMap(map.slice(0,i)+(t==='.'?'*':t==='*'?'~':advanced&&t==='~'?'#':ice&&t==='#'?'>':'.')+map.slice(i+1))}>{t==='.'?'Floor':t==='*'?'Gem':t==='~'?'Gap':t==='#'?'Wall':t==='>'?'Slide':t}</button>)}</div>
-    {advanced&&<div className="flex gap-1">{[...map].map((t,i)=><button className="flex-1 text-xs text-teal-300" key={i} disabled={!['*','#'].includes(t)} onClick={()=>setLanes(lanes.map((l,j)=>i===j?1-l:l))}>{['*','#'].includes(t)?lanes[i]?'B':'A':'·'}</button>)}</div>}
-    {ready && <p role="status" className={par?'text-teal-200':'text-amber-200'}>{par?'Playable / Best possible run: '+par.length+' actions':'No route with these controls. Move a barrier or gem, or rewire the controls.'}</p>}
-    <button className="studio-tool mr-2" onClick={()=>{setMap(brief);setLanes(Array.from(brief,t=>t==='#'?1:0))}}>Load example layout</button>
-    <button data-guide="start" disabled={!ready||!par} className="studio-tool disabled:opacity-50" onClick={()=>edit(false)}>Start playtest</button>
+     {advanced&&<div className="grid auto-cols-fr grid-flow-col gap-1 sm:gap-1.5">{[...map].map((t,i)=><button type="button" className="ui-num min-h-8 rounded-lg text-xs font-semibold text-accent-text enabled:hover:bg-surface-2 disabled:text-ink-3" key={i} disabled={!['*','#'].includes(t)} aria-label={['*','#'].includes(t)?'Lane of tile '+(i+1)+': '+(lanes[i]?'B':'A'):'Tile '+(i+1)+' has no lane'} onClick={()=>setLanes(lanes.map((l,j)=>i===j?1-l:l))}>{['*','#'].includes(t)?lanes[i]?'B':'A':'·'}</button>)}</div>}
+    </div>
+    {ready && <StatusCard role="status" tone={par?'ok':'warn'}>{par?'Playable. Best possible run: '+par.length+' actions.':'No route with these controls. Move a barrier or gem, or rewire the controls.'}</StatusCard>}
+    <div className="flex flex-wrap gap-2">
+     <Button variant="primary" className="min-h-10" icon={<Play aria-hidden/>} data-guide="start" disabled={!ready||!par} onClick={()=>edit(false)}>Start playtest</Button>
+     <Button className="min-h-10" onClick={()=>{setMap(brief);setLanes(Array.from(brief,t=>t==='#'?1:0))}}>Load example layout</Button>
+    </div>
   </div>:<>
-  <div className="flex flex-wrap gap-2">
-   <button className="studio-tool" onClick={()=>{setLog([]);edit(true)}}>Edit tiles</button>
-   {Object.entries({ArrowRight:'Right · Step',Space:'Space · Leap',KeyE:'E · Collect',...(bindings.KeyD?{KeyD:'D · Dash'}:{}),...(bindings.ArrowLeft?{ArrowLeft:'Left · Back'}:{}),...(advanced?{KeyQ:'Q · Lane '+(level.lane?'B':'A')}: {})}).map(([key,label])=><button data-guide={key} key={key} className="studio-tool" disabled={ended} onClick={()=>action(key)}>{label}</button>)}
-   <button className="studio-tool" data-guide="back" disabled={!log.length} onClick={()=>setLog(old=>old.slice(0,-1))}>Z · Undo</button>
-   <button className="studio-tool" onClick={()=>setLog([])}>R · Restart</button>
-   {level.won&&<button className="studio-tool" data-guide="finish" onClick={()=>win(log)}>Finish project</button>}
+  <div className="flex flex-wrap gap-1.5">
+   {Object.entries({ArrowRight:['Right','Step'],Space:['Space','Leap'],KeyE:['E','Collect'],...(bindings.KeyD?{KeyD:['D','Dash']}:{}),...(bindings.ArrowLeft?{ArrowLeft:['Left','Back']}:{}),...(advanced?{KeyQ:['Q','Lane '+(level.lane?'B':'A')]}: {})}).map(([key,[cap,label]])=><Button data-guide={key} key={key} className="min-h-10" disabled={ended} onClick={()=>action(key)}><kbd className="ui-kbd">{cap}</kbd> {label}</Button>)}
+   <Button variant="ghost" className="min-h-10" data-guide="back" disabled={!log.length} onClick={()=>setLog(old=>old.slice(0,-1))}><kbd className="ui-kbd">Z</kbd> Undo</Button>
+   <Button variant="ghost" className="min-h-10" onClick={()=>setLog([])}><kbd className="ui-kbd">R</kbd> Restart</Button>
+   <Button variant="ghost" className="min-h-10" onClick={()=>{setLog([]);edit(true)}}>Edit tiles</Button>
+   {level.won&&<Button variant="primary" className="min-h-10" data-guide="finish" onClick={()=>win(log)}>Finish project</Button>}
   </div>
-  <div className="flex flex-wrap items-center gap-3 text-sm text-sky-100">
-    <progress aria-label="Course progress" max={map.length-1} value={Math.min(level.position,map.length-1)}/>
-    <strong>{level.won && log.length===par?.length?'Perfect route!':'Target: '+par?.length+' actions'}</strong>
-    {!level.won&&<button className="studio-tool" aria-pressed={hint} onClick={()=>showHint(!hint)}>{hint?'Hide route hint':'Route hint'}</button>}
-    {hint&&!level.won&&<span role="status">{route?.length?'Next: '+route[0].replace('Key','')+' / '+route.length+' remaining':'Undo a move to get back on track.'}</span>}
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <Meter label="Course progress" className="w-40" max={map.length-1} value={Math.min(level.position,map.length-1)}/>
+    <strong className="tabular-nums text-ink">{level.won && log.length===par?.length?'Perfect route':'Target: '+par?.length+' actions'}</strong>
+    {!level.won&&<Button size="sm" variant="ghost" aria-pressed={hint} onClick={()=>showHint(!hint)}>{hint?'Hide route hint':'Route hint'}</Button>}
+    {hint&&!level.won&&<span role="status" className="text-ink-2 tabular-nums">{route?.length?'Next: '+route[0].replace('Key','')+', '+route.length+' remaining':'Undo a move to get back on track.'}</span>}
   </div>
-  <p className="text-sm text-slate-200">{log.length} actions · Crystals remaining · {level.gems.size} · {log.at(-1)?.message??'Ready'}</p></>}
+  <p className="text-[13px] text-ink-3 tabular-nums">{log.length} actions · {level.gems.size} crystals remaining · {log.at(-1)?.message??'Ready'}</p></>}
  </section></div>
 }

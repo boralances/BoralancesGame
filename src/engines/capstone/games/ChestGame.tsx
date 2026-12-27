@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Group } from 'three';
 import { PlayerModel } from '../PlayerModel';
+import { Button } from '@/components/ui/Button';
 import { Floor, GameFrame, Message, Stats, useFormulaTable, type GameProps, type Phase } from '../GameFrame';
 
 const CHESTS = 5;
@@ -68,18 +69,18 @@ export default function ChestGame({ parts, effects, call, reducedMotion, onWin }
       }
     >
       <Stats items={[['Relics', `${relics} of ${GOAL}`], ['Chests opened', `${opened} of ${CHESTS}`], ['Streak', streak]]} />
-      <div className="relative h-5 max-w-md rounded-full overflow-hidden bg-slate-700" aria-hidden="true">
-        <div className="absolute inset-y-0 left-1/2 right-0 bg-teal-700" />
-        <div className="absolute inset-y-0 left-3/4 right-0 bg-amber-500" />
-        <div ref={needle} className="absolute inset-y-0 left-0 w-1 bg-white" />
+      <div className="relative h-5 max-w-md rounded-full overflow-hidden border border-line bg-well" aria-hidden="true">
+        <div className="absolute inset-y-0 left-1/2 right-0 bg-ok/40" />
+        <div className="absolute inset-y-0 left-3/4 right-0 bg-warn" />
+        <div ref={needle} className="absolute inset-y-0 left-0 w-1 bg-ink" />
       </div>
       <Message>{table ? message : 'Running your relic function…'}</Message>
       {phase !== 'playing' ? (
-        <button type="button" className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm" onClick={restart}>Play again</button>
+        <Button variant="primary" className="min-h-10" onClick={restart}>Play again</Button>
       ) : isOpen ? (
-        <button type="button" className="duo-btn duo-btn-cyan px-5 py-2.5 text-sm" onClick={() => setBurst(0)}>Next chest</button>
+        <Button variant="primary" className="min-h-10" onClick={() => setBurst(0)}>Next chest</Button>
       ) : (
-        <button type="button" disabled={!table} className="duo-btn duo-btn-gold px-5 py-2.5 text-sm" onClick={stop}>Open chest</button>
+        <Button disabled={!table} variant="primary" className="min-h-10" onClick={stop}>Open chest</Button>
       )}
     </GameFrame>
   );
