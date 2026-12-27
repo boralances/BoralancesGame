@@ -1,7 +1,7 @@
 import type { FingerId } from '@/data/writingCurriculum';
 
 export type Point = {x:number;y:number};
-export type Tip = Point & {finger:FingerId};
+export type Tip = Point & {finger:FingerId;motion?:number;side?:string;depth?:number;curl?:number;dot?:number};
 export type Frame = {at:number;tips:Tip[]};
 
 // Coordinates in key widths, anchored on Q and P. Z starts 0.75 keys to the right of Q.
@@ -60,20 +60,46 @@ export function keyboard(points:Point[]){
  return project;
 }
 
-export function fingertips(hands:Point[][],points:Point[]):Tip[]{
+export function fingertips(hands:(Point & {z?:number})[][],points:Point[]):Tip[]{
  const project=keyboard(points);
  if(!project)return [];
- return hands.flatMap(hand=>{
+ return hands.flatMap((hand,index)=>{
    const h=hand.map(project);
    // Overhead view, knuckles facing the camera and fingers pointing up the keyboard.
    if(h.some(t=>!Number.isFinite(t.x+t.y))||h.length!==21||h[0].y<h[9].y+.5||Math.abs(h[5].x-h[17].x)<1)return [];
    const side=h[5].x>h[17].x?'left':'right';
    return ['thumb','index','middle','ring','pinky'].map((name,i)=>({
-     ...h[(i+1)*4],finger:(i===0?'thumb':side+'-'+name) as FingerId
+     ...h[(i+1)*4],side,dot:index*5+i,
+     depth:((hand[4*i+4].z??0)-(hand[4*i+1].z??0))/Math.max(.01,Math.abs(hand[5].x-hand[17].x))*3,
+     curl:h[4*i+4].y-h[4*i+2].y,
+     finger:(i===0?'thumb':side+'-'+name) as FingerId
    }));
  });
 }
 
+
+// Remove shared hand translation. Depth increases away from an overhead camera.
+export function measureMotion(tips:Tip[],previous:Tip[]){
+ const median=(values:number[])=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+ for(const side of ['left','right']){
+   const hand=tips.filter(t=>t.side===side);
+   const base=previous.filter(t=>t.side===side);
+   if(hand.length!==5||base.length!==5)continue;
+   const changes=hand.map((t,i)=>({
+     x:t.x-base[i].x,y:t.y-base[i].y,
+     z:(t.depth??0)-(base[i].depth??0),
+     curl:(t.curl??0)-(base[i].curl??0)
+   }));
+   const center=(k:keyof typeof changes[number])=>median(changes.map(c=>c[k]));
+   const x=center('x'),y=center('y'),z=center('z'),curl=center('curl');
+   changes.forEach((c,i)=>{
+     const down=Math.max(0,c.z-z), bend=Math.max(0,c.curl-curl);
+     const travel=Math.hypot(c.x-x,c.y-y);
+     hand[i].motion=Math.min(1,down+0.7*bend+Math.min(.055,travel*.28));
+   });
+ }
+ return tips;
+}
 
 export type Reading={finger?:FingerId;reason:string;confirmed:boolean};
 
@@ -85,24 +111,25 @@ export function assessPress(frames:Frame[],key:string,now:number):Reading{
  const latest=samples.at(-1);
  if(!latest||now-latest.at>165)return skip('No recent frame. Keep the camera page open.');
  if(!latest.tips.length)return skip('Keep both hands and wrists visible after calibration.');
- const ranked=samples.map(frame=>{
-   const tips=frame.tips.map(t=>({finger:t.finger,d:Math.hypot(
-     key===' '?Math.max(0,Math.abs(t.x-pos.x)-2.4):t.x-pos.x,t.y-pos.y
-   )})).sort((a,b)=>a.d-b.d);
-   const first=tips[0];
-   return first&&{...first,at:frame.at,gap:(tips[1]?.d??Infinity)-first.d};
- });
- const hit=ranked.at(-1)!;
- if(hit.d>.78)return skip('No fingertip near this key. Check the four calibration points.');
- if(hit.gap<.20)return skip('Two fingertips overlap this key. Try a slower press.');
- const prior=ranked.slice(0,-1).reverse().find(t=>t&&hit.at-t.at>=15&&hit.at-t.at<=165);
- if(!prior)return skip('Waiting for a second clear frame.');
- if(prior.finger!==hit.finger)return skip('Finger changed during the press. Try again slowly.');
- if(prior.d>.88||prior.gap<.16)return skip('The finger was moving into place. Try a slower press.');
- // A recent contradictory frame makes a penalty unsafe during a hand crossing.
- const conflict=ranked.some(t=>t&&hit.at-t.at<=135&&t.d<.48&&t.finger!==hit.finger);
- const confirmed=!conflict&&hit.d<=.52&&prior.d<=.52&&Math.min(hit.gap,prior.gap)>=.32&&now-hit.at<=125;
- return {finger:hit.finger,reason:confirmed?'Stable match':'Tentative match',confirmed};
+ const candidates=new Map<string,{finger:FingerId,score:number}>();
+ for(const frame of samples){
+   if(now-frame.at>165)continue;
+   for(const tip of frame.tips){
+     const distance=(t:Tip)=>Math.hypot(key===' '?Math.max(0,Math.abs(t.x-pos.x)-2.4):t.x-pos.x,t.y-pos.y);
+     const d=distance(tip);
+     if(d>.66||!Number.isFinite(tip.motion)||(tip.motion??0)<.105)continue;
+     const same=(t:Tip)=>t.side===tip.side&&t.finger===tip.finger&&distance(t)<.8;
+     if(!latest.tips.some(same)||!samples.some(f=>Math.abs(f.at-frame.at)>=15&&Math.abs(f.at-frame.at)<=145&&f.tips.some(same)))continue;
+     const score=tip.motion!*(1-.45*d);
+     const id=tip.side+':'+tip.finger;
+     if(score>(candidates.get(id)?.score??0))candidates.set(id,{finger:tip.finger,score});
+   }
+ }
+ const [best,other]=[...candidates.values()].sort((a,b)=>b.score-a.score);
+ if(!best)return skip('No clear press. Lift slightly and tap again.');
+ if(other&&other.score>best.score*.58)return skip('Two fingers moved together. Tap separately.');
+ return {finger:best.finger,reason:'Press motion detected',confirmed:true};
+
 }
 export function detectFinger(frames:Frame[],key:string,now:number):FingerId|undefined{
  const result=assessPress(frames,key,now);

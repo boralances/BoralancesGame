@@ -19,6 +19,7 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
  const [history,store]=useState<Entry[]>([]);
  const latest=history[0];
  useEffect(()=>store([]),[page]);
+ const [moving,setMoving]=useState('');
  const [count,countHands]=useState(0);
  const lastTracked=useRef(0);
  useEffect(()=>{
@@ -32,6 +33,8 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
  const frames=useRef<Frame[]>([]);
  const receive=(tips:Tip[])=>{
    frames.current=[...frames.current.slice(-5),{at:performance.now(),tips}];
+   const strongest=tips.slice().sort((a,b)=>(b.motion??0)-(a.motion??0))[0];
+   setMoving((strongest?.motion??0)>=.105?strongest.finger==='thumb'?strongest.side+' thumb':strongest.finger.replace('-',' '):'');
    lastTracked.current=performance.now();countHands(tips.length);track(tips.length>0);
  };
  useEffect(()=>{
@@ -104,6 +107,17 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
     {url&&<QRCodeSVG value={url} size={184} marginSize={4}/>}
     {mode==='local'&&(standalone?<iframe ref={embedded} src="./DuoW.html#local" title="Local keyboard camera" allow="camera" className="w-full h-[480px] rounded-xl border-0"/>:<HandCamera send={receive}/>)}
   </div>
+  {mode!=='off'&&<div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',background:'#102337',padding:12,borderRadius:14}}>
+    <strong style={{color:'#5eead4'}}>Live motion</strong>
+    {['left','right'].map(side=><div key={side} style={{display:'flex',gap:4,alignItems:'center'}}>
+      {side==='left'?'L':'R'}
+      {(side==='left'?['pinky','ring','middle','index','thumb']:['thumb','index','middle','ring','pinky']).map(name=>{
+        const on=tracked&&moving===side+' '+name;
+        return <span key={name} title={side+' '+name} style={{background:on?'#fbbf24':'#293e54',color:on?'#071728':'#dbeafe',padding:'4px 8px',borderRadius:7}}>{name[0].toUpperCase()}</span>
+      })}
+    </div>)}
+    <span>{tracked?moving||'Resting':'Waiting for hands'}</span>
+   </div>}
   {mode!=='off'&&latest&&<div className="rounded-xl bg-slate-950/70 p-3 space-y-2">
     <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {[['Target',latest.target],['Pressed',latest.pressed],['Detected finger',latest.seen],['For pressed key',latest.expected]].map(([name,value])=>

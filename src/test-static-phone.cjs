@@ -70,7 +70,7 @@ async function readQR(page){
  await phone.evaluate(()=>{
    const send=RTCDataChannel.prototype.send;
    RTCDataChannel.prototype.send=function(payload){
-     return send.call(this,JSON.stringify(window.testTips??[{finger:'right-middle',x:.75,y:2}]));
+     return send.call(this,JSON.stringify(window.testTips??[{motion:.3,finger:'right-middle',x:.75,y:2}]));
    };
  });
  await phone.getByText('Open camera',{exact:true}).click();
@@ -80,15 +80,17 @@ async function readQR(page){
  console.log('Hand model running with fake camera');
  await desktop.getByText('1 fingertips in view',{exact:true}).waitFor();
  await desktop.waitForTimeout(420);
+ await desktop.getByText('Live motion',{exact:true}).waitFor();
+ await desktop.getByText('right middle',{exact:true}).waitFor();
  await desktop.keyboard.press('z');
- await desktop.getByText('right middle',{exact:true}).waitFor({timeout:4000});
+ await desktop.locator('.finger-panel dd').getByText('right middle',{exact:true}).waitFor({timeout:4000});
  assert((await desktop.locator('body').innerText()).includes('You pressed z instead of'));
  await desktop.getByText('Review recent presses (1)').click();
  console.log('Physical key, detected finger, target correction and history passed');
  const target=await desktop.locator('.finger-panel dd').first().innerText();
  const key=target.toLowerCase();
  assert(['f','j'].includes(key),target);
- const point={x:key==='f'?3.25:6.25,y:1};
+ const point={motion:.3,x:key==='f'?3.25:6.25,y:1};
  const progress=desktop.locator('progress[aria-label="Page progress"]');
  const hearts=()=>desktop.evaluate(()=>JSON.parse(localStorage.getItem('keycraft-studio-v1')).state.hearts);
  const before=await hearts();
@@ -101,7 +103,8 @@ async function readQR(page){
    assert.equal(await progress.getAttribute('value'),'0');
    assert.equal(await hearts(),expected);
  }
- await press([{...point,finger:'right-middle'}],'error',before-1);
+ await press([{...point,motion:0,finger:key==='f'?'left-index':'right-index'}],'unknown',before);
+ await press([{...point,motion:0,finger:key==='f'?'left-index':'right-index'},{...point,finger:'right-middle'}],'error',before-1);
  await press([],'unknown',before-1);
  await press([{...point,finger:'left-index'},{...point,finger:'right-index'}],'unknown',before-1);
  await phone.evaluate(t=>window.testTips=[t],{...point,finger:key==='f'?'left-index':'right-index'});

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const assert = require('node:assert/strict');
 eval(fs.readFileSync(__dirname+'/project-tests.cjs','utf8').split('const {functionLabs}')[0]);
-const {physicalKey,keyGrid,keyboard,keyPosition,detectFinger,fingertips}=require('./components/writing/fingers.ts');
+const {measureMotion,physicalKey,keyGrid,keyboard,keyPosition,detectFinger,fingertips}=require('./components/writing/fingers.ts');
 const {courseRoute,playCourse}=require('./engines/blueprints/runner.ts');
 const {games}=require('./data/lessons/studioProjects.ts');
 const {POST}=require('./app/api/finger/route.ts');
@@ -24,13 +24,31 @@ assert.deepEqual(keyPosition('!'),keyPosition('1'));
 assert.deepEqual(keyPosition('?'),keyPosition('/'));
 const left=Array.from({length:21},()=>p(6,2));
 left[0]=p(2,4);left[5]=p(3,2);left[17]=p(0,2);left[8]=p(3.25,1);
-const tips=fingertips([left],points);
+const right=left.map(({x,y})=>({x:.2+.065*9.5-x,y}));
+const resting=fingertips([left,right],points);
+assert.equal(resting.length,10);
+for(const [i,hand] of [left,right].entries()){
+ for(const index of [4,8,12,16,20]){
+   const moved=hand.map(t=>({...t}));
+   moved[index].z=.014;
+   const measured=measureMotion(fingertips(i?[left,moved]:[moved,right],points),resting);
+   assert.deepEqual(measured.filter(t=>t.motion>.105).map(t=>t.dot),[i*5+index/4-1]);
+ }
+}
+const idle=measureMotion(fingertips([left,right],points),resting);
+assert.equal(detectFinger([{at:80,tips:resting},{at:150,tips:idle}],'f',190),undefined);
+const tap=left.map(t=>({...t}));
+tap[8].z=.014;
+const tips=measureMotion(fingertips([tap,right],points),resting);
+assert.equal(tips.filter(t=>t.motion>.105).length,1);
+const shifted=measureMotion(fingertips([left.map(t=>({...t,y:t.y+.02})),right],points),resting);
+assert(!shifted.some(t=>t.motion>.105));
 const frames=[80,150].map(at=>({at,tips}));
 assert.equal(detectFinger(frames,'f',190),'left-index');
 assert.equal(detectFinger(frames,'f',800),undefined);
 assert.equal(detectFinger(frames,'a',190),undefined);
 assert.equal(detectFinger(frames.slice(1),'f',190),undefined);
-const wrong={...keyPosition('f'),finger:'right-middle'};
+const wrong={motion:tips[1].motion,...keyPosition('f'),finger:'right-middle'};
 assert.equal(detectFinger(frames.map(f=>({...f,tips:[wrong]})),'f',190),'right-middle');
 assert.equal(detectFinger(frames.map(f=>({...f,tips:[wrong,...tips]})),'f',190),undefined);
 assert.equal(detectFinger([frames[0],{at:150,tips:[wrong]}],'f',190),undefined);

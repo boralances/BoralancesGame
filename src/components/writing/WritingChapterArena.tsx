@@ -76,6 +76,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
   const [shieldErrors, setShieldErrors] = useState(0);
   const [heartLostToast, setHeartLostToast] = useState(false);
   const [keyStreak, setKeyStreak] = useState(0);
+  const delayedPress=useRef<((e:KeyboardEvent)=>void)|null>(null);
   const fingerCheck=useRef<FingerCheck|null>(null);
   const [large, setLarge] = useState(false);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
@@ -220,7 +221,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       setPageDone({ stars, wpm: finalWpm, accuracy: finalAcc, xp, beatGhost });
     };
 
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent, delayed=false) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -229,6 +230,11 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       if (e.repeat && e.key.length===1) { e.preventDefault(); return; }
       if (target?.closest('button,a') && (e.key==='Enter' || e.key===' ')) return;
       if (pausedAt) return;
+      if(!delayed && fingerCheck.current && e.key.length===1){
+        e.preventDefault();
+        setTimeout(()=>{if(fingerCheck.current)delayedPress.current?.(e)},105);
+        return;
+      }
       if (pageDone && review !== null && review < drill.length) {
         if (e.key.length !== 1) return;
         e.preventDefault();
@@ -321,8 +327,9 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       }
     };
 
+    delayedPress.current=e=>handleKeyDown(e,true);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {delayedPress.current=null;window.removeEventListener('keydown', handleKeyDown)};
   }, [
     correctHits, pausedAt, review, misses, keyStreak,
     currentPage,
