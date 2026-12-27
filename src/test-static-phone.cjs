@@ -70,7 +70,7 @@ async function readQR(page){
  await phone.evaluate(()=>{
    const send=RTCDataChannel.prototype.send;
    RTCDataChannel.prototype.send=function(payload){
-     return send.call(this,JSON.stringify([{finger:'right-middle',x:.75,y:2}]));
+     return send.call(this,JSON.stringify(window.testTips??[{finger:'right-middle',x:.75,y:2}]));
    };
  });
  await phone.getByText('Open camera',{exact:true}).click();
@@ -85,6 +85,31 @@ async function readQR(page){
  assert((await desktop.locator('body').innerText()).includes('You pressed z instead of'));
  await desktop.getByText('Review recent presses (1)').click();
  console.log('Physical key, detected finger, target correction and history passed');
+ const target=await desktop.locator('.finger-panel dd').first().innerText();
+ const key=target.toLowerCase();
+ assert(['f','j'].includes(key),target);
+ const point={x:key==='f'?3.25:6.25,y:1};
+ const progress=desktop.locator('progress[aria-label="Page progress"]');
+ const hearts=()=>desktop.evaluate(()=>JSON.parse(localStorage.getItem('keycraft-studio-v1')).state.hearts);
+ const before=await hearts();
+ async function press(tips,kind,expected){
+   await phone.evaluate(t=>window.testTips=t,tips);
+   await desktop.waitForTimeout(550);
+   await desktop.keyboard.press(key);
+   await desktop.waitForTimeout(160);
+   assert.equal(await desktop.locator('.finger-trail kbd').last().getAttribute('data-result'),kind);
+   assert.equal(await progress.getAttribute('value'),'0');
+   assert.equal(await hearts(),expected);
+ }
+ await press([{...point,finger:'right-middle'}],'error',before-1);
+ await press([],'unknown',before-1);
+ await press([{...point,finger:'left-index'},{...point,finger:'right-index'}],'unknown',before-1);
+ await phone.evaluate(t=>window.testTips=[t],{...point,finger:key==='f'?'left-index':'right-index'});
+ await desktop.waitForTimeout(550);
+ await desktop.keyboard.press(key);
+ await desktop.locator('progress[aria-label="Page progress"][value="1"]').waitFor();
+ assert.equal(await hearts(),before-1);
+ console.log('Wrong finger, missing hands, overlap and correct retry passed');
  await phone.getByText('Stop camera',{exact:true}).click();
  await desktop.getByText('Disconnect',{exact:true}).click();
  if(!process.argv.includes('--paste')){

@@ -7,7 +7,7 @@ import {HandCamera} from './HandCamera';
 import {StaticPairPanel} from './StaticPairPanel';
 import {connectPhone} from './pair';
 
-export type FingerCheck=(key:string,code:string,target:string)=>boolean;
+export type FingerCheck=(key:string,code:string,target:string,review?:boolean)=>"pass"|"retry"|"wrong"|"penalty";
 
 export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRefObject<FingerCheck|null>;zen:boolean}){
  const standalone=typeof document!=='undefined' && document.documentElement.hasAttribute('data-studio');
@@ -36,24 +36,25 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
  };
  useEffect(()=>{
    if(mode==='off')return;
-   check.current=(key,code,target)=>{
+   check.current=(key,code,target,review)=>{
      const physical=physicalKey(code);
      const mapping=getFingerForChar(physical??key);
      const label=(value:string)=>value===' '?'Space':value;
      const reading=assessPress(frames.current,physical??key,performance.now());
-     const layout=!!physical;
+     const layout=!!physical && (physical===' '||mapping.keyCode!=='Space');
+     const retry=layout&&!reading.confirmed&&key===target;
      const finger=layout?reading.finger:undefined;
      const verified=!!finger&&reading.confirmed;
      const mismatch=verified&&finger!==mapping.finger;
-     const cost=mismatch&&!zen&&!practice;
+     const cost=mismatch&&!zen&&!practice&&!review;
      const message=key!==target?'You pressed '+label(key)+' instead of '+label(target)+'. Reach for '+label(target)+' with your '+getFingerForChar(target).label.toLowerCase()+'.':
-       mismatch?'Right key. Try your '+mapping.label.toLowerCase()+' next time.':
-       verified?'Right key and finger.': 'Right key. '+(!layout?'This key is outside the tracked area.':reading.reason);
+       mismatch?'Wrong finger. Retry with your '+mapping.label.toLowerCase()+'.':
+       verified?'Right key and finger.': (!layout?'Key only. Outside the tracked area.':'Unverified. '+reading.reason+' Retry the same key.');
      const entry:Entry={pressed:label(key),target:label(target),
        seen:finger?(verified?'':'Possibly ')+finger.replace('-',' '):'Not sure',
        expected:mapping.label,detail:message,kind:key!==target||mismatch?'error':verified?'correct':'unknown',cost};
      store(items=>[entry,...items.slice(0,11)]);
-     return cost;
+     return cost?'penalty':mismatch?'wrong':retry?'retry':'pass';
    };
    return ()=>{check.current=null};
  },[check,mode,practice,zen]);
@@ -95,7 +96,7 @@ export function FingerCoach({check,zen,page}:{page:string;check:React.MutableRef
      <button className={btn} onClick={e=>{e.currentTarget.blur();setMode('off');status('')}}>Disconnect</button>
    </>}
   </div>
-  {!compact&&<p className="text-slate-300">Use a physical keyboard. Pair a phone over Wi-Fi or use a camera on this device. A clear wrong-finger estimate costs one heart. Uncertain readings are skipped. Video stays on the camera device.</p>}
+  {!compact&&<p className="text-slate-300">Use a physical keyboard. Pair a phone over Wi-Fi or use a camera on this device. A clear wrong-finger estimate costs one heart. Unclear readings require a retry without losing a heart. Video stays on the camera device.</p>}
   {!zen&&!compact&&<label className="inline-flex gap-2 items-center"><input type="checkbox" checked={practice} onChange={e=>{e.target.blur();setPractice(e.target.checked)}}/>Practice without finger penalties</label>}
   <div hidden={compact} className="space-y-2">
     {standalone&&mode==='phone'&&<StaticPairPanel receive={receive}/>}

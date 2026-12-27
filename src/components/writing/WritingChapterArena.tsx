@@ -232,7 +232,8 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
       if (pageDone && review !== null && review < drill.length) {
         if (e.key.length !== 1) return;
         e.preventDefault();
-        const hit = e.key === drill[review];
+        const verdict=fingerCheck.current?.(e.key,e.code,drill[review],true);
+        const hit = e.key === drill[review] && (!verdict||verdict==='pass');
         setAgain(!hit);
         if (hit) setReview(review+1);
         return;
@@ -265,21 +266,17 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         setRunning(true);
       }
 
-      const fingerPenalty=fingerCheck.current?.(e.key,e.code,targetText[typed.length]);
-      if(fingerPenalty && !safeZen && safeHearts>0){
-        recordMistake();
-        setKeyStreak(0);
-        playError(safeSound);
-        if(safeHearts===1 || safeStopOnError)return;
-      }
+      const verdict=fingerCheck.current?.(e.key,e.code,targetText[typed.length]);
+      if(verdict==='retry')return;
+      const wrongFinger=verdict==='penalty'||verdict==='wrong';
       const expected = targetText[typed.length];
-      if (e.key === expected) {
+      if (e.key === expected && !wrongFinger) {
         playKeyClick(safeSound, e.key === ' ', safeSwitch);
         const nextTyped = typed + e.key;
         const nextCorrect = correctHits + 1;
         setTyped(nextTyped);
         setCorrectHits(nextCorrect);
-        if(!fingerPenalty){
+        {
           setBestRun(best=>Math.max(best,keyStreak+1));
           setKeyStreak((s) => s + 1);
         }
@@ -297,7 +294,11 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
         setErrorCode(e.code);
         setTimeout(() => setErrorCode(null), 320);
 
-        if (!fingerPenalty && !safeZen && safeHearts > 0) {
+        if (verdict==='penalty') {
+          recordMistake();
+          setHeartLostToast(true);
+          setTimeout(() => setHeartLostToast(false), 1800);
+        } else if (e.key!==expected && !safeZen && safeHearts > 0) {
           const shieldLimit = data.chapter.isBoss ? 3 : 5;
           const nextShield = shieldErrors + 1;
           if (nextShield >= shieldLimit) {
@@ -310,7 +311,7 @@ export function WritingChapterArena({ chapterId }: WritingChapterArenaProps) {
           }
         }
 
-        if (!safeStopOnError) {
+        if (!wrongFinger && !safeStopOnError) {
           const nextTyped = typed + e.key;
           setTyped(nextTyped);
           if (nextTyped.length >= targetText.length) {
